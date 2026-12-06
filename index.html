@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>Crumbleton</title>
+  <meta name="theme-color" content="#f6efe1" />
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="hud"></div>
+
+  <div id="title">
+    <div class="title-card">
+      <div class="logo">
+        <svg viewBox="0 0 64 64"><path d="M10 54V24l12-8v38M22 54V20h14v34M36 54V30l18-6v30" fill="#f4e7cf" stroke="#3b3530" stroke-width="3" stroke-linejoin="round"/><path d="M6 54h52" stroke="#3b3530" stroke-width="3" stroke-linecap="round"/><path d="M44 12l4-6 1 7 6-2-4 6 6 3-7 1" fill="#ff7a3d" stroke="#3b3530" stroke-width="2.4" stroke-linejoin="round"/><path d="M14 30h4M14 38h4M26 28h6M26 36h6M26 44h6M42 36h6M42 44h6" stroke="#3b3530" stroke-width="2.4" stroke-linecap="round"/></svg>
+      </div>
+      <h1>Crumbleton</h1>
+      <p class="tag">A cosy little city of traffic jams, morning commuters and lovingly painted facades.<br/>Every single brick of it can come down.</p>
+      <button id="play">Start demolishing</button>
+      <div class="controls">
+        <span><kbd>Click</kbd> use tool</span>
+        <span><kbd>Drag</kbd> / <kbd>WASD</kbd> pan</span>
+        <span><kbd>Q</kbd><kbd>E</kbd> rotate</span>
+        <span><kbd>Scroll</kbd> zoom</span>
+        <span><kbd>1</kbd>–<kbd>8</kbd> tools</span>
+        <span><kbd>Space</kbd> pause</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="help">
+    <div class="panel help-card">
+      <button class="close"></button>
+      <h2>How to play</h2>
+      <p>Crumbleton is a sandbox: every building, tree, lamp post and car can be destroyed. Buildings are made of storeys that hold each other up. Knock out the lower floors and everything above comes down.</p>
+      <ul>
+        <li><b>Inspect</b>: hover over a building to see how much of it is still standing.</li>
+        <li><b>Charge, Missile, Meteor</b>: blasts of increasing size.</li>
+        <li><b>Laser</b>: hold the mouse button and drag to cut through buildings.</li>
+        <li><b>Demolish</b>: a controlled implosion of the building you click.</li>
+        <li><b>Quake</b>: shakes the area. Tall buildings suffer most.</li>
+        <li><b>Rebuild</b>: puts the whole city back.</li>
+      </ul>
+      <p class="small">Cars stop at traffic lights and turn back at rubble. Pedestrians wait for the walk signal and run from danger. Use the clock panel to pause, speed up time, or skip ahead to night.</p>
+      <p class="small"><kbd>Right-drag</kbd> or <kbd>Shift</kbd>+drag pans with any tool · <kbd>Middle-drag</kbd> rotates · On touch screens, use two fingers to pinch-zoom and rotate.</p>
+    </div>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

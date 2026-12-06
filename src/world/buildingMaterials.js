@@ -1,0 +1,249 @@
+import * as THREE from 'three';
+import { uniforms, GLSL_NOISE } from '../shared.js';
+
+/**
+ * Procedural facade material for building cells and fragments.
+ * Per instance:
+ *  aColor  facade colour, aColor2 trim/awning colour
+ *  aStyle  x: window type, y: ground-floor shop flag, z: random seed, w: exterior face mask
+ *  aFrag   xyz: offset inside the parent cell (-0.5..0.5), w: scale (1 = whole cell)
+ *  aDmg    damage 0..1 (soot / broken glass)
+ */
+export function makeBlockMaterial() {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.86, metalness: 0.0 });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { uNight: uniforms.uNight, uLit: uniforms.uLit, uSky: uniforms.uSky, uTime: uniforms.uTime });
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute vec3 aColor; attribute vec3 aColor2; attribute vec4 aStyle; attribute vec4 aFrag; attribute float aDmg;
+        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; varying vec4 vStyle; varying float vDmg;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vLocal = position * aFrag.w + aFrag.xyz; vONormal = normal; vC1 = aColor; vC2 = aColor2; vStyle = aStyle; vDmg = aDmg;`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform float uNight; uniform float uLit; uniform vec3 uSky; uniform float uTime;
+        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; varying vec4 vStyle; varying float vDmg;
+        ${GLSL_NOISE}`)
+      .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `
+        vec4 diffuseColor = vec4( diffuse, opacity );
+        vec3 n = vONormal;
+        int bit = 0; vec2 uv = vec2(0.0); float along = 0.0;
+        if (abs(n.x) > 0.5) { bit = n.x > 0.0 ? 0 : 1; uv = vec2(-vLocal.z * sign(n.x), vLocal.y); along = vLocal.x * sign(n.x); }
+        else if (abs(n.y) > 0.5) { bit = n.y > 0.0 ? 2 : 3; uv = vLocal.xz; along = vLocal.y * sign(n.y); }
+        else { bit = n.z > 0.0 ? 4 : 5; uv = vec2(vLocal.x * sign(n.z), vLocal.y); along = vLocal.z * sign(n.z); }
+        int mask = int(vStyle.w + 0.5);
+        bool boundary = along > 0.485;
+        bool ext = boundary && ((mask >> bit) & 1) == 1;
+        int wt = int(vStyle.x + 0.5);
+        float seed = vStyle.z;
+        vec3 col = vC1;
+        float glass = 0.0; vec3 emis = vec3(0.0); float rough = 0.86;
+        float nz = vnoise(uv * vec2(9.0, 9.0) + seed * 17.0);
+        if (ext && bit != 2 && bit != 3) {
+          // ---------- facade ----------
+          col *= 0.93 + 0.1 * nz;
+          if (wt == 3) { // brick texture
+            vec2 bp = vec2(uv.x * 12.0, uv.y * 20.0);
+            bp.x += step(1.0, mod(floor(bp.y), 2.0)) * 0.5;
+            vec2 bf = fract(bp);
+            float mortar = 1.0 - rectAA(bf, vec2(0.06, 0.12), vec2(0.97, 0.94));
+            col *= 0.9 + 0.2 * hash12(floor(bp) + seed);
+            col = mix(col, vec3(0.78, 0.74, 0.68), mortar * 0.55);
+          }
+          float win = 0.0, frame = 0.0, trim = 0.0, dark = 0.0;
+          vec2 lo = vec2(0.0), hi = vec2(0.0);
+          if (vStyle.y > 0.5) {
+            // shop front
+            win = rectAA(uv, vec2(-0.44, -0.5), vec2(0.44, 0.1));
+            frame = rectAA(uv, vec2(-0.47, -0.5), vec2(0.47, 0.13)) - win;
+            float aw = rectAA(uv, vec2(-0.5, 0.16), vec2(0.5, 0.36));
+            float stripe = step(0.5, fract(uv.x * 5.0));
+            col = mix(col, mix(vC2, vec3(0.95, 0.93, 0.88), stripe * 0.85), aw);
+            col = mix(col, vec3(0.2, 0.2, 0.22), frame);
+            float mull = 1.0 - rectAA(vec2(fract(uv.x * 3.0 + 0.5), 0.5), vec2(0.03, 0.0), vec2(0.97, 1.0));
+            win *= 1.0 - mull * 0.8;
+            dark = mull * rectAA(uv, vec2(-0.44, -0.5), vec2(0.44, 0.1));
+          } else if (wt == 0) {
+            lo = vec2(-0.2, -0.17); hi = vec2(0.2, 0.28);
+            win = rectAA(uv, lo, hi);
+            frame = rectAA(uv, lo - 0.035, hi + 0.035) - win;
+            trim = rectAA(uv, vec2(-0.25, -0.25), vec2(0.25, -0.2));
+          } else if (wt == 1) {
+            lo = vec2(-0.13, -0.3); hi = vec2(0.13, 0.27);
+            win = rectAA(uv, lo, hi);
+            frame = rectAA(uv, lo - 0.03, hi + 0.03) - win;
+            trim = rectAA(uv, vec2(-0.27, -0.3), vec2(-0.165, 0.27)) + rectAA(uv, vec2(0.165, -0.3), vec2(0.27, 0.27));
+            trim += rectAA(uv, vec2(-0.2, 0.32), vec2(0.2, 0.37));
+            float cross = rectAA(uv, vec2(-0.013, -0.3), vec2(0.013, 0.27)) + rectAA(uv, vec2(-0.13, 0.04), vec2(0.13, 0.065));
+            dark = cross * 0.0; frame += cross;
+          } else if (wt == 2) {
+            lo = vec2(-0.5, -0.12); hi = vec2(0.5, 0.33);
+            win = rectAA(uv, lo, hi);
+            float mull = 1.0 - rectAA(vec2(fract(uv.x * 2.0 + 0.5), 0.5), vec2(0.025, 0.0), vec2(0.975, 1.0));
+            frame = mull * win;
+            win *= 1.0 - mull;
+          } else if (wt == 3) {
+            lo = vec2(-0.15, -0.24); hi = vec2(0.15, 0.25);
+            win = rectAA(uv, lo, hi);
+            frame = rectAA(uv, lo - 0.045, hi + 0.045) - win;
+            float cross = rectAA(uv, vec2(-0.012, -0.24), vec2(0.012, 0.25)) + rectAA(uv, vec2(-0.15, 0.06), vec2(0.15, 0.085));
+            frame += cross;
+            trim = rectAA(uv, vec2(-0.21, 0.3), vec2(0.21, 0.36));
+          } else if (wt == 5) {
+            lo = vec2(-0.17, -0.16); hi = vec2(0.17, 0.2);
+            win = rectAA(uv, lo, hi);
+            frame = rectAA(uv, lo - 0.035, hi + 0.035) - win;
+            float cross = rectAA(uv, vec2(-0.015, -0.16), vec2(0.015, 0.2)) + rectAA(uv, vec2(-0.17, 0.01), vec2(0.17, 0.04));
+            frame += cross;
+            trim = rectAA(uv, vec2(-0.27, -0.16), vec2(-0.2, 0.2)) + rectAA(uv, vec2(0.2, -0.16), vec2(0.27, 0.2));
+          } else if (wt == 6) {
+            // apartment with balcony
+            lo = vec2(-0.3, -0.3); hi = vec2(0.3, 0.3);
+            win = rectAA(uv, lo, hi);
+            frame = rectAA(uv, lo - 0.03, hi + 0.03) - win;
+            float door = rectAA(vec2(fract(uv.x * 2.0 + 0.5), 0.5), vec2(0.47, 0.0), vec2(0.53, 1.0)) * win;
+            frame += door;
+            float slab = rectAA(uv, vec2(-0.45, -0.5), vec2(0.45, -0.1));
+            float rail = rectAA(uv, vec2(-0.45, -0.32), vec2(0.45, -0.1));
+            float bars = step(0.5, fract(uv.x * 14.0));
+            win *= 1.0 - rail;
+            col = mix(col, vC2 * (0.85 + 0.15 * bars), rail);
+            col = mix(col, vC2 * 0.8, slab * (1.0 - rail));
+            dark = rectAA(uv, vec2(-0.45, -0.5), vec2(0.45, -0.46)) * 0.6;
+          }
+          if (wt != 4) {
+            col = mix(col, vC2, clamp(trim, 0.0, 1.0));
+            col = mix(col, wt == 2 ? vec3(0.25, 0.27, 0.3) : vec3(0.95, 0.94, 0.9), clamp(frame, 0.0, 1.0));
+            if (wt == 1 || wt == 3) col = mix(col, vC2 * 0.0 + vec3(0.93, 0.92, 0.88), clamp(frame, 0.0, 1.0));
+            // floor band / cornice
+            float band = 1.0 - smoothstep(0.0, 0.04, uv.y + 0.5);
+            col *= 1.0 - band * 0.18;
+          }
+          col *= 1.0 - dark * 0.5;
+          // glass
+          float h = hash12(vec2(seed * 91.7 + float(bit) * 3.1, floor(uv.x * 2.0 + 0.5) * 0.37 + seed));
+          vec3 g = mix(vec3(0.16, 0.2, 0.26), uSky * 0.75 + vec3(0.06, 0.07, 0.09), 0.35 + 0.45 * smoothstep(-0.3, 0.35, uv.y));
+          g += 0.06 * step(0.85, fract((uv.x - uv.y) * 1.3 + seed));
+          float lit = step(h, uLit) * step(vDmg, 0.45);
+          vec3 warm = mix(vec3(1.0, 0.68, 0.35), vec3(1.0, 0.86, 0.6), hash12(vec2(h, seed)));
+          if (h > 0.82) warm = vec3(0.75, 0.82, 1.0);
+          float curtain = 0.65 + 0.35 * vnoise(uv * vec2(6.0, 3.0) + h * 40.0);
+          col = mix(col, g * (1.0 - lit * 0.6), win);
+          emis += win * lit * warm * curtain * 1.05;
+          glass = win;
+          // broken windows when damaged
+          col = mix(col, vec3(0.05), win * step(0.45, vDmg));
+        } else if (ext && bit == 2) {
+          // ---------- flat roof ----------
+          col = vec3(0.6, 0.59, 0.56) * (0.86 + 0.14 * vnoise(uv * 40.0 + seed)) ;
+          col = mix(col, vC1 * 0.95, 0.25);
+          float rim = 0.0;
+          if (((mask >> 0) & 1) == 1) rim = max(rim, smoothstep(0.42, 0.45, vLocal.x));
+          if (((mask >> 1) & 1) == 1) rim = max(rim, smoothstep(0.42, 0.45, -vLocal.x));
+          if (((mask >> 4) & 1) == 1) rim = max(rim, smoothstep(0.42, 0.45, vLocal.z));
+          if (((mask >> 5) & 1) == 1) rim = max(rim, smoothstep(0.42, 0.45, -vLocal.z));
+          col = mix(col, vC1 * 1.05 + 0.05, rim);
+          if (wt == 4) col = vC1 * (0.8 + 0.1 * nz);
+        } else if (!boundary) {
+          // fractured inner surface
+          col = vec3(0.62, 0.6, 0.57) * (0.7 + 0.35 * vnoise(vLocal.xy * 14.0 + vLocal.zz * 9.0 + seed));
+          col = mix(col, vC1 * 0.7, 0.3);
+        } else {
+          // exposed interior (room walls, floors, ceilings)
+          if (bit == 2) col = vec3(0.55, 0.4, 0.28) * (0.8 + 0.25 * step(0.5, fract(uv.x * 8.0))); // floorboards
+          else if (bit == 3) col = vec3(0.85, 0.84, 0.8);
+          else {
+            vec3 paper = 0.65 + 0.3 * vec3(hash12(vec2(seed, 1.0)), hash12(vec2(seed, 2.0)), hash12(vec2(seed, 3.0)));
+            col = paper * (0.9 + 0.1 * step(0.5, fract(uv.x * 10.0)));
+          }
+          col *= 0.75 + 0.15 * nz;
+        }
+        // soot & damage
+        float soot = smoothstep(0.35, 0.75, fbm(vLocal.xy * 2.3 + vLocal.zx * 1.7 + seed * 3.0) + vDmg * 0.55 - 0.3) * vDmg;
+        col = mix(col, vec3(0.07, 0.06, 0.055), clamp(soot * 1.3, 0.0, 0.92));
+        diffuseColor.rgb = col;
+      `)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, 0.18, glass);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += emis + glass * uSky * 0.12 * (1.0 - uNight);`);
+  };
+  m.customProgramCacheKey = () => 'blockmat';
+  return m;
+}
+
+/** Gable roof prism material: shingles on slopes, facade on gable ends. */
+export function makeRoofMaterial() {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0.0 });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { uNight: uniforms.uNight, uLit: uniforms.uLit });
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute vec3 aColor; attribute vec3 aColor2; attribute float aDmg; attribute float aSeed;
+        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; varying float vDmg; varying float vSeed;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vLocal = position; vONormal = normal; vC1 = aColor; vC2 = aColor2; vDmg = aDmg; vSeed = aSeed;`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform float uNight; uniform float uLit;
+        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; varying float vDmg; varying float vSeed;
+        ${GLSL_NOISE}`)
+      .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `
+        vec4 diffuseColor = vec4( diffuse, opacity );
+        vec3 col; vec3 emis = vec3(0.0);
+        if (abs(vONormal.x) > 0.9) {
+          // gable end: facade colour with a small attic window
+          vec2 uv = vec2(vLocal.z, vLocal.y);
+          col = vC2 * (0.92 + 0.08 * vnoise(uv * 10.0));
+          float w = rectAA(uv, vec2(-0.06, 0.18), vec2(0.06, 0.42));
+          float lit = step(hash12(vec2(vSeed, 7.0)), uLit * 0.7);
+          col = mix(col, vec3(0.95), rectAA(uv, vec2(-0.08, 0.15), vec2(0.08, 0.45)) - w);
+          col = mix(col, mix(vec3(0.18, 0.2, 0.25), vec3(0.1), lit), w);
+          emis += w * lit * vec3(1.0, 0.7, 0.4) * 2.0;
+          col = mix(col, vC1 * 0.8, 1.0 - smoothstep(0.0, 0.03, (0.5 - abs(vLocal.z)) * 2.0 - vLocal.y));
+        } else if (vONormal.y < -0.5) {
+          col = vC1 * 0.4;
+        } else {
+          float s = vLocal.y;
+          float rows = s * 9.0;
+          float x = vLocal.x * 7.0 + step(1.0, mod(floor(rows), 2.0)) * 0.5;
+          float edge = smoothstep(0.0, 0.12, fract(rows)) ;
+          float tile = hash12(vec2(floor(x), floor(rows)) + vSeed * 13.0);
+          col = vC1 * (0.78 + 0.22 * edge) * (0.9 + 0.18 * tile);
+          col *= 1.0 - 0.12 * (1.0 - smoothstep(0.0, 0.04, fract(x)));
+          // ridge cap
+          col = mix(col, vC1 * 0.65, smoothstep(0.93, 0.96, s));
+        }
+        float soot = smoothstep(0.35, 0.75, fbm(vLocal.xz * 3.0 + vLocal.yy + vSeed) + vDmg * 0.5 - 0.3) * vDmg;
+        col = mix(col, vec3(0.07, 0.06, 0.055), clamp(soot * 1.3, 0.0, 0.92));
+        diffuseColor.rgb = col;
+      `)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += emis;`);
+  };
+  m.customProgramCacheKey = () => 'roofmat';
+  return m;
+}
+
+/** Triangular prism: length along X (-0.5..0.5), width along Z (-0.5..0.5), height 0..1 */
+export function makePrismGeometry() {
+  const P = [];
+  const N = [];
+  const push = (a, b, c, n) => { P.push(...a, ...b, ...c); N.push(...n, ...n, ...n); };
+  const s = new THREE.Vector3(0, 0.5, 0.5).normalize(); // slope normal +z side
+  const A = [-0.5, 0, 0.5], B = [0.5, 0, 0.5], C = [0.5, 1, 0], D = [-0.5, 1, 0];
+  const E = [-0.5, 0, -0.5], F = [0.5, 0, -0.5];
+  // +z slope
+  push(A, B, C, [0, s.y, s.z]); push(A, C, D, [0, s.y, s.z]);
+  // -z slope
+  push(F, E, D, [0, s.y, -s.z]); push(F, D, C, [0, s.y, -s.z]);
+  // ends
+  push(B, F, C, [1, 0, 0]);
+  push(E, A, D, [-1, 0, 0]);
+  // bottom
+  push(A, E, F, [0, -1, 0]); push(A, F, B, [0, -1, 0]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  return g;
+}

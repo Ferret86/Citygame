@@ -1,0 +1,201 @@
+import * as THREE from 'three';
+import { PartBuilder, tintMaterial, instancedTint, DirtyRanges, BOX } from '../util/geometry.js';
+import { uniforms, FX_LAYER } from '../shared.js';
+import { Body } from '../sim/physics.js';
+import { rand } from '../util/rng.js';
+
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
+const Y = new THREE.Vector3(0, 1, 0);
+
+function treeGeometry() {
+  const b = new PartBuilder();
+  b.add(new THREE.CylinderGeometry(0.16, 0.26, 2.6, 6), { color: 0x6b4a32, pos: [0, 1.3, 0] });
+  const ico = new THREE.IcosahedronGeometry(1, 1);
+  b.add(ico, { color: 0xffffff, paint: 1, pos: [0, 3.6, 0], scale: [1.9, 1.7, 1.9] });
+  b.add(ico, { color: 0xeeeeee, paint: 1, pos: [0.7, 4.6, 0.3], scale: [1.3, 1.2, 1.3] });
+  b.add(ico, { color: 0xf4f4f4, paint: 1, pos: [-0.6, 4.4, -0.4], scale: [1.3, 1.3, 1.3] });
+  return b.build();
+}
+function pineGeometry() {
+  const b = new PartBuilder();
+  b.add(new THREE.CylinderGeometry(0.14, 0.22, 2, 6), { color: 0x5d4330, pos: [0, 1, 0] });
+  b.add(new THREE.ConeGeometry(1.9, 3.2, 8), { color: 0xffffff, paint: 1, pos: [0, 3, 0] });
+  b.add(new THREE.ConeGeometry(1.5, 2.8, 8), { color: 0xf0f0f0, paint: 1, pos: [0, 4.6, 0] });
+  b.add(new THREE.ConeGeometry(1.0, 2.2, 8), { color: 0xffffff, paint: 1, pos: [0, 6.0, 0] });
+  return b.build();
+}
+function lampGeometry() {
+  const b = new PartBuilder();
+  b.add(new THREE.CylinderGeometry(0.08, 0.12, 6.2, 6), { color: 0x3a3f45, pos: [0, 3.1, 0] });
+  b.box(0.12, 0.12, 1.6, 0, 6.1, 0.75, { color: 0x3a3f45 });
+  b.box(0.36, 0.18, 0.7, 0, 6.0, 1.5, { color: 0x2e3338 });
+  b.box(0.26, 0.06, 0.55, 0, 5.89, 1.5, { color: 0xfff6dc, emit: 3 });
+  return b.build();
+}
+function bushGeometry() {
+  const b = new PartBuilder();
+  const ico = new THREE.IcosahedronGeometry(1, 1);
+  b.add(ico, { color: 0xffffff, paint: 1, pos: [0, 0.5, 0], scale: [1, 0.75, 1] });
+  b.add(ico, { color: 0xeeeeee, paint: 1, pos: [0.6, 0.4, 0.2], scale: [0.7, 0.55, 0.7] });
+  return b.build();
+}
+
+const TREE_GREENS = [0x5f9a4a, 0x6fa651, 0x4e8a42, 0x7fb15a, 0x588f3f, 0x8bb862, 0x4a7d3a];
+const PINE_GREENS = [0x3f6e45, 0x4a7a4b, 0x36603e];
+
+/** Destructible street furniture: trees, pines, lamps, bushes. */
+export class Props {
+  constructor(game) {
+    this.game = game;
+    this.types = {
+      tree: { geo: treeGeometry(), list: [], half: [1.6, 2.8, 1.6], off: 2.8 },
+      pine: { geo: pineGeometry(), list: [], half: [1.4, 3.4, 1.4], off: 3.4 },
+      lamp: { geo: lampGeometry(), list: [], half: [0.3, 3.1, 0.3], off: 3.1 },
+      bush: { geo: bushGeometry(), list: [], half: [1, 0.5, 1], off: 0.5 },
+    };
+    this.grid = new Map(); this.cs = 16;
+    this.statics = new PartBuilder();
+  }
+  add(kind, x, y, z, rotY = 0, scale = 1, tint = null) {
+    const t = this.types[kind];
+    const p = { kind, t, idx: t.list.length, x, y, z, rotY, scale, alive: true, tint };
+    t.list.push(p);
+    const key = this.key(x, z);
+    if (!this.grid.has(key)) this.grid.set(key, []);
+    this.grid.get(key).push(p);
+    return p;
+  }
+  key(x, z) { return Math.floor(x / this.cs) + ',' + Math.floor(z / this.cs); }
+
+  build(scene) {
+    const mat = tintMaterial({ roughness: 0.9, flat: true });
+    const lampMat = tintMaterial({ roughness: 0.5 });
+    for (const [name, t] of Object.entries(this.types)) {
+      const n = Math.max(1, t.list.length);
+      t.mesh = new THREE.InstancedMesh(t.geo, name === 'lamp' ? lampMat : mat, n);
+      t.mesh.castShadow = true; t.mesh.receiveShadow = name !== 'lamp';
+      t.mesh.frustumCulled = false;
+      t.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      t.tint = instancedTint(t.mesh, n);
+      t.dirty = new DirtyRanges(t.mesh.instanceMatrix, 16, 256);
+      t.mesh.count = t.list.length;
+      scene.add(t.mesh);
+    }
+    // lamp light pools
+    const lamps = this.types.lamp.list;
+    this.glow = new GlowPool(scene, lamps.length + 8, 0xffc78a);
+    lamps.forEach((p, i) => { p.glow = i; });
+    this.reset();
+    const sg = this.statics.build();
+    this.staticMesh = new THREE.Mesh(sg, tintMaterial({ roughness: 0.8 }));
+    this.staticMesh.castShadow = true; this.staticMesh.receiveShadow = true;
+    scene.add(this.staticMesh);
+  }
+
+  reset() {
+    for (const [name, t] of Object.entries(this.types)) {
+      const greens = name === 'pine' ? PINE_GREENS : TREE_GREENS;
+      const c = new THREE.Color();
+      for (const p of t.list) {
+        p.alive = true;
+        _q.setFromAxisAngle(Y, p.rotY);
+        _m.compose(_v.set(p.x, p.y, p.z), _q, _s.set(p.scale, p.scale, p.scale));
+        t.mesh.setMatrixAt(p.idx, _m);
+        if (name === 'tree' || name === 'pine' || name === 'bush') {
+          c.set(p.tint ?? greens[(Math.random() * greens.length) | 0]);
+          c.multiplyScalar(0.9 + Math.random() * 0.2);
+          t.tint.setXYZ(p.idx, c.r, c.g, c.b);
+        }
+      }
+      t.mesh.instanceMatrix.needsUpdate = true; t.tint.needsUpdate = true;
+    }
+    for (const p of this.types.lamp.list) {
+      const dx = Math.sin(p.rotY) * 1.5 * p.scale, dz = Math.cos(p.rotY) * 1.5 * p.scale;
+      this.glow.set(p.glow, p.x + dx, p.y + 0.06, p.z + dz, 9, 1);
+    }
+    this.glow.flush();
+  }
+
+  query(x, z, r, fn) {
+    const c0x = Math.floor((x - r) / this.cs), c1x = Math.floor((x + r) / this.cs);
+    const c0z = Math.floor((z - r) / this.cs), c1z = Math.floor((z + r) / this.cs);
+    for (let i = c0x; i <= c1x; i++) for (let j = c0z; j <= c1z; j++) {
+      const l = this.grid.get(i + ',' + j); if (!l) continue;
+      for (const p of l) if (p.alive) { const d = Math.hypot(p.x - x, p.z - z); if (d < r) fn(p, d); }
+    }
+  }
+
+  /** knock props over / fling them */
+  blast(center, radius, power) {
+    let n = 0;
+    this.query(center.x, center.z, radius, (p, d) => {
+      const k = 1 - d / radius;
+      if (k < 0.15 && rand() > 0.5) return;
+      this.knock(p, center, power * k);
+      n++;
+    });
+    return n;
+  }
+
+  knock(p, from, strength) {
+    if (!p.alive) return;
+    p.alive = false;
+    const t = p.t;
+    if (p.glow !== undefined) { this.glow.hide(p.glow); }
+    _v.set(p.x - from.x, 0, p.z - from.z);
+    const d = _v.length() || 1; _v.divideScalar(d);
+    const axis = new THREE.Vector3(_v.z, 0, -_v.x); // tip away from the blast
+    const s = p.scale;
+    const half = new THREE.Vector3(t.half[0] * s, t.half[1] * s, t.half[2] * s);
+    const off = new THREE.Vector3(0, t.off * s, 0);
+    const pos = new THREE.Vector3(p.x, p.y + t.off * s, p.z);
+    const fling = Math.max(0, strength - 6) * 0.6;
+    const body = new Body({
+      mesh: t.mesh, idx: p.idx, dirty: t.dirty, pos, quat: _q.setFromAxisAngle(Y, p.rotY), scale: _s.set(s, s, s),
+      half, offset: off,
+      vel: new THREE.Vector3(_v.x * (2 + fling), fling * 0.5, _v.z * (2 + fling)),
+      ang: axis.multiplyScalar(Math.min(6, 1.5 + strength * 0.25)),
+      kind: 'prop', maxAge: 10,
+    });
+    body.impacted = strength < 10;
+    this.game.physics.add(body);
+    this.game.onPropDestroyed(p);
+  }
+
+  update() {
+    for (const t of Object.values(this.types)) t.dirty.flush();
+  }
+}
+
+/** Additive light pools projected on the ground (lamps, headlights). */
+export class GlowPool {
+  constructor(scene, n, color) {
+    const g = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { uNight: uniforms.uNight, uColor: { value: new THREE.Color(color) } },
+      vertexShader: `varying vec2 vUv; attribute float aI; varying float vI;
+        void main(){ vUv = uv; vI = aI; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position,1.0); }`,
+      fragmentShader: `uniform float uNight; uniform vec3 uColor; varying vec2 vUv; varying float vI;
+        void main(){ float d = length(vUv - 0.5) * 2.0; float a = pow(max(0.0, 1.0 - d), 2.2);
+          gl_FragColor = vec4(uColor * a * uNight * vI * 0.35, 1.0); }`,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    this.mesh = new THREE.InstancedMesh(g, mat, n);
+    this.aI = new THREE.InstancedBufferAttribute(new Float32Array(n).fill(1), 1);
+    g.setAttribute('aI', this.aI);
+    this.mesh.frustumCulled = false;
+    this.mesh.layers.set(FX_LAYER);
+    this.mesh.renderOrder = 2;
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    for (let i = 0; i < n; i++) this.hide(i);
+    scene.add(this.mesh);
+  }
+  set(i, x, y, z, size, intensity = 1, rot = 0, stretch = 1) {
+    _q.setFromAxisAngle(Y, rot);
+    _m.compose(_v.set(x, y, z), _q, _s.set(size, 1, size * stretch));
+    this.mesh.setMatrixAt(i, _m);
+    this.aI.setX(i, intensity);
+  }
+  hide(i) { _m.makeScale(0, 0, 0); this.mesh.setMatrixAt(i, _m); this.flush(); }
+  flush() { this.mesh.instanceMatrix.needsUpdate = true; this.aI.needsUpdate = true; }
+}

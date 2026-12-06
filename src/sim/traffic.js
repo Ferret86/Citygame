@@ -1,0 +1,401 @@
+import * as THREE from 'three';
+import { NB, L, LANE_OFF, STOP_DIST, BLOCK_Y } from '../config.js';
+import { PartBuilder, tintMaterial, instancedTint, DirtyRanges } from '../util/geometry.js';
+import { Body } from './physics.js';
+import { GlowPool } from '../world/props.js';
+import { rand } from '../util/rng.js';
+import { FX_LAYER } from '../shared.js';
+
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
+const Y = new THREE.Vector3(0, 1, 0);
+const CAR_COLORS = [0xf2f2f0, 0xd23c33, 0x2f5fa8, 0xf0c93a, 0x1f2328, 0xb7bcc2, 0x3d7a4f, 0xe8e4da, 0x7d3f8c, 0xe07b39, 0x5bb2d6, 0x9aa3ab];
+const PHASE = 26;
+
+function carGeometry() {
+  const b = new PartBuilder();
+  b.box(1.78, 0.62, 4.2, 0, 0.62, 0, { color: 0xffffff, paint: 1 });
+  b.box(1.6, 0.58, 2.2, 0, 1.2, -0.25, { color: 0xffffff, paint: 1 });
+  b.box(1.64, 0.42, 2.0, 0, 1.2, -0.25, { color: 0x2b3440 });
+  b.box(1.5, 0.4, 0.06, 0, 1.18, 0.88, { color: 0x34404d });
+  for (const [x, z] of [[-0.82, 1.35], [0.82, 1.35], [-0.82, -1.35], [0.82, -1.35]])
+    b.add(new THREE.CylinderGeometry(0.34, 0.34, 0.26, 10), { color: 0x1c1d20, pos: [x, 0.34, z], rot: [0, 0, Math.PI / 2] });
+  b.box(0.36, 0.16, 0.06, -0.6, 0.72, 2.1, { color: 0xfff3d0, emit: 1 });
+  b.box(0.36, 0.16, 0.06, 0.6, 0.72, 2.1, { color: 0xfff3d0, emit: 1 });
+  b.box(0.32, 0.14, 0.06, -0.62, 0.78, -2.1, { color: 0x8a1810, emit: 2 });
+  b.box(0.32, 0.14, 0.06, 0.62, 0.78, -2.1, { color: 0x8a1810, emit: 2 });
+  return b.build();
+}
+function vanGeometry() {
+  const b = new PartBuilder();
+  b.box(2.1, 0.5, 6.4, 0, 0.6, 0, { color: 0x3a3d42 });
+  b.box(2.1, 2.3, 4.4, 0, 2.0, -0.9, { color: 0xffffff, paint: 1 });
+  b.box(2.05, 1.5, 1.8, 0, 1.5, 2.2, { color: 0xffffff, paint: 1 });
+  b.box(2.08, 0.6, 1.0, 0, 1.75, 2.5, { color: 0x2b3440 });
+  for (const [x, z] of [[-0.95, 2.1], [0.95, 2.1], [-0.95, -1.5], [0.95, -1.5], [-0.95, -2.5], [0.95, -2.5]])
+    b.add(new THREE.CylinderGeometry(0.42, 0.42, 0.3, 10), { color: 0x1c1d20, pos: [x, 0.42, z], rot: [0, 0, Math.PI / 2] });
+  b.box(0.36, 0.18, 0.06, -0.7, 0.9, 3.12, { color: 0xfff3d0, emit: 1 });
+  b.box(0.36, 0.18, 0.06, 0.7, 0.9, 3.12, { color: 0xfff3d0, emit: 1 });
+  b.box(0.3, 0.2, 0.06, -0.85, 0.8, -3.12, { color: 0x8a1810, emit: 2 });
+  b.box(0.3, 0.2, 0.06, 0.85, 0.8, -3.12, { color: 0x8a1810, emit: 2 });
+  return b.build();
+}
+function signalGeometry() {
+  const b = new PartBuilder();
+  b.add(new THREE.CylinderGeometry(0.09, 0.11, 4.6, 6), { color: 0x34383d, pos: [0, 2.3, 0] });
+  b.box(0.42, 1.2, 0.36, 0, 4.4, 0, { color: 0x2a2d31 });
+  return b.build();
+}
+
+export class Traffic {
+  constructor(game) {
+    this.game = game;
+    this.buildGraph();
+    this.cars = [];
+    this.time = 0;
+  }
+
+  buildGraph() {
+    const N = NB + 1;
+    this.nodes = [];
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) this.nodes.push({ i, j, x: L(i), z: L(j), out: [], inn: [], offset: rand() * PHASE, light: false });
+    this.edges = [];
+    const node = (i, j) => (i < 0 || j < 0 || i >= N || j >= N) ? null : this.nodes[i + j * N];
+    for (const a of this.nodes) for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const b = node(a.i + dx, a.j + dz); if (!b) continue;
+      const rx = -dz, rz = dx; // right-hand side
+      const e = {
+        id: this.edges.length, from: a, to: b, dx, dz, rx, rz, axis: dx ? 0 : 1,
+        sx: a.x + dx * STOP_DIST + rx * LANE_OFF, sz: a.z + dz * STOP_DIST + rz * LANE_OFF,
+        ex: b.x - dx * STOP_DIST + rx * LANE_OFF, ez: b.z - dz * STOP_DIST + rz * LANE_OFF,
+        cars: [],
+      };
+      e.len = Math.hypot(e.ex - e.sx, e.ez - e.sz);
+      this.edges.push(e); a.out.push(e); b.inn.push(e);
+    }
+    for (const n of this.nodes) n.light = n.out.length >= 3;
+    for (const e of this.edges) e.rev = e.to.out.find((o) => o.to === e.from);
+  }
+
+  /** 0 green, 1 yellow, 2 red for traffic travelling along `axis` */
+  signal(node, axis) {
+    if (!node.light) return 0;
+    const t = (this.time + node.offset) % PHASE;
+    const a = t < 13 ? 0 : 1, tt = t % 13;
+    if (a !== axis) return 2;
+    return tt < 10 ? 0 : tt < 12.4 ? 1 : 2;
+  }
+  /** can pedestrians cross a road that runs along `roadAxis` at this node? */
+  pedOk(node, roadAxis) {
+    if (!node || !node.light) return true;
+    return this.signal(node, roadAxis) === 2;
+  }
+
+  build(scene) {
+    const mat = tintMaterial({ roughness: 0.45, metalness: 0.15 });
+    this.types = [
+      { geo: carGeometry(), n: 300, len: 4.4, half: [0.9, 0.75, 2.1], off: 0.75, vmax: 13 },
+      { geo: vanGeometry(), n: 50, len: 6.6, half: [1.05, 1.5, 3.2], off: 1.5, vmax: 10 },
+    ];
+    let glowN = 0;
+    for (const t of this.types) {
+      t.mesh = new THREE.InstancedMesh(t.geo, mat, t.n);
+      t.mesh.castShadow = true; t.mesh.receiveShadow = true; t.mesh.frustumCulled = false;
+      t.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      t.tint = instancedTint(t.mesh, t.n);
+      t.dirty = new DirtyRanges(t.mesh.instanceMatrix, 16, 64);
+      t.free = [];
+      for (let i = t.n - 1; i >= 0; i--) t.free.push(i);
+      t.glowBase = glowN; glowN += t.n;
+      scene.add(t.mesh);
+    }
+    this.headGlow = new GlowPool(scene, glowN, 0xffd9a0);
+    this.tailGlow = new GlowPool(scene, glowN, 0xff3020);
+    // traffic signals
+    this.signals = [];
+    for (const n of this.nodes) {
+      if (!n.light) continue;
+      for (const e of n.inn) {
+        // pole on the near-right corner of the approach
+        const x = n.x - e.dx * 7.6 + e.rx * 7.6, z = n.z - e.dz * 7.6 + e.rz * 7.6;
+        this.signals.push({ node: n, axis: e.axis, x, z, rot: Math.atan2(-e.dx, -e.dz) });
+      }
+    }
+    this.sigMesh = new THREE.InstancedMesh(signalGeometry(), tintMaterial({ roughness: 0.6 }), this.signals.length);
+    this.sigMesh.castShadow = true;
+    const bulbGeo = new THREE.SphereGeometry(0.17, 8, 6);
+    this.bulbMesh = new THREE.InstancedMesh(bulbGeo, new THREE.MeshBasicMaterial({ toneMapped: false }), this.signals.length);
+    this.signals.forEach((s, i) => {
+      _m.compose(_v.set(s.x, BLOCK_Y, s.z), _q.setFromAxisAngle(Y, s.rot), _s.set(1, 1, 1));
+      this.sigMesh.setMatrixAt(i, _m);
+      s.bulb = i;
+    });
+    this.sigMesh.frustumCulled = false; this.bulbMesh.frustumCulled = false;
+    scene.add(this.sigMesh, this.bulbMesh);
+    this.lastSig = -1;
+    this.reset();
+  }
+
+  reset() {
+    for (const e of this.edges) e.cars.length = 0;
+    for (const t of this.types) {
+      t.free.length = 0;
+      for (let i = t.n - 1; i >= 0; i--) t.free.push(i);
+      _m.makeScale(0, 0, 0);
+      for (let i = 0; i < t.n; i++) t.mesh.setMatrixAt(i, _m);
+      t.mesh.instanceMatrix.needsUpdate = true;
+    }
+    for (let i = 0; i < this.headGlow.mesh.count; i++) { this.headGlow.hide(i); this.tailGlow.hide(i); }
+    this.cars = [];
+    this.wrecks = [];
+    this.parked = [];
+    // parked cars
+    for (const p of this.game.parkedSpots) {
+      const car = this.alloc(0); if (!car) break;
+      car.parked = true; car.x = p.x; car.z = p.z; car.heading = p.rot; car.y = BLOCK_Y;
+      this.place(car);
+      this.parked.push(car);
+    }
+    this.target = 150;
+    for (let k = 0; k < this.target; k++) this.spawn(true);
+  }
+
+  alloc(type) {
+    const t = this.types[type];
+    if (!t.free.length) {
+      // recycle the oldest wreck of this type
+      const w = this.wrecks.findIndex((c) => c.type === type);
+      if (w < 0) return null;
+      const old = this.wrecks.splice(w, 1)[0];
+      if (old.body) old.body.removed = true;
+      t.free.push(old.idx);
+    }
+    const idx = t.free.pop();
+    const c = new THREE.Color(type === 1 ? (rand() < 0.5 ? 0xf2f2f0 : CAR_COLORS[(rand() * CAR_COLORS.length) | 0]) : CAR_COLORS[(rand() * CAR_COLORS.length) | 0]);
+    t.tint.setXYZ(idx, c.r, c.g, c.b); t.tint.needsUpdate = true;
+    return { type, t, idx, color: c, x: 0, y: 0, z: 0, heading: 0, v: 0, edge: null, s: 0, turn: null, next: null, blocked: 0, alive: true, parked: false };
+  }
+
+  spawn(initial = false) {
+    const type = rand() < 0.14 ? 1 : 0;
+    for (let tries = 0; tries < 20; tries++) {
+      const e = this.edges[(rand() * this.edges.length) | 0];
+      const s = initial ? rand() * e.len : rand() * 8;
+      if (e.cars.some((c) => Math.abs(c.s - s) < 9)) continue;
+      const x = e.sx + e.dx * s, z = e.sz + e.dz * s;
+      if (this.game.rubble.pile(x, z) > 0.4) continue;
+      if (!initial && this.game.isVisible(x, z)) continue;
+      const car = this.alloc(type); if (!car) return null;
+      car.edge = e; car.s = s; car.v = initial ? 8 : 4; car.vmax = this.types[type].vmax * (0.85 + rand() * 0.3);
+      car.next = this.pickNext(e);
+      e.cars.push(car);
+      this.cars.push(car);
+      return car;
+    }
+    return null;
+  }
+
+  pickNext(e) {
+    const opts = e.to.out.filter((o) => o.to !== e.from);
+    if (!opts.length) return e.rev;
+    // prefer going straight
+    const straight = opts.find((o) => o.dx === e.dx && o.dz === e.dz);
+    if (straight && rand() < 0.5) return straight;
+    return opts[(rand() * opts.length) | 0];
+  }
+
+  makeTurn(e, n) {
+    const p0 = [e.ex, e.ez], p2 = [n.sx, n.sz];
+    let p1;
+    if (e.dx === n.dx && e.dz === n.dz) p1 = [(p0[0] + p2[0]) / 2, (p0[1] + p2[1]) / 2];
+    else if (e.dx === -n.dx && e.dz === -n.dz) { // u-turn
+      p1 = [e.to.x + e.dx * 2, e.to.z + e.dz * 2];
+    } else {
+      // intersection of the two lane lines
+      if (e.dx !== 0) p1 = [n.sx, e.ez]; else p1 = [e.ex, n.sz];
+    }
+    let len = 0, px = p0[0], pz = p0[1];
+    for (let k = 1; k <= 8; k++) {
+      const t = k / 8, a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, c = t * t;
+      const x = a * p0[0] + b * p1[0] + c * p2[0], z = a * p0[1] + b * p1[1] + c * p2[1];
+      len += Math.hypot(x - px, z - pz); px = x; pz = z;
+    }
+    return { p0, p1, p2, len, u: 0, next: n };
+  }
+
+  obstacleAhead(car, maxD) {
+    const r = this.game.rubble;
+    let x = car.x, z = car.z;
+    const hx = Math.sin(car.heading), hz = Math.cos(car.heading);
+    for (let d = 3; d <= maxD; d += 2) {
+      if (r.pile(x + hx * d, z + hz * d) > 0.5) return d;
+    }
+    return Infinity;
+  }
+
+  update(dt) {
+    this.time += dt;
+    const cars = this.cars;
+    for (const e of this.edges) { e.cars.length = 0; }
+    for (const c of cars) if (c.edge && !c.turn) c.edge.cars.push(c);
+    for (const e of this.edges) e.cars.sort((a, b) => a.s - b.s);
+    const turning = new Map();
+    for (const c of cars) if (c.turn) { const k = c.turn.next.id; if (!turning.has(k)) turning.set(k, []); turning.get(k).push(c); }
+
+    for (const c of cars) {
+      if (!c.alive) continue;
+      const len = this.types[c.type].len;
+      let gap = Infinity;
+      let byDebris = false;
+      if (!c.turn) {
+        const e = c.edge;
+        const i = e.cars.indexOf(c);
+        const ahead = e.cars[i + 1];
+        if (ahead) gap = ahead.s - c.s - (len + this.types[ahead.type].len) / 2;
+        else {
+          const toEnd = e.len - c.s;
+          const sig = this.signal(e.to, e.axis);
+          if (sig === 2 || (sig === 1 && toEnd > 6 + c.v * 0.6)) gap = toEnd - 1;
+          else {
+            const nx = c.next;
+            if (!c.turnCache || c.turnCache.next !== nx) c.turnCache = this.makeTurn(e, nx);
+            const tl = c.turnCache.len;
+            let near = Infinity;
+            if (nx.cars.length) near = nx.cars[0].s - this.types[nx.cars[0].type].len / 2;
+            const tc = turning.get(nx.id);
+            if (tc) for (const o of tc) if (o.turn) near = Math.min(near, -(1 - o.turn.u) * o.turn.len);
+            gap = toEnd + tl + near - len / 2 - 1.5;
+          }
+        }
+      } else {
+        const nx = c.turn.next;
+        let near = Infinity;
+        if (nx.cars.length) near = nx.cars[0].s - this.types[nx.cars[0].type].len / 2;
+        const tc = turning.get(nx.id);
+        if (tc) for (const o of tc) if (o !== c && o.turn && o.turn.u > c.turn.u) near = Math.min(near, -(1 - o.turn.u) * o.turn.len);
+        gap = (1 - c.turn.u) * c.turn.len + near - len / 2 - 1.5;
+      }
+      const od = this.obstacleAhead(c, 16);
+      if (od - 3 < gap) { gap = od - 3; byDebris = true; }
+      const desired = Math.min(c.vmax, Math.sqrt(Math.max(0, gap - 1.5) * 2 * 7));
+      if (c.v < desired) c.v = Math.min(desired, c.v + 4.5 * dt);
+      else c.v = Math.max(desired, c.v - 14 * dt);
+      if (gap < 0.5) c.v = 0;
+
+      if (c.v < 0.3 && byDebris) c.blocked += dt; else c.blocked = Math.max(0, c.blocked - dt);
+      if (c.blocked > 3 && !c.turn && c.edge.rev) {
+        // U-turn away from rubble
+        const r = c.edge.rev;
+        c.s = Math.max(0, r.len - c.s); c.edge = r; c.next = this.pickNext(r); c.blocked = 0; c.turnCache = null;
+      } else if (c.blocked > 3 && c.turn) {
+        c.blocked = 0;
+      }
+
+      if (!c.turn) {
+        c.s += c.v * dt;
+        const e = c.edge;
+        if (c.s >= e.len) {
+          c.turn = c.turnCache && c.turnCache.next === c.next ? c.turnCache : this.makeTurn(e, c.next);
+          c.turn.u = (c.s - e.len) / c.turn.len;
+          c.turnCache = null;
+        } else {
+          c.x = e.sx + e.dx * c.s; c.z = e.sz + e.dz * c.s; c.heading = Math.atan2(e.dx, e.dz);
+        }
+      }
+      if (c.turn) {
+        const T = c.turn;
+        T.u += (c.v * dt) / T.len;
+        if (T.u >= 1) {
+          c.edge = T.next; c.s = (T.u - 1) * T.len; c.turn = null; c.next = this.pickNext(c.edge);
+          const e = c.edge; c.x = e.sx + e.dx * c.s; c.z = e.sz + e.dz * c.s; c.heading = Math.atan2(e.dx, e.dz);
+        } else {
+          const t = T.u, a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, cc = t * t;
+          c.x = a * T.p0[0] + b * T.p1[0] + cc * T.p2[0];
+          c.z = a * T.p0[1] + b * T.p1[1] + cc * T.p2[1];
+          const tx = 2 * (1 - t) * (T.p1[0] - T.p0[0]) + 2 * t * (T.p2[0] - T.p1[0]);
+          const tz = 2 * (1 - t) * (T.p1[1] - T.p0[1]) + 2 * t * (T.p2[1] - T.p1[1]);
+          c.heading = Math.atan2(tx, tz);
+        }
+      }
+      c.y = 0;
+      this.place(c);
+    }
+    // keep the streets busy
+    if (this.cars.length < this.target && rand() < dt * 3) this.spawn(false);
+    // signal bulbs
+    const ph = Math.floor(this.time * 4);
+    if (ph !== this.lastSig) {
+      this.lastSig = ph;
+      const col = new THREE.Color();
+      for (const s of this.signals) {
+        const st = this.signal(s.node, s.axis);
+        col.setRGB(...(st === 0 ? [0.2, 2.2, 0.6] : st === 1 ? [2.4, 1.6, 0.2] : [2.6, 0.15, 0.1]));
+        this.bulbMesh.setColorAt(s.bulb, col);
+        const yOff = st === 0 ? 4.0 : st === 1 ? 4.4 : 4.8;
+        const fx = Math.sin(s.rot) * 0.2, fz = Math.cos(s.rot) * 0.2;
+        _m.compose(_v.set(s.x + fx, BLOCK_Y + yOff, s.z + fz), _q.identity(), _s.set(1, 1, 1));
+        this.bulbMesh.setMatrixAt(s.bulb, _m);
+      }
+      this.bulbMesh.instanceColor.needsUpdate = true;
+      this.bulbMesh.instanceMatrix.needsUpdate = true;
+    }
+    for (const t of this.types) t.dirty.flush();
+    this.headGlow.flush(); this.tailGlow.flush();
+  }
+
+  place(c) {
+    _m.compose(_v.set(c.x, c.y, c.z), _q.setFromAxisAngle(Y, c.heading), _s.set(1, 1, 1));
+    c.t.mesh.setMatrixAt(c.idx, _m);
+    c.t.dirty.mark(c.idx);
+    const gi = c.t.glowBase + c.idx;
+    if (!c.parked) {
+      const hx = Math.sin(c.heading), hz = Math.cos(c.heading);
+      this.headGlow.set(gi, c.x + hx * 6, 0.05, c.z + hz * 6, 4, 0.55, c.heading, 1.7);
+      this.tailGlow.set(gi, c.x - hx * 2.6, 0.05, c.z - hz * 2.6, 2.6, 0.5, c.heading, 0.8);
+    }
+  }
+
+  /** remove a car from traffic and turn it into a wreck body */
+  wreck(c, from, strength) {
+    if (!c.alive) return;
+    c.alive = false;
+    const gi = c.t.glowBase + c.idx;
+    this.headGlow.hide(gi); this.tailGlow.hide(gi);
+    const i = this.cars.indexOf(c); if (i >= 0) this.cars.splice(i, 1);
+    const pi = this.parked.indexOf(c); if (pi >= 0) this.parked.splice(pi, 1);
+    // scorched paint
+    c.t.tint.setXYZ(c.idx, c.color.r * 0.25 + 0.04, c.color.g * 0.25 + 0.035, c.color.b * 0.25 + 0.03);
+    c.t.tint.needsUpdate = true;
+    const T = this.types[c.type];
+    _v.set(c.x - from.x, 0, c.z - from.z); const d = _v.length() || 1; _v.divideScalar(d);
+    const up = Math.max(2, strength * 0.7);
+    const body = new Body({
+      mesh: T.mesh, idx: c.idx, dirty: T.dirty, pos: new THREE.Vector3(c.x, c.y + T.off, c.z),
+      quat: _q.setFromAxisAngle(Y, c.heading), scale: _s.set(1, 1, 1),
+      half: new THREE.Vector3(...T.half), offset: new THREE.Vector3(0, T.off, 0),
+      vel: new THREE.Vector3(_v.x * strength * 0.8, up, _v.z * strength * 0.8),
+      ang: new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).multiplyScalar(strength * 0.35),
+      kind: 'car', maxAge: 12,
+      onSleep: (b) => { if (!b.removed) this.game.rubble.raise(b.pos.x, b.pos.z, 1.6, b.pos.y + 0.3); },
+    });
+    body.impacted = true;
+    c.body = body;
+    this.wrecks.push(c);
+    this.game.physics.add(body);
+    this.game.onCarWrecked(c);
+  }
+
+  blast(center, radius, power) {
+    let n = 0;
+    const all = this.cars.concat(this.parked);
+    for (const c of all) {
+      const d = Math.hypot(c.x - center.x, c.z - center.z);
+      if (d < radius) { this.wreck(c, center, power * (1 - d / radius) + 4); n++; }
+    }
+    return n;
+  }
+  crushAt(p, r) {
+    const all = this.cars.concat(this.parked);
+    for (const c of all) if (Math.hypot(c.x - p.x, c.z - p.z) < r && p.y < 4) this.wreck(c, p, 2);
+  }
+  /** used to tell pedestrians where cars are (not needed now) */
+}

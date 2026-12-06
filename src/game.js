@@ -1,0 +1,474 @@
+import * as THREE from 'three';
+import { Buildings } from './world/buildings.js';
+import { Props } from './world/props.js';
+import { Rubble } from './world/rubble.js';
+import { generateCity } from './world/city.js';
+import { Traffic } from './sim/traffic.js';
+import { Pedestrians } from './sim/pedestrians.js';
+import { Physics } from './sim/physics.js';
+import { FX } from './fx/fx.js';
+import { Environment } from './fx/environment.js';
+import { Post } from './fx/post.js';
+import { CameraRig } from './camera.js';
+import { Audio } from './audio.js';
+import { UI } from './ui/ui.js';
+import { uniforms, FX_LAYER } from './shared.js';
+import { BLOCK_Y, FLOOR_H, CITY_HALF } from './config.js';
+import { rand } from './util/rng.js';
+
+export const TOOLS = [
+  { id: 'inspect', name: 'Inspect', radius: 0, hint: 'Hover over buildings to inspect them. Drag to pan the camera.', touch: 'Tap a building to inspect it. Drag to pan, pinch to zoom.' },
+  { id: 'charge', name: 'Charge', radius: 5, hint: 'Click anywhere to set off a small demolition charge.' },
+  { id: 'missile', name: 'Missile', radius: 9, hint: 'Click to call in a missile strike.' },
+  { id: 'meteor', name: 'Meteor', radius: 17, hint: 'Click to summon a meteor. Best enjoyed from a distance.' },
+  { id: 'laser', name: 'Laser', radius: 3, hint: 'Hold and drag to carve through the city with an orbital laser.', touch: 'Touch and drag to carve with the laser. Two fingers to move the camera.' },
+  { id: 'demolish', name: 'Demolish', radius: 0, hint: 'Click a building to bring it down with a controlled demolition.' },
+  { id: 'quake', name: 'Quake', radius: 130, hint: 'Click to trigger an earthquake. Tall buildings suffer most.' },
+  { id: 'rebuild', name: 'Rebuild', action: true, hint: 'Rebuild the entire city.' },
+];
+
+const VALUE = { cell: 180000, roof: 45000, prop: 30000, car: 28000, tree: 2500, pine: 2500, lamp: 6000, bush: 400 };
+
+export class Game {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
+    this.quality = 'high';
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(30, 1, 5, 2600);
+    this.camera.layers.enableAll();
+
+    this.rubble = new Rubble();
+    this.audio = new Audio();
+    this.physics = new Physics((x, y, z) => this.support(x, y, z));
+    this.buildings = new Buildings(this);
+    this.props = new Props(this);
+    this.traffic = new Traffic(this);
+    this.fx = new FX(this, this.scene);
+    this.env = new Environment(this.scene, this.renderer);
+    this.rig = new CameraRig(this.camera, canvas);
+
+    const ground = generateCity(this, 11);
+    this.scene.add(ground);
+    this.buildings.build(this.scene);
+    this.props.build(this.scene);
+    this.traffic.build(this.scene);
+    this.peds = new Pedestrians(this);
+    this.peds.build(this.scene);
+    this.post = new Post(this.renderer, this.scene, this.camera);
+
+    // targeting reticle
+    const rm = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, depthTest: false });
+    this.reticle = new THREE.Group();
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 72).rotateX(-Math.PI / 2), rm);
+    const fill = new THREE.Mesh(new THREE.CircleGeometry(1, 72).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff7a3d, transparent: true, opacity: 0.16, depthWrite: false, depthTest: false }));
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.06, 16).rotateX(-Math.PI / 2), rm);
+    this.reticle.add(fill, ring, dot);
+    this.reticle.traverse((o) => { o.layers.set(FX_LAYER); o.renderOrder = 10; });
+    this.reticle.visible = false;
+    this.reticleRing = ring;
+    this.scene.add(this.reticle);
+    // laser beam
+    this.beam = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 16, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 1.4, 3.2), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    this.beamCore = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 10, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 6, 6), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    this.beam.add(this.beamCore); this.beamCore.scale.set(0.4, 1, 0.4);
+    this.beam.layers.set(FX_LAYER); this.beamCore.layers.set(FX_LAYER);
+    this.beam.visible = false; this.scene.add(this.beam);
+    this.laserLight = new THREE.PointLight(0xff60d0, 0, 60, 1.5); this.scene.add(this.laserLight);
+    this.projectiles = [];
+    this.timers = [];
+    this.quakes = [];
+
+    this.tool = 'inspect';
+    this.speed = 1;
+    this.flash = 0;
+    this.stats = { damage: 0, cars: 0, trees: 0, down: 0, tallDown: 0, pieces: 0 };
+    this.ui = new UI(this);
+    this.setupInput();
+    this.resize();
+    addEventListener('resize', () => this.resize());
+    this.clock = new THREE.Timer();
+    this.frame = this.frame.bind(this);
+    this.started = false;
+    requestAnimationFrame(this.frame);
+  }
+
+  // ------------------------------------------------------------ world queries
+  support(x, y, z) {
+    const r = this.rubble.get(x, z);
+    const s = this.buildings.supportTop(x, y, z);
+    if (s && s.y > r) return s;
+    return { y: r, piece: null };
+  }
+  isVisible(x, z) {
+    const v = new THREE.Vector3(x, 0, z).project(this.camera);
+    return Math.abs(v.x) < 1.15 && Math.abs(v.y) < 1.15 && v.z < 1;
+  }
+
+  // ------------------------------------------------------------ callbacks
+  onPieceDestroyed(p) {
+    this.stats.damage += p.kind === 0 ? VALUE.cell * (1 + p.iy * 0.04) : p.kind === 1 ? VALUE.roof : VALUE.prop;
+    this.stats.pieces++;
+  }
+  onCollapse(b, n) {
+    this.audio.rumble(Math.min(1, n / 60));
+    const d = this.camDist(b.min);
+    if (n > 20) this.rig.addShake(Math.min(1.2, n / 150) * Math.max(0.2, 1 - d / 500));
+    if (n > 25) {
+      const c = new THREE.Vector3((b.min.x + b.max.x) / 2, BLOCK_Y + 4, (b.min.z + b.max.z) / 2);
+      setTimeout(() => this.fx.bigDust(c, Math.min(14, 4 + n / 30)), 900);
+    }
+  }
+  onBuildingDown(b) {
+    this.stats.down++;
+    if (b.ny >= 10) this.stats.tallDown++;
+    this.ui.toast(`${b.name} has collapsed`, 'boom');
+  }
+  onPropDestroyed(p) {
+    this.stats.damage += VALUE[p.kind] || 1000;
+    if (p.kind === 'tree' || p.kind === 'pine') this.stats.trees++;
+  }
+  onCarWrecked(c) {
+    this.stats.damage += VALUE.car;
+    this.stats.cars++;
+    if (rand() < 0.6) this.fx.fireAt(new THREE.Vector3(c.x, c.y + 0.5, c.z), 10 + rand() * 15, 0.5);
+  }
+  crushAt(pos, r) {
+    this.traffic.crushAt(pos, r);
+    const t = this.tool;
+  }
+  camDist(p) { return Math.hypot(p.x - this.rig.target.x, p.z - this.rig.target.z); }
+
+  // ------------------------------------------------------------ weapons
+  explode(point, radius, power, opts = {}) {
+    const b = this.buildings.explode(point, radius, power, opts);
+    this.props.blast(point, radius * 1.7, power);
+    this.traffic.blast(point, radius * 1.35, power);
+    this.peds.scare(point, radius * 6, radius * 1.5);
+    if (!opts.quiet) {
+      this.fx.explosion(point, radius);
+      const d = this.camDist(point);
+      this.rig.addShake(Math.min(2.6, radius / 6) * Math.max(0.15, 1 - d / 450));
+      this.audio.explosion(radius, d);
+      this.flash = Math.min(0.5, this.flash + radius / 50);
+    }
+    return b;
+  }
+
+  useTool(pick) {
+    const t = this.tool;
+    if (!pick) return;
+    const p = pick.point;
+    if (t === 'charge') this.explode(p, 5, 14);
+    else if (t === 'missile') this.launch(p, 'missile');
+    else if (t === 'meteor') this.launch(p, 'meteor');
+    else if (t === 'demolish') {
+      if (pick.building) this.demolish(pick.building);
+      else this.ui.toast('Click on a building to demolish it', 'warn');
+    } else if (t === 'quake') this.startQuake(p);
+  }
+
+  launch(target, kind) {
+    const yaw = this.rig.yaw + Math.PI * 0.55 + (rand() - 0.5) * 0.6;
+    const dist = kind === 'meteor' ? 700 : 260;
+    const height = kind === 'meteor' ? 650 : 320;
+    const start = new THREE.Vector3(target.x - Math.sin(yaw) * dist * -1, height, target.z - Math.cos(yaw) * dist * -1);
+    if (kind === 'missile') start.set(target.x + (rand() - 0.5) * 200, height, target.z + (rand() - 0.5) * 200);
+    const speed = kind === 'meteor' ? 320 : 230;
+    const dir = target.clone().sub(start); const len = dir.length(); dir.divideScalar(len);
+    let mesh;
+    if (kind === 'meteor') {
+      mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(5, 1), new THREE.MeshStandardMaterial({ color: 0x3a2a22, emissive: new THREE.Color(3, 1.2, 0.3), emissiveIntensity: 1, flatShading: true }));
+    } else {
+      mesh = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 4, 8).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xdedcd6, roughness: 0.4 }));
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.1, 8).rotateX(Math.PI / 2).translate(0, 0, 2.5), new THREE.MeshStandardMaterial({ color: 0xc8453b }));
+      mesh.add(body, nose);
+    }
+    mesh.position.copy(start);
+    mesh.lookAt(target);
+    mesh.traverse((o) => o.layers.set(FX_LAYER));
+    this.scene.add(mesh);
+    const pr = { kind, pos: mesh.position, mesh, dir, speed, remaining: len, target: target.clone(), done: false };
+    this.projectiles.push(pr);
+    this.fx.trail(pr, kind);
+    this.audio.launch();
+    if (kind === 'meteor') this.ui.toast('Meteor incoming!', 'warn');
+  }
+
+  updateProjectiles(dt) {
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      const step = p.speed * dt;
+      p.mesh.rotation.z += dt * 3;
+      // stop early if we hit a building on the way
+      let hit = false;
+      if (step >= p.remaining) { p.pos.copy(p.target); hit = true; }
+      else {
+        p.pos.addScaledVector(p.dir, step); p.remaining -= step;
+        const b = this.buildings.buildingAt(p.pos.x, p.pos.z);
+        if (b && this.buildings.cellAt(b, p.pos.x, p.pos.y, p.pos.z)) hit = true;
+        if (p.pos.y < this.rubble.get(p.pos.x, p.pos.z)) hit = true;
+      }
+      if (hit) {
+        p.done = true;
+        this.scene.remove(p.mesh);
+        if (p.kind === 'meteor') { this.explode(p.pos.clone(), 17, 34); this.rig.addShake(2.5); }
+        else this.explode(p.pos.clone(), 9, 22);
+        this.projectiles.splice(i, 1);
+      }
+    }
+  }
+
+  demolish(b) {
+    if (b.intact === 0) return;
+    this.ui.toast(`Demolishing ${b.name}…`, 'boom');
+    const cells = b.pieces.filter((p) => p.kind === 0 && p.iy <= 1 && p.state === 0);
+    const ground = cells.filter((p) => p.iy === 0);
+    const n = Math.min(10, ground.length);
+    for (let k = 0; k < n; k++) {
+      const p = ground[(rand() * ground.length) | 0];
+      this.timers.push({ t: 0.15 * k, fn: () => {
+        const c = p.center.clone();
+        this.fx.explosion(c, 2.2);
+        this.audio.explosion(2, this.camDist(c));
+        this.rig.addShake(0.25);
+      } });
+    }
+    this.timers.push({ t: 0.15 * n + 0.4, fn: () => {
+      for (const p of cells) if (p.state === 0) this.buildings.destroyPiece(p, p.center.clone().add(new THREE.Vector3(rand() - 0.5, 1, rand() - 0.5)), 2, rand() < 0.5);
+      this.buildings.markDirty(b);
+      const c = new THREE.Vector3((b.min.x + b.max.x) / 2, BLOCK_Y + 2, (b.min.z + b.max.z) / 2);
+      this.fx.bigDust(c, Math.max(6, Math.max(b.nx, b.nz) * 1.6));
+      this.peds.scare(c, 90, 0);
+      this.audio.explosion(6, this.camDist(c));
+      this.audio.rumble(1);
+    } });
+  }
+
+  startQuake(p) {
+    this.quakes.push({ pos: p.clone(), t: 0, dur: 7 });
+    this.ui.toast('Earthquake!', 'warn');
+    this.audio.rumble(1);
+    this.peds.scare(p, 300, 0);
+  }
+  updateQuakes(dt) {
+    for (let i = this.quakes.length - 1; i >= 0; i--) {
+      const q = this.quakes[i];
+      q.t += dt;
+      const env = Math.sin(Math.min(1, q.t / q.dur) * Math.PI);
+      this.rig.shake = Math.max(this.rig.shake, 0.9 + env * 1.4);
+      this.audio.rumble(env);
+      this.buildings.quake(q.pos, 130, env * 1.2, dt);
+      if (rand() < dt * 6 * env) {
+        const a = rand() * 6.28, r = rand() * 110;
+        const pt = new THREE.Vector3(q.pos.x + Math.cos(a) * r, 0, q.pos.z + Math.sin(a) * r);
+        this.props.blast(pt, 8, 5);
+        this.fx.dust(new THREE.Vector3(pt.x, this.rubble.get(pt.x, pt.z) + 1, pt.z), 2, 2);
+      }
+      if (q.t >= q.dur) this.quakes.splice(i, 1);
+    }
+  }
+
+  updateLaser(dt) {
+    const firing = this.tool === 'laser' && this.input.firing && this.hover;
+    this.beam.visible = !!firing;
+    this.audio.laser(!!firing);
+    if (!firing) { this.laserLight.intensity = 0; return; }
+    const p = this.hover.point;
+    const top = p.y + 400;
+    this.beam.position.set(p.x, (p.y + top) / 2, p.z);
+    const w = 1.2 + Math.sin(performance.now() * 0.05) * 0.25;
+    this.beam.scale.set(w, top - p.y, w);
+    this.laserLight.position.set(p.x, p.y + 3, p.z);
+    this.laserLight.intensity = 400;
+    this.laserAcc = (this.laserAcc || 0) + dt;
+    if (this.laserAcc > 0.06) {
+      this.laserAcc = 0;
+      this.explode(p, 3.2, 9, { quiet: true, scorch: 1.4 });
+      this.fx.fire.emit(p.x, p.y + 0.5, p.z, (rand() - 0.5) * 6, 6 + rand() * 6, (rand() - 0.5) * 6, 0.5, 3, 0.5, [4, 1.6, 3.4, 1], [1, 0.3, 0.5, 0], 1, -8);
+      for (let k = 0; k < 4; k++) this.fx.fire.emit(p.x, p.y + 0.3, p.z, (rand() - 0.5) * 20, rand() * 14, (rand() - 0.5) * 20, 0.5 + rand() * 0.4, 0.4, 0.1, [4, 2.5, 1.5, 1], [2, 0.4, 0.2, 0], 1, -18);
+      if (rand() < 0.35) this.fx.smoke.emit(p.x, p.y + 1, p.z, (rand() - 0.5) * 2, 4, (rand() - 0.5) * 2, 4, 2, 9, [0.25, 0.24, 0.24, 0.6], [0.5, 0.5, 0.5, 0], 0.5, 1);
+      if (rand() < 0.15) this.fx.decals.add(p.x, this.rubble.get(p.x, p.z), p.z, 3.5);
+      this.rig.addShake(0.05);
+    }
+  }
+
+  rebuild() {
+    this.physics.clear();
+    this.rubble.reset();
+    this.buildings.resetInstances();
+    this.props.reset();
+    this.traffic.reset();
+    this.peds.reset();
+    this.fx.clear();
+    for (const p of this.projectiles) this.scene.remove(p.mesh);
+    this.projectiles.length = 0; this.timers.length = 0; this.quakes.length = 0;
+    this.ui.toast('The city has been rebuilt', 'ok');
+  }
+
+  // ------------------------------------------------------------ input
+  pick(cx, cy) {
+    const rect = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((cx - rect.left) / rect.width) * 2 - 1, -((cy - rect.top) / rect.height) * 2 + 1);
+    const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, this.camera);
+    const hit = this.buildings.raycast(ray.ray);
+    // ground (march to rubble height field)
+    const o = ray.ray.origin, d = ray.ray.direction;
+    let gp = null;
+    if (d.y < 0) {
+      let t = (BLOCK_Y + 20 - o.y) / d.y;
+      for (let k = 0; k < 120; k++) {
+        const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t;
+        const g = this.rubble.get(x, z);
+        if (y <= g) { gp = new THREE.Vector3(x, g, z); break; }
+        t += Math.max(0.3, (y - g) / -d.y);
+      }
+      if (!gp) { t = -o.y / d.y; gp = new THREE.Vector3(o.x + d.x * t, 0, o.z + d.z * t); }
+    }
+    const gt = gp ? gp.distanceTo(o) : Infinity;
+    if (hit && hit.t < gt) return { point: hit.point, building: hit.building, piece: hit.piece };
+    if (!gp) return null;
+    if (Math.abs(gp.x) > 2000 || Math.abs(gp.z) > 2000) return null;
+    return { point: gp, building: null };
+  }
+
+  setupInput() {
+    const c = this.canvas;
+    const pointers = new Map();
+    this.input = { firing: false, x: 0, y: 0 };
+    let drag = null, pinch = null;
+    c.addEventListener('contextmenu', (e) => e.preventDefault());
+    c.addEventListener('pointerdown', (e) => {
+      this.audio.init();
+      this.input.x = e.clientX; this.input.y = e.clientY;
+      if (e.pointerType !== 'mouse') this.hover = this.pick(e.clientX, e.clientY);
+      c.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), ang: Math.atan2(b.y - a.y, b.x - a.x), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
+        drag = null; this.input.firing = false; return;
+      }
+      const pan = e.button === 2 || e.button === 1 || e.shiftKey;
+      drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, pan, moved: false, rot: e.button === 1 };
+      if (!pan && this.tool === 'laser') this.input.firing = true;
+    });
+    c.addEventListener('pointermove', (e) => {
+      this.input.x = e.clientX; this.input.y = e.clientY;
+      if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        const d = Math.hypot(a.x - b.x, a.y - b.y), ang = Math.atan2(b.y - a.y, b.x - a.x);
+        const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+        this.rig.zoom(pinch.d / d);
+        this.rig.rotate(-(ang - pinch.ang));
+        this.rig.dragPan(cx - pinch.cx, cy - pinch.cy);
+        pinch = { d, ang, cx, cy };
+        return;
+      }
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 7) drag.moved = true;
+      if (drag.rot) this.rig.rotate(dx * 0.006);
+      else if ((drag.pan || (drag.moved && this.tool !== 'laser'))) this.rig.dragPan(dx, dy);
+      drag.x = e.clientX; drag.y = e.clientY;
+    });
+    const up = (e) => {
+      pointers.delete(e.pointerId);
+      if (pinch) { if (pointers.size < 2) pinch = null; drag = null; return; }
+      if (drag && !drag.moved && !drag.pan && e.type === 'pointerup') {
+        const p = this.pick(e.clientX, e.clientY);
+        this.useTool(p);
+      }
+      drag = null; this.input.firing = false;
+    };
+    c.addEventListener('pointerup', up);
+    c.addEventListener('pointercancel', up);
+    c.addEventListener('pointerleave', () => { this.hover = null; });
+    c.addEventListener('wheel', (e) => { e.preventDefault(); this.rig.zoom(Math.exp(e.deltaY * 0.0012)); }, { passive: false });
+    addEventListener('keydown', (e) => {
+      if (e.repeat) return;
+      const n = parseInt(e.key, 10);
+      if (n >= 1 && n <= TOOLS.length) this.ui.selectTool(TOOLS[n - 1].id);
+      if (e.code === 'Space') { e.preventDefault(); this.ui.setSpeed(this.speed === 0 ? 1 : 0); }
+      if (e.code === 'KeyN') this.env.hour = (this.env.hour + 3) % 24;
+    });
+  }
+
+  setTool(id) {
+    if (id === 'rebuild') { this.rebuild(); return; }
+    this.tool = id;
+  }
+
+  setQuality(q) {
+    this.quality = q;
+    const pr = q === 'high' ? Math.min(devicePixelRatio, 1.5) : q === 'medium' ? Math.min(devicePixelRatio, 1.15) : 0.85;
+    this.renderer.setPixelRatio(pr);
+    this.post.enabled.ao = q !== 'low';
+    this.env.sun.shadow.mapSize.set(q === 'low' ? 2048 : 4096, q === 'low' ? 2048 : 4096);
+    if (this.env.sun.shadow.map) { this.env.sun.shadow.map.dispose(); this.env.sun.shadow.map = null; }
+    this.resize();
+  }
+
+  resize() {
+    const w = innerWidth, h = innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    // portrait screens get a wider field of view so the framing stays similar
+    this.camera.fov = w < h ? 42 : 30;
+    this.camera.updateProjectionMatrix();
+    this.post.setSize(w, h);
+  }
+
+  // ------------------------------------------------------------ loop
+  frame() {
+    requestAnimationFrame(this.frame);
+    this.clock.update(); const rdt = Math.min(0.05, this.clock.getDelta());
+    const dt = rdt * this.speed;
+    uniforms.uTime.value += rdt;
+    this.rig.update(rdt);
+    this.env.hour = (this.env.hour + dt * (24 / 480)) % 24;
+    this.env.update(dt, this.rig.target);
+
+    if (dt > 0) {
+      const steps = Math.ceil(dt / (1 / 45));
+      const h = dt / steps;
+      for (let s = 0; s < steps; s++) this.physics.step(h);
+      for (let i = this.timers.length - 1; i >= 0; i--) { const t = this.timers[i]; t.t -= dt; if (t.t <= 0) { this.timers.splice(i, 1); t.fn(); } }
+      this.updateProjectiles(dt);
+      this.updateQuakes(dt);
+      this.traffic.update(dt);
+      this.peds.update(dt);
+      this.fx.update(dt);
+      this.updateLaser(dt);
+    } else { this.audio.laser(false); this.beam.visible = false; }
+    this.buildings.update(dt);
+    this.props.update();
+    this.audio.update(rdt);
+
+    // hover / reticle
+    if (this.started && this.input && (this.input.x || this.input.y)) {
+      this.hoverAcc = (this.hoverAcc || 0) + rdt;
+      if (this.hoverAcc > 0.05 || this.input.firing) { this.hoverAcc = 0; this.hover = this.pick(this.input.x, this.input.y); }
+    }
+    const tool = TOOLS.find((t) => t.id === this.tool);
+    if (this.hover && tool.radius > 0) {
+      this.reticle.visible = true;
+      const r = tool.id === 'quake' ? 30 : tool.radius;
+      this.reticle.position.set(this.hover.point.x, this.hover.point.y + 0.3, this.hover.point.z);
+      const pulse = 1 + Math.sin(performance.now() * 0.006) * 0.04;
+      this.reticle.scale.setScalar(r * pulse);
+    } else this.reticle.visible = false;
+
+    this.flash = Math.max(0, this.flash - rdt * 1.8);
+    this.post.render(this.env.state.night, this.flash);
+    this.ui.update(rdt);
+  }
+}

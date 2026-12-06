@@ -1,0 +1,247 @@
+import { ICONS } from './icons.js';
+import { TOOLS } from '../game.js';
+
+const TOOL_ICON = { inspect: 'inspect', charge: 'charge', missile: 'missile', meteor: 'meteor', laser: 'laser', demolish: 'demolish', quake: 'quake', rebuild: 'rebuild' };
+
+function money(v) {
+  if (v >= 1e9) return '$' + (v / 1e9).toFixed(2) + 'B';
+  if (v >= 1e6) return '$' + (v / 1e6).toFixed(1) + 'M';
+  if (v >= 1e3) return '$' + (v / 1e3).toFixed(0) + 'K';
+  return '$' + Math.round(v);
+}
+
+const MISSIONS = [
+  { id: 'first', text: 'Blow something up', goal: 1, get: (g) => g.stats.pieces },
+  { id: 'trees', text: 'Flatten 30 trees', goal: 30, get: (g) => g.stats.trees },
+  { id: 'cars', text: 'Wreck 20 vehicles', goal: 20, get: (g) => g.stats.cars },
+  { id: 'tall', text: 'Topple a tower of 10+ floors', goal: 1, get: (g) => g.stats.tallDown },
+  { id: 'money', text: 'Cause $750M in damage', goal: 750e6, get: (g) => g.stats.damage, fmt: money },
+  { id: 'down', text: 'Collapse 25 buildings', goal: 25, get: (g) => g.stats.down },
+  { id: 'level', text: 'Level 40% of the city', goal: 40, get: (g) => g.destruction, fmt: (v) => Math.floor(v) + '%' },
+];
+
+export class UI {
+  constructor(game) {
+    this.g = game;
+    this.root = document.getElementById('hud');
+    this.done = new Set();
+    this.build();
+    this.selectTool('inspect');
+    this.setSpeed(1);
+  }
+
+  el(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
+
+  build() {
+    const r = this.root;
+    // time controls
+    this.timePanel = this.el(`<div class="panel time-panel">
+      <div class="clock-face">${ICONS.clock}</div>
+      <div class="clock"><b id="clock">15:10</b><span id="period">afternoon</span></div>
+      <div class="sep"></div>
+      <div class="btn-row speed">
+        <button data-speed="0" title="Pause (Space)">${ICONS.pause}</button>
+        <button data-speed="1" title="Normal speed">${ICONS.play}</button>
+        <button data-speed="2" title="Fast">${ICONS.fast}</button>
+        <button data-speed="4" title="Fastest">${ICONS.faster}</button>
+      </div>
+      <div class="sep"></div>
+      <div class="btn-row">
+        <button data-rot="-1" title="Rotate left (Q)">${ICONS.rotl}</button>
+        <button data-rot="1" title="Rotate right (E)">${ICONS.rotr}</button>
+        <button data-night title="Skip ahead 3 hours (N)" class="daynight">${ICONS.moon}</button>
+      </div>
+    </div>`);
+    r.appendChild(this.timePanel);
+    this.timePanel.querySelectorAll('[data-speed]').forEach((b) => b.onclick = () => { this.g.audio.init(); this.g.audio.ui(); this.setSpeed(+b.dataset.speed); });
+    this.timePanel.querySelectorAll('[data-rot]').forEach((b) => b.onclick = () => { this.g.audio.ui(); this.g.rig.rotate(+b.dataset.rot * Math.PI / 2); });
+    this.timePanel.querySelector('[data-night]').onclick = () => { this.g.audio.ui(); this.g.env.hour = (this.g.env.hour + 3) % 24; };
+    this.clockEl = this.timePanel.querySelector('#clock'); this.periodEl = this.timePanel.querySelector('#period');
+    this.dnBtn = this.timePanel.querySelector('.daynight');
+
+    // stats
+    this.statsPanel = this.el(`<div class="panel stats-panel">
+      <div class="stat" title="Citizens (panicking)"><i class="c-blue">${ICONS.people}</i><b id="s-pop">0</b><small id="s-panic"></small></div>
+      <div class="stat" title="Vehicles on the road"><i class="c-yellow">${ICONS.car}</i><b id="s-cars">0</b></div>
+      <div class="stat" title="Buildings standing"><i class="c-green">${ICONS.building}</i><b id="s-bld">0</b></div>
+      <div class="stat" title="Destruction"><i class="c-red">${ICONS.boom}</i><b id="s-dest">0%</b>
+        <div class="meter"><span id="s-meter"></span></div></div>
+      <div class="stat" title="Damage caused"><i class="c-orange">${ICONS.money}</i><b id="s-dmg">$0</b></div>
+    </div>`);
+    r.appendChild(this.statsPanel);
+    this.s = {}; for (const k of ['pop', 'panic', 'cars', 'bld', 'dest', 'dmg', 'meter']) this.s[k] = this.statsPanel.querySelector('#s-' + k);
+
+    // menu
+    this.menuPanel = this.el(`<div class="panel menu-panel">
+      <button id="m-sound" title="Sound">${ICONS.sound}</button>
+      <button id="m-settings" title="Settings">${ICONS.settings}</button>
+      <button id="m-help" title="Help">${ICONS.help}</button>
+    </div>`);
+    r.appendChild(this.menuPanel);
+    const snd = this.menuPanel.querySelector('#m-sound');
+    snd.onclick = () => { this.g.audio.init(); this.g.audio.setMuted(!this.g.audio.muted); snd.innerHTML = this.g.audio.muted ? ICONS.mute : ICONS.sound; };
+    this.menuPanel.querySelector('#m-settings').onclick = () => this.toggleSettings();
+    this.menuPanel.querySelector('#m-help').onclick = () => this.showHelp(true);
+
+    // settings popover
+    this.settings = this.el(`<div class="panel popover settings hidden">
+      <h4>Graphics</h4>
+      <div class="seg" id="q-seg"><button data-q="low">Low</button><button data-q="medium">Medium</button><button data-q="high" class="on">High</button></div>
+      <label class="tog"><input type="checkbox" id="o-ink" checked><span></span>Ink outlines</label>
+      <label class="tog"><input type="checkbox" id="o-ao" checked><span></span>Ambient occlusion</label>
+      <label class="tog"><input type="checkbox" id="o-bloom" checked><span></span>Bloom</label>
+      <h4>Time of day</h4>
+      <input type="range" id="o-hour" min="0" max="24" step="0.1">
+    </div>`);
+    r.appendChild(this.settings);
+    this.settings.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => {
+      this.settings.querySelectorAll('[data-q]').forEach((x) => x.classList.toggle('on', x === b));
+      this.g.setQuality(b.dataset.q);
+      this.settings.querySelector('#o-ao').checked = this.g.post.enabled.ao;
+    });
+    for (const k of ['ink', 'ao', 'bloom']) this.settings.querySelector('#o-' + k).onchange = (e) => { this.g.post.enabled[k] = e.target.checked; };
+    this.hourSlider = this.settings.querySelector('#o-hour');
+    this.hourSlider.oninput = (e) => { this.g.env.hour = +e.target.value; };
+
+    // missions
+    this.missions = this.el(`<div class="panel missions">
+      <div class="m-head"><span class="m-badge">${this.done.size}</span><b>Demolition contracts</b></div>
+      <ul id="m-list"></ul>
+    </div>`);
+    r.appendChild(this.missions);
+    this.mList = this.missions.querySelector('#m-list');
+    this.mBadge = this.missions.querySelector('.m-badge');
+    this.missions.querySelector('.m-head').onclick = () => this.missions.classList.toggle('collapsed');
+    if (innerWidth < 700) this.missions.classList.add('collapsed');
+
+    // toolbar
+    this.toolbar = this.el(`<div class="panel toolbar"></div>`);
+    TOOLS.forEach((t, i) => {
+      const b = this.el(`<button class="tool ${t.action ? 'action' : ''}" data-tool="${t.id}" title="${t.name} (${i + 1})">
+        <span class="ico">${ICONS[TOOL_ICON[t.id]]}</span><span class="lbl">${t.name}</span><kbd>${i + 1}</kbd></button>`);
+      b.onclick = () => { this.g.audio.init(); this.g.audio.ui(); this.selectTool(t.id); };
+      if (i === 5 || i === 6) this.toolbar.appendChild(this.el('<div class="tsep"></div>'));
+      this.toolbar.appendChild(b);
+    });
+    r.appendChild(this.toolbar);
+
+    // hint + toast
+    this.hint = this.el(`<div class="hint"><span class="h-ico">${ICONS.flag}</span><span id="hint-text"></span></div>`);
+    r.appendChild(this.hint);
+    this.toasts = this.el(`<div class="toasts"></div>`);
+    r.appendChild(this.toasts);
+    // tooltip
+    this.tip = this.el(`<div class="tooltip hidden"><b></b><small></small><div class="bar"><span></span></div><em></em></div>`);
+    r.appendChild(this.tip);
+
+    // title / help
+    this.title = document.getElementById('title');
+    document.getElementById('play').onclick = () => this.start();
+    this.helpEl = document.getElementById('help');
+    this.helpEl.querySelector('.close').innerHTML = ICONS.close;
+    this.helpEl.querySelector('.close').onclick = () => this.showHelp(false);
+    this.helpEl.onclick = (e) => { if (e.target === this.helpEl) this.showHelp(false); };
+  }
+
+  start() {
+    this.g.audio.init();
+    this.g.audio.ui();
+    this.title.classList.add('gone');
+    this.root.classList.add('on');
+    this.g.started = true;
+    setTimeout(() => this.toast('Welcome to Crumbleton. Pick a tool from the toolbar below.', 'ok'), 600);
+  }
+  showHelp(on) { this.helpEl.classList.toggle('show', on); }
+  toggleSettings() { this.settings.classList.toggle('hidden'); this.hourSlider.value = this.g.env.hour; }
+
+  selectTool(id) {
+    const t = TOOLS.find((x) => x.id === id);
+    this.g.setTool(id);
+    if (t.action) return;
+    this.toolbar.querySelectorAll('.tool').forEach((b) => b.classList.toggle('active', b.dataset.tool === id));
+    this.hint.querySelector('#hint-text').textContent = matchMedia('(pointer: coarse)').matches ? (t.touch || t.hint) : t.hint;
+    this.hint.classList.remove('pop'); void this.hint.offsetWidth; this.hint.classList.add('pop');
+    document.body.dataset.tool = id;
+  }
+  setSpeed(s) {
+    this.g.speed = s;
+    this.timePanel.querySelectorAll('[data-speed]').forEach((b) => b.classList.toggle('on', +b.dataset.speed === s));
+  }
+
+  toast(text, kind = 'info') {
+    const icon = kind === 'warn' ? ICONS.warn : kind === 'boom' ? ICONS.boom : kind === 'ok' ? ICONS.check : ICONS.flag;
+    const t = this.el(`<div class="toast ${kind}"><i>${icon}</i><span>${text}</span></div>`);
+    this.toasts.appendChild(t);
+    while (this.toasts.children.length > 4) this.toasts.firstElementChild.remove();
+    setTimeout(() => t.classList.add('out'), 3600);
+    setTimeout(() => t.remove(), 4200);
+  }
+
+  update(dt) {
+    const g = this.g;
+    this.acc = (this.acc || 0) + dt;
+    // tooltip follows the cursor
+    const h = g.hover;
+    if (g.started && h && h.building && (g.tool === 'inspect' || g.tool === 'demolish')) {
+      const b = h.building, integ = b.total ? b.intact / b.total : 0;
+      this.tip.classList.remove('hidden');
+      this.tip.style.transform = `translate(${g.input.x + 18}px, ${g.input.y + 14}px)`;
+      if (this.tipB !== b || this.acc > 0.2) {
+        this.tipB = b;
+        this.tip.querySelector('b').textContent = b.name;
+        this.tip.querySelector('small').textContent = `${b.type} · ${b.ny} floor${b.ny > 1 ? 's' : ''}`;
+        const bar = this.tip.querySelector('.bar span');
+        bar.style.width = Math.round(integ * 100) + '%';
+        bar.style.background = integ > 0.7 ? '#5aa463' : integ > 0.35 ? '#e3a23b' : '#d4513f';
+        this.tip.querySelector('em').textContent = `Integrity ${Math.round(integ * 100)}%` + (g.tool === 'demolish' ? ' · click to demolish' : '');
+      }
+    } else this.tip.classList.add('hidden');
+
+    if (this.acc < 0.2) return;
+    this.acc = 0;
+    // clock
+    const hr = g.env.hour, hh = Math.floor(hr), mm = Math.floor((hr - hh) * 60);
+    this.clockEl.textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+    this.periodEl.textContent = g.env.label;
+    const night = g.env.state.night > 0.5;
+    if (night !== this.wasNight) { this.wasNight = night; this.dnBtn.innerHTML = night ? ICONS.sun : ICONS.moon; document.body.classList.toggle('night', night); }
+    if (!this.settings.classList.contains('hidden') && document.activeElement !== this.hourSlider) this.hourSlider.value = hr;
+    // stats
+    const bs = g.buildings;
+    g.destruction = (bs.stats.destroyed / bs.stats.totalPieces) * 100;
+    this.s.pop.textContent = g.peds.peds.length;
+    this.s.panic.textContent = g.peds.panicking ? `${g.peds.panicking} fleeing` : '';
+    this.s.cars.textContent = g.traffic.cars.length;
+    this.s.bld.textContent = bs.list.filter((b) => !b.collapsed).length;
+    this.s.dest.textContent = g.destruction.toFixed(1) + '%';
+    this.s.meter.style.width = Math.min(100, g.destruction) + '%';
+    this.s.dmg.textContent = money(g.stats.damage);
+    this.renderMissions();
+  }
+
+  renderMissions() {
+    const g = this.g;
+    const active = [];
+    for (const m of MISSIONS) {
+      const v = m.get(g);
+      if (v >= m.goal && !this.done.has(m.id)) {
+        this.done.add(m.id);
+        this.toast(`Contract complete: ${m.text}`, 'ok');
+        g.audio.tone(660, 0.15, 'triangle', 0.1, 1.5);
+        setTimeout(() => g.audio.tone(990, 0.25, 'triangle', 0.1, 1.2), 120);
+      }
+    }
+    for (const m of MISSIONS) { if (active.length < 4 && (!this.done.has(m.id) || active.length < 1 && false)) active.push(m); }
+    const shown = MISSIONS.filter((m) => this.done.has(m.id)).slice(-1).concat(active).slice(0, 4);
+    const html = shown.map((m) => {
+      const v = Math.min(m.goal, m.get(g));
+      const done = this.done.has(m.id);
+      const pct = Math.min(100, (v / m.goal) * 100);
+      const f = m.fmt || ((x) => Math.floor(x));
+      return `<li class="${done ? 'done' : ''}"><span class="chk">${done ? ICONS.check : ''}</span>
+        <div><p>${m.text}</p><div class="mbar"><span style="width:${pct}%"></span></div><small>${f(v)} / ${f(m.goal)}</small></div></li>`;
+    }).join('');
+    if (html !== this.lastM) { this.lastM = html; this.mList.innerHTML = html; }
+    this.mBadge.textContent = `${this.done.size}/${MISSIONS.length}`;
+  }
+}
