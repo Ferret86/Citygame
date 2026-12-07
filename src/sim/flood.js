@@ -368,13 +368,13 @@ export class Flood {
       const d = depth[k]; if (d < 0.35) continue;
       const sp = Math.hypot(vx[k], vz[k]);
       if (d > 0.65 && sp > 1.2 && rand() < step * 0.8) {
-        if (!c.parked && !c.abandoned && !c.mil && rand() < 0.5) Gm.peds.placeHuman(c.x + 2, c.z);
+        if (!c.parked && !c.abandoned && !c.prio && rand() < 0.5) Gm.peds.placeHuman(c.x + 2, c.z);
         T.wreck(c, { x: c.x - vx[k], z: c.z - vz[k] }, 1.5);
         if (c.body) { c.body.sleeping = true; this.drift.push(c.body); }
         Gm.stats.washed = (Gm.stats.washed || 0) + 1;
         continue;
       }
-      if (!c.parked && !c.abandoned && (d > (c.mil ? 0.8 : 0.45))) T.abandon(c);
+      if (!c.parked && !c.abandoned && (d > (c.prio ? 0.8 : 0.45))) T.abandon(c);
     }
     for (const c of T.wrecks) {
       const b = c.body; if (!b || this.drift.includes(b) || !b.sleeping) continue;

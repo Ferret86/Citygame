@@ -151,13 +151,38 @@ export class Fire {
     return true;
   }
 
+  /**
+   * Water on the fire around (x, y, z): firefighters' hoses. k is how much heat a
+   * burning floor loses; returns how many burning things were hit.
+   */
+  douse(x, y, z, r, k) {
+    let n = 0;
+    for (const p of this.pieces) {
+      const c = p.center;
+      if (Math.abs(c.x - x) > r || Math.abs(c.z - z) > r || Math.abs(c.y - y) > r + 2) continue;
+      p.fire.heat -= k; n++;
+      // a soaked floor doesn't catch again straight away
+      if (p.fire.heat < 0.06) p.fire.fuel = Math.min(p.fire.fuel, p.fire.fuel0 * 0.6);
+    }
+    for (const kk of this.ground) {
+      const [cx, cz] = this.cellXZ(kk);
+      if (Math.abs(cx - x) < r && Math.abs(cz - z) < r && rand() < k * 3) { this.gT[kk] = 0; n++; }
+    }
+    for (const e of this.cars) {
+      const q = e.c || e.body.pos;
+      if (Math.abs(q.x - x) < r && Math.abs(q.z - z) < r && rand() < k * 2) { e.fuel = 0; e.t = Math.min(e.t, 0.5); n++; }
+    }
+    for (const p of this.trees) if (Math.abs(p.x - x) < r && Math.abs(p.z - z) < r) { p.burning -= k * 30; n++; }
+    return n;
+  }
+
   igniteCar(c) {
     if (!c.alive || c.burning || this.cars.length > 120) return;
     const T = this.game.traffic;
     c.burning = 8 + rand() * 16;
     if (!c.parked && !c.abandoned) {
       T.abandon(c);
-      if (!c.mil) this.game.peds.placeHuman(c.x + Math.cos(c.heading) * 2.5, c.z - Math.sin(c.heading) * 2.5);
+      if (!c.prio) this.game.peds.placeHuman(c.x + Math.cos(c.heading) * 2.5, c.z - Math.sin(c.heading) * 2.5);
     }
     this.cars.push({ c, t: c.burning, fuel: c.fuel || 0 });
   }

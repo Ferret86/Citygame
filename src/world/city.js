@@ -393,6 +393,7 @@ export function generateCity(game, seed = 7) {
     const take = (filter, n) => { const out = []; const c = city.filter(filter); while (out.length < n && c.length) out.push(c.splice(Math.floor(R() * c.length), 1)[0]); return out; };
     for (const b of take((b) => (b.type === 'Apartment Slab' || b.type === 'Office Tower') && b.ny >= 5, 1)) { b.type = 'Hospital'; b.name = `${pick(FIRST)} General Hospital`; }
     for (const b of take((b) => b.type === 'Apartments' && b.ny >= 3 && b.ny <= 7, 1)) { b.type = 'Police Station'; b.name = `${pick(FIRST)} Police Station`; }
+    for (const b of take((b) => b.type === 'Apartments' && b.ny >= 2 && b.ny <= 4 && Math.max(Math.abs(b.min.x + b.max.x), Math.abs(b.min.z + b.max.z)) < 500, 1)) { b.type = 'Fire Station'; b.name = `${pick(FIRST)} Fire Station`; }
     for (const b of take((b) => ['Shop', 'Shops', 'Café', 'Kiosk'].includes(b.type), 3)) { b.type = 'Pharmacy'; b.name = `${pick(FIRST)} Pharmacy`; }
     for (const b of city) if (b.type === 'Shop' || b.type === 'Shops') b.type = 'Grocery';
   }

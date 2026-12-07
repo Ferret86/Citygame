@@ -4,7 +4,7 @@ import { rand } from '../util/rng.js';
 import { SITES } from '../world/outskirts.js';
 
 export const DAY = 480;            // seconds per in-game day (one person eats 1 food + 1 water per day)
-const WOODLESS = ['Hospital', 'Police Station', 'Prison', 'Prison Block', 'Office Tower', 'Skyscraper', 'Supermarket', 'Grocery', 'Pharmacy', 'Museum'];
+const WOODLESS = ['Hospital', 'Police Station', 'Fire Station', 'Prison', 'Prison Block', 'Office Tower', 'Skyscraper', 'Supermarket', 'Grocery', 'Pharmacy', 'Museum'];
 const BAND = HALF_ROAD + 3.3;      // walkable street + sidewalk band around each road
 const DISTRICTS = ['North-West', 'North-East', 'South-West', 'South-East'];
 const _up = new THREE.Vector3(0, 1, 0);
@@ -21,6 +21,7 @@ function initialStock(b) {
     case 'Pharmacy': s.meds = 80; s.water = 15; s.food = 8; break;
     case 'Hospital': s.meds = 300; s.food = 40; s.water = 90; s.fuel = 4; break;
     case 'Police Station': s.ammo = 220; s.food = 15; s.water = 20; s.fuel = 2; s.meds = 6; break;
+    case 'Fire Station': s.food = 12; s.water = 40; s.fuel = 4; s.meds = 10; break;
     case 'Prison': s.ammo = 300; s.food = 150; s.water = 120; s.fuel = 4; s.meds = 20; break;
     case 'Prison Block': s.food = 40; s.water = 30; break;
     case 'Office Tower': case 'Skyscraper': s.food = vol * 0.03; s.water = vol * 0.08; break;

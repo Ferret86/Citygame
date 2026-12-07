@@ -73,6 +73,46 @@ function truckGeometry() {
   b.box(0.3, 0.2, 0.06, 1.0, 0.9, -4.02, { color: 0x8a1810, emit: 2 });
   return b.build();
 }
+/** a fire engine: crew cab, equipment body with roller shutters, ladder and hose reel on the roof */
+function engineGeometry() {
+  const b = new PartBuilder();
+  b.box(2.4, 0.5, 8.2, 0, 0.75, 0, { color: 0x26272a });
+  b.box(2.45, 2.2, 2.6, 0, 2.05, 2.75, { color: 0xffffff, paint: 1 });          // crew cab
+  b.box(2.47, 0.75, 1.3, 0, 2.5, 3.5, { color: 0x2b3440 });                      // windscreen
+  b.box(2.47, 0.6, 1.0, 0, 2.5, 2.1, { color: 0x2b3440 });                       // crew windows
+  b.box(2.5, 2.5, 5.1, 0, 2.2, -1.25, { color: 0xffffff, paint: 1 });           // body
+  for (let k = 0; k < 3; k++) for (const sd of [-1, 1]) b.box(0.04, 1.7, 1.5, sd * 1.26, 2.15, -3.0 + k * 1.7, { color: 0xb9bcc0 }); // roller shutters
+  for (const sd of [-1, 1]) b.box(0.05, 0.16, 7.9, sd * 1.24, 1.05, 0.1, { color: 0xf3f3ee });  // white stripe
+  b.box(0.9, 0.12, 6.4, 0, 3.55, -0.8, { color: 0xc4c7cb });                     // ladder
+  for (let k = 0; k < 9; k++) b.box(0.9, 0.06, 0.08, 0, 3.63, -3.8 + k * 0.75, { color: 0xd8dade });
+  b.add(new THREE.CylinderGeometry(0.4, 0.4, 0.8, 10), { color: 0x9b2a20, pos: [0, 3.4, -3.3], rot: [0, 0, Math.PI / 2] }); // hose reel
+  b.box(1.5, 0.14, 0.32, 0, 3.22, 3.5, { color: 0x202226 });                     // light bar base
+  for (const [x, z] of [[-1.05, 2.9], [1.05, 2.9], [-1.05, -1.7], [1.05, -1.7], [-1.05, -3.1], [1.05, -3.1]])
+    b.add(new THREE.CylinderGeometry(0.55, 0.55, 0.4, 10), { color: 0x1c1d20, pos: [x, 0.55, z], rot: [0, 0, Math.PI / 2] });
+  b.box(0.3, 0.18, 0.06, -0.8, 1.1, 4.07, { color: 0xfff3d0, emit: 1 });
+  b.box(0.3, 0.18, 0.06, 0.8, 1.1, 4.07, { color: 0xfff3d0, emit: 1 });
+  b.box(0.3, 0.2, 0.06, -1.0, 0.9, -4.12, { color: 0x8a1810, emit: 2 });
+  b.box(0.3, 0.2, 0.06, 1.0, 0.9, -4.12, { color: 0x8a1810, emit: 2 });
+  return b.build();
+}
+/** a patrol car: estate body with a blue side stripe and a light bar */
+function policeGeometry() {
+  const b = new PartBuilder();
+  b.box(1.8, 0.64, 4.5, 0, 0.64, 0, { color: 0xffffff, paint: 1 });
+  b.box(1.62, 0.6, 2.7, 0, 1.24, -0.45, { color: 0xffffff, paint: 1 });
+  b.box(1.66, 0.42, 2.5, 0, 1.24, -0.45, { color: 0x2b3440 });
+  b.box(1.5, 0.4, 0.06, 0, 1.22, 0.93, { color: 0x34404d });
+  for (const sd of [-1, 1]) b.box(0.04, 0.26, 4.3, sd * 0.91, 0.66, 0, { color: 0x1d4c9a });
+  b.box(1.82, 0.22, 0.4, 0, 0.5, 2.2, { color: 0x1d4c9a });
+  b.box(1.2, 0.1, 0.3, 0, 1.59, 0.1, { color: 0x202226 });
+  for (const [x, z] of [[-0.82, 1.45], [0.82, 1.45], [-0.82, -1.45], [0.82, -1.45]])
+    b.add(new THREE.CylinderGeometry(0.34, 0.34, 0.26, 10), { color: 0x1c1d20, pos: [x, 0.34, z], rot: [0, 0, Math.PI / 2] });
+  b.box(0.36, 0.16, 0.06, -0.6, 0.74, 2.25, { color: 0xfff3d0, emit: 1 });
+  b.box(0.36, 0.16, 0.06, 0.6, 0.74, 2.25, { color: 0xfff3d0, emit: 1 });
+  b.box(0.32, 0.14, 0.06, -0.62, 0.8, -2.25, { color: 0x8a1810, emit: 2 });
+  b.box(0.32, 0.14, 0.06, 0.62, 0.8, -2.25, { color: 0x8a1810, emit: 2 });
+  return b.build();
+}
 function signalGeometry() {
   const b = new PartBuilder();
   b.add(new THREE.CylinderGeometry(0.09, 0.11, 4.6, 6), { color: 0x34383d, pos: [0, 2.3, 0] });
@@ -207,7 +247,7 @@ export class Traffic {
   donorNear(x, z, r, self) {
     let best = null, bd = r;
     for (const o of this.parked) if (o.fuel > 3) { const d = Math.hypot(o.x - x, o.z - z); if (d < bd) { bd = d; best = o; } }
-    for (const o of this.cars) if (o !== self && o.abandoned && !o.mil && o.fuel > 3) { const d = Math.hypot(o.x - x, o.z - z); if (d < bd) { bd = d; best = o; } }
+    for (const o of this.cars) if (o !== self && o.abandoned && !o.prio && o.fuel > 3) { const d = Math.hypot(o.x - x, o.z - z); if (d < bd) { bd = d; best = o; } }
     return best;
   }
   /** after the alert: running low, find fuel - a petrol station, or a hose and a tank to drain */
@@ -294,6 +334,8 @@ export class Traffic {
       { geo: carGeometry(), n: 700, len: 4.4, half: [0.9, 0.75, 2.1], off: 0.75, vmax: 13, tank: 50 },
       { geo: vanGeometry(), n: 50, len: 6.6, half: [1.05, 1.5, 3.2], off: 1.5, vmax: 10, tank: 80 },
       { geo: truckGeometry(), n: 16, len: 8.4, half: [1.25, 1.7, 4.1], off: 1.7, vmax: 11, tank: 400 }, // army trucks
+      { geo: engineGeometry(), n: 6, len: 8.6, half: [1.25, 1.8, 4.15], off: 1.8, vmax: 12, tank: 250, top: 3.3, bar: 3.5 }, // fire engines
+      { geo: policeGeometry(), n: 10, len: 4.6, half: [0.9, 0.8, 2.25], off: 0.8, vmax: 15, tank: 60, top: 1.68, bar: 0.1 }, // patrol cars
     ];
     let glowN = 0;
     for (const t of this.types) {
@@ -373,7 +415,7 @@ export class Traffic {
       t.free.push(old.idx);
     }
     const idx = t.free.pop();
-    const c = new THREE.Color(type === 2 ? 0x55603d : type === 1 ? (rand() < 0.5 ? 0xf2f2f0 : CAR_COLORS[(rand() * CAR_COLORS.length) | 0]) : CAR_COLORS[(rand() * CAR_COLORS.length) | 0]);
+    const c = new THREE.Color(type === 3 ? 0xc3231b : type === 4 ? 0xf2f3f1 : type === 2 ? 0x55603d : type === 1 ? (rand() < 0.5 ? 0xf2f2f0 : CAR_COLORS[(rand() * CAR_COLORS.length) | 0]) : CAR_COLORS[(rand() * CAR_COLORS.length) | 0]);
     t.tint.setXYZ(idx, c.r, c.g, c.b); t.tint.needsUpdate = true;
     const T = this.types[type];
     return { uid: this.uidSeq = (this.uidSeq || 0) + 1, type, t, idx, color: c, x: 0, y: 0, z: 0, heading: 0, v: 0, edge: null, s: 0, turn: null, next: null,
@@ -549,12 +591,12 @@ export class Traffic {
       const fx = P.x + Math.sin(P.h) * c.hl, fz = P.z + Math.cos(P.h) * c.hl;
       if (rub.pile(fx, fz) > 0.5 || G.scars.craterAt(fx, fz) > 0.3) { c.blockKind = 1; return d; }
       if (G.structs.bridges && G.structs.gapAt(fx, fz)) { c.blockKind = 1; if (!c.turn && d < 30) c.wantU = true; return d; }
-      const pk = peds.anyNear(fx, fz, c.hw + 0.55, c.panic > 0 || c.mil);
-      if (pk && !(c.mil && pk === 1)) { c.blockKind = pk === 1 ? 1 : 2; return d; } // army trucks roll over the bodies // a body in the road blocks it like debris
+      const pk = peds.anyNear(fx, fz, c.hw + 0.55, c.panic > 0 || c.prio);
+      if (pk && !(c.prio && pk === 1)) { c.blockKind = pk === 1 ? 1 : 2; return d; } // army trucks roll over the bodies // a body in the road blocks it like debris
       let hit = null;
       H.query(P.x, P.z, 4, (k) => {
         const o = cars[k];
-        if (o === c || (c.mil && o.pushed)) return false; // a truck squeezes past wrecks it already shoved aside
+        if (o === c || (c.prio && o.pushed)) return false; // a truck squeezes past wrecks it already shoved aside
         // ignore cars behind us
         if ((o.x - c.x) * hx + (o.z - c.z) * hz < -0.5) return false;
         // a panicking reckless driver has tunnel vision: only sees what drives the same way
@@ -629,7 +671,7 @@ export class Traffic {
     const rel = Math.hypot(a.v * Math.sin(a.heading) - b.v * Math.sin(b.heading), a.v * Math.cos(a.heading) - b.v * Math.cos(b.heading));
     for (const c of [a, b]) {
       if (c.crashed) continue;
-      if (c.mil) { c.v *= 0.3; continue; } // a heavy army truck just shrugs it off
+      if (c.prio) { c.v *= 0.3; continue; } // a heavy army truck just shrugs it off
       c.crashed = true; c.crashT = 0; c.panic = 0; c.reckless = false;
       this.release(c);
       c.heading += (rand() - 0.5) * Math.min(0.9, 0.15 + rel * 0.04);
@@ -710,15 +752,15 @@ export class Traffic {
       if (c.panic > 0) { c.panic -= dt; fleeing++; } else c.reckless = false;
       if (c.drive) { this.driveScript(c, dt); continue; }
       this.burn(c, dt);
-      if (c.mil && !c.drive) { // watchdog: a truck that hasn't got anywhere for a long time works its way through somehow
+      if (c.prio && !c.drive) { // watchdog: a truck that hasn't got anywhere for a long time works its way through somehow
         if (c.wx === undefined || (c.x - c.wx) ** 2 + (c.z - c.wz) ** 2 > 9 || c.hold > 0 || c.fuel <= 0) { c.wx = c.x; c.wz = c.z; c.wt = 0; }
         else if ((c.wt += dt) > 40) { c.wt = 0; if (this.unjam(c)) continue; }
       }
       if (c.off) { this.driveOff(c, dt); if (c.panic > 0) fleeing++; continue; }
-      if (!c.mil && ((this.frame + c.uid) & 7) === 0 && this.game.incidents.length) this.perceive(c);
+      if (!c.prio && ((this.frame + c.uid) & 7) === 0 && this.game.incidents.length) this.perceive(c);
       if (!c.turn) {
         if (c.wantU && this.uTurn(c)) c.wantU = false;
-        if (this.apoc && !c.mil && ((this.frame + c.uid) & 63) === 0) {
+        if (this.apoc && !c.prio && ((this.frame + c.uid) & 63) === 0) {
           if (c.fuel < c.tank * 0.3) this.seekFuel(c);
           if (c.shelterT !== undefined && (c.shelterT -= 64 / 30) <= 0 && !c.hold) { this.disembark(c); continue; }
         }
@@ -732,7 +774,7 @@ export class Traffic {
         const toEnd = e.len - c.s;
         const stopGap = toEnd - c.hl + 1.1; // front bumper stays behind the crosswalk
         if (ahead) gap = ahead.s - ahead.hl - c.s - c.hl;
-        if (c.mil && ahead && (ahead.abandoned || ahead.crashed) && gap < 3 && c.v < 0.5) { this.shove(c, ahead); gap = Infinity; }
+        if (c.prio && ahead && (ahead.abandoned || ahead.crashed) && gap < 3 && c.v < 0.5) { this.shove(c, ahead); gap = Infinity; }
         else {
           const sig = this.signal(e.to, e.axis);
           if (!c.resNode && !reck && (sig === 2 || (sig === 1 && toEnd > 6 + c.v * 0.7))) gap = stopGap;
@@ -763,7 +805,7 @@ export class Traffic {
         if (e.block !== undefined && c.s < e.block) {
           const g3 = e.block - c.s - c.hl - 2;
           if (g3 < gap) gap = g3;
-          if (g3 < 18 && c.v < 0.5 && !c.mil && !c.decided) this.atBlock(c);
+          if (g3 < 18 && c.v < 0.5 && !c.prio && !c.decided) this.atBlock(c);
         }
       } else {
         const space = entrySpace(c.turn.next);
@@ -796,29 +838,29 @@ export class Traffic {
         c.stuck += dt;
         if (c.blockKind === 1 || (c.blockKind === 3 && c.blocker && (c.blocker.crashed || c.blocker.abandoned))) c.blocked += dt;
       } else { c.stuck = 0; c.blocked = 0; }
-      if (c.fuel <= 0 && c.v < 0.1 && !c.hold) { if (!c.mil && this.apoc && !c.triedSiphon && (c.triedSiphon = true) && this.siphon(c, 25)) continue; this.abandon(c); continue; } // ran dry: left where it stopped
+      if (c.fuel <= 0 && c.v < 0.1 && !c.hold) { if (!c.prio && this.apoc && !c.triedSiphon && (c.triedSiphon = true) && this.siphon(c, 25)) continue; this.abandon(c); continue; } // ran dry: left where it stopped
       // desperate drivers leave the road when it is blocked or jammed
-      const desperate = !c.mil && (c.panic > 0 || this.apoc);
+      const desperate = !c.prio && (c.panic > 0 || this.apoc);
       // gridlock with a civilian car: the soldiers order the driver out and push the car aside
-      if (c.mil && c.blockKind === 3 && c.blocker && !c.blocker.mil && !c.blocker.abandoned && !c.blocker.crashed && !c.blocker.off && !c.blocker.drive && c.blocker.stuck > 20 && c.stuck > 15) this.disembark(c.blocker);
-      if (c.mil && c.blockKind === 3 && c.blocker && (c.blocker.abandoned || c.blocker.crashed) && !c.blocker.pushed && c.v < 0.5) this.shove(c, c.blocker);
-      else if (c.mil && !c.turn && c.stuck > 30) this.goAround(c);
-      else if (c.blocked > 3 && !c.turn) { if (c.mil) this.goAround(c); else if (!this.uTurn(c) && desperate) this.goOff(c); }
+      if (c.prio && c.blockKind === 3 && c.blocker && !c.blocker.prio && !c.blocker.abandoned && !c.blocker.crashed && !c.blocker.off && !c.blocker.drive && c.blocker.stuck > 20 && c.stuck > 15) this.disembark(c.blocker);
+      if (c.prio && c.blockKind === 3 && c.blocker && (c.blocker.abandoned || c.blocker.crashed) && !c.blocker.pushed && c.v < 0.5) this.shove(c, c.blocker);
+      else if (c.prio && !c.turn && c.stuck > 30) this.goAround(c);
+      else if (c.blocked > 3 && !c.turn) { if (c.prio) this.goAround(c); else if (!this.uTurn(c) && desperate) this.goOff(c); }
       else if (!c.turn && !c.hold && c.blockKind && ((c.panic > 0 && c.stuck > 8) ||
-        (this.apoc && c.stuck > 20 && (c.blockKind !== 3 || !c.blocker || c.blocker.stuck > 20 || c.blocker.abandoned || c.blocker.off)))) { if (c.mil) this.goAround(c); else this.goOff(c); }
+        (this.apoc && c.stuck > 20 && (c.blockKind !== 3 || !c.blocker || c.blocker.stuck > 20 || c.blocker.abandoned || c.blocker.off)))) { if (c.prio) this.goAround(c); else this.goOff(c); }
       // the exit we wanted is jammed (a car left in the junction): take another one
       else if (!c.turn && !c.resNode && c.stuck > 8 && !c.blockKind && c.edge.len - c.s < 16 && this.signal(c.edge.to, c.edge.axis) === 0) {
         const alts = c.edge.to.out.filter((o) => o !== c.next && o !== c.edge.rev && entrySpace(o) > c.hl * 2 + 3);
         if (alts.length) { c.next = alts[(rand() * alts.length) | 0]; c.turnCache = null; c.stuck = 0; }
       }
       if (c.off) { this.place(c); continue; }
-      if (c.stuck > 40 && !this.apoc && !c.mil && !this.game.isVisible(c.x, c.z)) { this.despawn(c); continue; }
+      if (c.stuck > 40 && !this.apoc && !c.prio && !this.game.isVisible(c.x, c.z)) { this.despawn(c); continue; }
 
       // integrate along the route
       if (!c.turn) {
         c.s += c.v * dt;
         const e = c.edge;
-        if (c.s >= e.len && e.to.rim && !c.mil && !this.game.isVisible(c.x, c.z)) { if (this.apoc) this.game.stats.escaped++; this.despawn(c); continue; } // drives off the map
+        if (c.s >= e.len && e.to.rim && !c.prio && !this.game.isVisible(c.x, c.z)) { if (this.apoc) this.game.stats.escaped++; this.despawn(c); continue; } // drives off the map
         if (c.s >= e.len) {
           c.turn = this.turnOf(c);
           c.turn.u = (c.s - e.len) / c.turn.len;
@@ -851,13 +893,13 @@ export class Traffic {
     this.fleeing = fleeing;
     for (let k = cars.length - 1; k >= 0; k--) if (!cars[k].alive) cars.splice(k, 1);
     let active = 0;
-    for (const c of cars) if (!c.crashed && !c.abandoned && !c.mil) active++;
+    for (const c of cars) if (!c.crashed && !c.abandoned && !c.prio) active++;
     if (this.alertT >= 0) this.target = Math.round(this.baseTarget * 0.3 * Math.max(0.15, Math.exp(-(this.time - this.alertT) / (DAY * 1.2))));
     if (active < this.target && rand() < dt * 3) this.spawn(false);
     else if (active > this.target && rand() < dt * 0.6) {
       // people stop driving: cars quietly leave the streets where nobody's looking
       const c = cars[(rand() * cars.length) | 0];
-      if (c && !c.crashed && !c.abandoned && !c.mil && !c.dest && !this.game.isVisible(c.x, c.z)) this.despawn(c);
+      if (c && !c.crashed && !c.abandoned && !c.prio && !c.dest && !this.game.isVisible(c.x, c.z)) this.despawn(c);
     }
     // signal bulbs
     const ph = Math.floor(this.time * 4);
@@ -910,7 +952,7 @@ export class Traffic {
   /** the emergency broadcast: petrol stations stop pumping, many drivers try to get out of town */
   onAlert() {
     this.alertT = this.time;
-    for (const c of this.cars) if (!c.crashed && !c.abandoned && !c.mil && rand() < 0.7) c.leaving = true;
+    for (const c of this.cars) if (!c.crashed && !c.abandoned && !c.prio && rand() < 0.7) c.leaving = true;
   }
 
   /** a driver reaches a closed roadblock: some try to get round it, most turn back */
@@ -966,6 +1008,7 @@ export class Traffic {
     this.headGlow.hide(gi); this.tailGlow.hide(gi);
     if (c.fuel <= 0) this.game.stats.dry++;
     if (c.mil) this.game.military.onTruckDry(c);
+    if (c.svc) this.game.services.onVehicleLost(c);
   }
 
   // ------------------------------------------------------------ off-road
@@ -1148,9 +1191,9 @@ export class Traffic {
     c.h = c.heading;
     c.y = this.gTop(c.x, c.z) - (c.bogged ? 0.14 : 0);
     if (Math.abs(c.v) < 0.2) o.stall += dt; else o.stall = 0;
-    if (o.stall > 12 && c.mil && c.fuel > 0) { o.stall = 0; o.back = 1.5; o.join = null; }
+    if (o.stall > 12 && c.prio && c.fuel > 0) { o.stall = 0; o.back = 1.5; o.join = null; }
     // an army truck that can't find its way round in a reasonable time gets there somehow (out of sight)
-    if (c.mil && o.around && o.t > 45 && !G.isVisible(c.x, c.z) && o.from) {
+    if (c.prio && o.around && o.t > 45 && !G.isVisible(c.x, c.z) && o.from) {
       const e = o.from, s = Math.min(e.len - 3, o.fromS + 30);
       if (!e.cars.some((q) => Math.abs(q.s - s) < 10)) { this.putOnLane(c, e, s); this.place(c); return; }
     }
@@ -1160,7 +1203,7 @@ export class Traffic {
     }
     // reached the edge of the map: gone
     const W = WORLD_HALF - 14;
-    if ((Math.abs(c.x) > W || Math.abs(c.z) > W) && !c.mil && !G.isVisible(c.x, c.z)) { if (this.apoc) G.stats.escaped++; if (c.breakout) G.military.onEscaped(c); this.despawn(c); return; }
+    if ((Math.abs(c.x) > W || Math.abs(c.z) > W) && !c.prio && !G.isVisible(c.x, c.z)) { if (this.apoc) G.stats.escaped++; if (c.breakout) G.military.onEscaped(c); this.despawn(c); return; }
     // back onto a road
     const J = o.join;
     if (J) {
@@ -1229,6 +1272,18 @@ export class Traffic {
     this.game.physics.add(body);
     this.game.onCarWrecked(c);
     if (this.game.fire && rand() < 0.75) this.game.fire.onWreck(c, body);
+  }
+
+  /** the lane (and the point along it) closest to (x, z) */
+  laneNear(x, z, maxD = 80) {
+    let best = null, bd = maxD;
+    for (const e of this.edges) {
+      if (e.cut || e.len < 12) continue;
+      const t = Math.max(5, Math.min(e.len - 5, (x - e.sx) * e.dx + (z - e.sz) * e.dz));
+      const d = Math.hypot(e.sx + e.dx * t - x, e.sz + e.dz * t - z);
+      if (d < bd) { bd = d; best = { e, s: t, d }; }
+    }
+    return best;
   }
 
   /** a bridge is down: the lanes across it are closed, routes are worked out afresh */

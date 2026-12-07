@@ -135,7 +135,7 @@ export class Military {
     if (!lane) return null;
     if (lane.e.cars.some((o) => o.s < 16) || tr.cars.some((o) => o.mil && Math.hypot(o.x - lane.e.sx, o.z - lane.e.sz) < 14)) return null;
     const c = tr.alloc(2); if (!c) return null;
-    Object.assign(c, { edge: lane.e, s: 1, v: 6, vmax: 11, fuel: c.tank * 0.9, mil: { cargo: { ...CARGO, campStage: 1 }, job: null } });
+    Object.assign(c, { edge: lane.e, s: 1, v: 6, vmax: 11, fuel: c.tank * 0.9, prio: true, mil: { cargo: { ...CARGO, campStage: 1 }, job: null } });
     tr.constructor.onEdge(lane.e, 1, c); c.heading = c.h;
     lane.e.cars.push(c); tr.cars.push(c);
     this.trucks.push(c);
