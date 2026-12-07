@@ -68,7 +68,7 @@ export class Pedestrians {
     scene.add(this.mesh);
     const F = () => new Float32Array(n);
     Object.assign(this, {
-      x: F(), z: F(), y: F(), vx: F(), vz: F(), hd: F(), spd: F(), lat: F(), ph: F(), panic: F(),
+      x: F(), z: F(), y: F(), vx: F(), vz: F(), hd: F(), spd: F(), lat: F(), ph: F(), panic: F(), alarm: F(),
       knock: F(), kvx: F(), kvy: F(), kvz: F(), fx: F(), fz: F(), sc: F(),
       state: new Uint8Array(n), link: new Array(n),
     });
@@ -90,7 +90,7 @@ export class Pedestrians {
       this.vx[i] = 0; this.vz[i] = 0;
       this.hd[i] = Math.atan2(dx, dz);
       this.spd[i] = 1.15 + rand() * 0.5;
-      this.ph[i] = rand() * 10; this.panic[i] = 0; this.knock[i] = 0; this.state[i] = WALK;
+      this.ph[i] = rand() * 10; this.panic[i] = 0; this.alarm[i] = 0; this.knock[i] = 0; this.state[i] = WALK;
       this.sc[i] = 0.9 + rand() * 0.2;
       this.link[i] = l;
       c.set(SHIRTS[(rand() * SHIRTS.length) | 0]);
@@ -98,6 +98,7 @@ export class Pedestrians {
     }
     this.tint.needsUpdate = true;
     this.panicking = 0;
+    this.frame = 0;
   }
 
   /** is any pedestrian within r of (x, z)? (used by cars to yield) */
@@ -114,7 +115,7 @@ export class Pedestrians {
     const came = this.link[i].from;
     let opts = n.links.filter((l) => l.to !== came);
     if (!opts.length) opts = n.links;
-    if (this.panic[i] > 0) {
+    if (this.panic[i] > 0 || this.alarm[i] > 0) {
       let best = opts[0], bd = -1;
       for (const l of opts) {
         const m = this.nodes[l.to];
@@ -123,9 +124,48 @@ export class Pedestrians {
       }
       return best;
     }
+    if (this.game.incidents.length) {
+      const safe = opts.filter((l) => this.dangerAt(this.nodes[l.to]) < 0.1);
+      if (safe.length) opts = safe;
+    }
     const walk = opts.filter((l) => !l.cross);
     if (walk.length && rand() < 0.55) return walk[(rand() * walk.length) | 0];
     return opts[(rand() * opts.length) | 0];
+  }
+
+  dangerAt(n) {
+    let s = 0;
+    for (const inc of this.game.incidents) {
+      const d = Math.hypot(n.x - inc.x, n.z - inc.z);
+      if (d < inc.r) s += (1 - d / inc.r) * inc.sev;
+    }
+    return s;
+  }
+
+  /** reverse direction if the current waypoint lies towards (fx, fz) */
+  turnAway(i, fx, fz) {
+    const l = this.link[i], to = this.nodes[l.to], fr = this.nodes[l.from];
+    if (Math.hypot(to.x - fx, to.z - fz) < Math.hypot(fr.x - fx, fr.z - fz)) {
+      this.link[i] = to.links.find((q) => q.to === l.from) || l;
+    }
+  }
+
+  /** notice nearby incidents: close ones cause panic, distant ones unease */
+  perceive(i) {
+    let worst = 0, inc = null;
+    for (const q of this.game.incidents) {
+      const d = Math.hypot(q.x - this.x[i], q.z - this.z[i]);
+      if (d > q.r) continue;
+      const k = (1 - d / q.r) * q.sev;
+      if (k > worst) { worst = k; inc = q; }
+    }
+    if (!inc) return;
+    const wasCalm = this.panic[i] <= 0 && this.alarm[i] <= 0;
+    this.fx[i] = inc.x; this.fz[i] = inc.z;
+    if (worst > 0.35) this.panic[i] = Math.max(this.panic[i], 5 + worst * 8);
+    else this.alarm[i] = Math.max(this.alarm[i], 6 + worst * 10);
+    if (this.state[i] === WAIT && this.panic[i] > 0) this.state[i] = WALK;
+    if (wasCalm) this.turnAway(i, inc.x, inc.z);
   }
 
   scare(center, radius, knockR) {
@@ -140,11 +180,7 @@ export class Pedestrians {
         this.state[i] = DOWN; this.knock[i] = 2.2 + rand() * 1.5;
         this.kvx[i] = (dx / (d || 1)) * k; this.kvz[i] = (dz / (d || 1)) * k; this.kvy[i] = 3 + rand() * 4;
       }
-      // turn around if heading towards the danger
-      const l = this.link[i], to = this.nodes[l.to], fr = this.nodes[l.from];
-      if (Math.hypot(to.x - center.x, to.z - center.z) < Math.hypot(fr.x - center.x, fr.z - center.z)) {
-        this.link[i] = fr.links.find((q) => q.to === l.from && q.from === l.to) || this.nodes[l.to].links.find((q) => q.to === l.from) || l;
-      }
+      this.turnAway(i, center.x, center.z);
     }
   }
 
@@ -156,6 +192,9 @@ export class Pedestrians {
     for (let i = 0; i < n; i++) H.insert(i, x[i], z[i]);
     let panicking = 0;
     const blend = Math.min(1, dt * 5);
+    const incidents = this.game.incidents.length > 0;
+    this.frame = (this.frame + 1) | 0;
+    const fr = this.frame & 7;
     for (let i = 0; i < n; i++) {
       // ---- knocked down: ballistic, then get up where we landed
       if (this.state[i] === DOWN) {
@@ -170,7 +209,9 @@ export class Pedestrians {
         this.write(i, true);
         continue;
       }
+      if (incidents && (i & 7) === fr) this.perceive(i);
       if (this.panic[i] > 0) { this.panic[i] -= dt; panicking++; }
+      else if (this.alarm[i] > 0) { this.alarm[i] -= dt; panicking++; }
       let l = this.link[i];
       let a = this.nodes[l.from], b = this.nodes[l.to];
       let dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1;
@@ -190,15 +231,17 @@ export class Pedestrians {
         if (l.cross && this.panic[i] <= 0) this.state[i] = WAIT;
       }
       // ---- wait at the kerb for the walk signal
-      let want = this.panic[i] > 0 ? 4.3 + this.spd[i] : this.spd[i];
+      const pan = this.panic[i] > 0;
+      let want = pan ? 4.3 + this.spd[i] : this.alarm[i] > 0 ? this.spd[i] * 1.7 : this.spd[i];
       if (this.state[i] === WAIT) {
         if (this.panic[i] > 0 || tr.pedOk(l.inter, l.axis)) this.state[i] = WALK;
         else want = 0;
       }
       let dsx = (ex / dist) * want, dsz = (ez / dist) * want;
       // ---- personal space (separation) and slowing behind slower walkers
-      let sx = 0, sz = 0;
+      let sx = 0, sz = 0, crowd = 0;
       const xi = x[i], zi = z[i];
+      const calm = this.panic[i] <= 0;
       for (let cj = -1; cj <= 1; cj++) for (let ci = -1; ci <= 1; ci++) {
         const c = H.cellOf(xi + ci * 2, zi + cj * 2); if (c < 0) continue;
         for (let j = H.head[c]; j !== -1; j = H.next[j]) {
@@ -206,11 +249,23 @@ export class Pedestrians {
           const ox = xi - x[j], oz = zi - z[j];
           const d2 = ox * ox + oz * oz;
           if (d2 > PERSONAL * PERSONAL || d2 < 1e-6) continue;
-          const d = Math.sqrt(d2), f = (PERSONAL - d) / d * 2.4;
+          const d = Math.sqrt(d2), f = (PERSONAL - d) / d * (pan ? 1.2 : 2.4); // panicking people push
+          if (d < 0.6) crowd++;
+          // panic is contagious: seeing someone run makes you run (weaker each hop)
+          if (calm && this.panic[j] > 2.5 && rand() < dt * 2) {
+            this.panic[i] = this.panic[j] * 0.6; this.fx[i] = this.fx[j]; this.fz[i] = this.fz[j];
+            this.turnAway(i, this.fx[i], this.fz[i]);
+          }
           sx += ox * f; sz += oz * f;
           // someone right in front: don't push through them
           if (-(ox * dsx + oz * dsz) > 0 && d < 0.55) { dsx *= 0.6; dsz *= 0.6; }
         }
+      }
+      // stampede: running in a dense crowd, people trip and fall
+      if (pan && crowd >= 3 && rand() < dt * 0.8) {
+        this.state[i] = DOWN; this.knock[i] = 1.4 + rand();
+        this.kvx[i] = vx[i] * 0.5; this.kvz[i] = vz[i] * 0.5; this.kvy[i] = 1;
+        continue;
       }
       vx[i] += (dsx + sx - vx[i]) * blend;
       vz[i] += (dsz + sz - vz[i]) * blend;

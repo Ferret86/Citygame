@@ -199,7 +199,8 @@ export class Traffic {
     t.tint.setXYZ(idx, c.r, c.g, c.b); t.tint.needsUpdate = true;
     const T = this.types[type];
     return { uid: this.uidSeq = (this.uidSeq || 0) + 1, type, t, idx, color: c, x: 0, y: 0, z: 0, heading: 0, v: 0, edge: null, s: 0, turn: null, next: null,
-      blocked: 0, stuck: 0, blocker: null, alive: true, parked: false, hl: T.half[2], hw: T.half[0] };
+      blocked: 0, stuck: 0, blocker: null, alive: true, parked: false, hl: T.half[2], hw: T.half[0],
+      panic: 0, reckless: false, fx: 0, fz: 0, crashed: false, crashT: 0, lastUturn: -99 };
   }
 
   spawn(initial = false) {
@@ -214,7 +215,7 @@ export class Traffic {
       if (!initial && this.game.isVisible(x, z)) continue;
       const car = this.alloc(type); if (!car) return null;
       car.edge = e; car.s = s; car.v = initial ? 8 : 4; car.vmax = this.types[type].vmax * (0.85 + rand() * 0.3);
-      car.next = this.pickNext(e);
+      car.next = this.pickNext(e, car);
       Traffic.onEdge(e, s, car); car.heading = car.h;
       e.cars.push(car);
       this.cars.push(car);
@@ -223,9 +224,31 @@ export class Traffic {
     return null;
   }
 
-  pickNext(e) {
-    const opts = e.to.out.filter((o) => o.to !== e.from);
+  /** how dangerous is it near node n (sum of incident severities) */
+  danger(n) {
+    let s = 0;
+    for (const inc of this.game.incidents) {
+      const d = Math.hypot(n.x - inc.x, n.z - inc.z), R = inc.r * 1.2;
+      if (d < R) s += (1 - d / R) * inc.sev;
+    }
+    return s;
+  }
+
+  pickNext(e, c = null) {
+    let opts = e.to.out.filter((o) => o.to !== e.from);
     if (!opts.length) return e.rev;
+    if (this.game.incidents.length) {
+      if (c && c.panic > 0) {
+        // fleeing: take the exit that leads farthest from the danger
+        let best = opts[0], bd = -1;
+        for (const o of opts) { const d = Math.hypot(o.to.x - c.fx, o.to.z - c.fz) + rand() * 6; if (d > bd) { bd = d; best = o; } }
+        return best;
+      }
+      // everyone else routes around danger zones
+      const safe = opts.filter((o) => this.danger(o.to) < 0.15);
+      if (safe.length) opts = safe;
+      else return opts.reduce((a, b) => (this.danger(a.to) < this.danger(b.to) ? a : b));
+    }
     // prefer going straight
     const straight = opts.find((o) => o.dx === e.dx && o.dz === e.dz);
     if (straight && rand() < 0.5) return straight;
@@ -292,7 +315,7 @@ export class Traffic {
    * Sweep the car's footprint along its future path. Returns the distance at
    * which it would touch another car, a pedestrian or rubble.
    */
-  scan(c, look) {
+  scan(c, look, tunnel = false) {
     const P = this._p || (this._p = { x: 0, z: 0, h: 0 });
     const hx = Math.sin(c.heading), hz = Math.cos(c.heading);
     const H = this.hash, cars = this.cars, peds = this.game.peds, rub = this.game.rubble;
@@ -308,6 +331,9 @@ export class Traffic {
         if (o === c) return false;
         // ignore cars behind us
         if ((o.x - c.x) * hx + (o.z - c.z) * hz < -0.5) return false;
+        // a panicking reckless driver has tunnel vision: only sees what drives the same way
+        // ...and nobody expects a car flying across a red light
+        if ((tunnel || (o.reckless && o.panic > 0 && o.v > 4)) && Math.cos(o.heading - c.heading) < 0.8) return false;
         if (obbOverlap(P.x, P.z, P.h, c.hl + 0.25, c.hw + 0.2, o.x, o.z, o.heading, o.hl, o.hw)) { hit = o; return true; }
         return false;
       });
@@ -334,6 +360,65 @@ export class Traffic {
     const r = c.resNode.res, i = r.indexOf(c);
     if (i >= 0) r.splice(i, 1);
     c.resNode = null;
+  }
+
+  /** turn back into the opposite lane if it is free */
+  uTurn(c) {
+    if (c.turn || !c.edge.rev || this.time - c.lastUturn < 6) return false;
+    const r = c.edge.rev, ns = Math.max(0, r.len - c.s);
+    const x = r.sx + r.dx * ns, z = r.sz + r.dz * ns;
+    const cars = this.cars;
+    if (this.hash.query(x, z, 7, (k) => cars[k] && cars[k] !== c && Math.hypot(cars[k].x - x, cars[k].z - z) < 7)) return false;
+    this.release(c);
+    c.s = ns; c.edge = r; c.turnCache = null; c.blocked = 0; c.stuck = 0; c.lastUturn = this.time;
+    c.next = this.pickNext(r, c);
+    Traffic.onEdge(r, ns, c); c.heading = c.h;
+    return true;
+  }
+
+  /** drivers notice danger zones: flee, turn around or reroute */
+  perceive(c) {
+    let worst = 0, inc = null;
+    for (const q of this.game.incidents) {
+      const d = Math.hypot(q.x - c.x, q.z - c.z), R = q.r * 1.3;
+      if (d > R) continue;
+      const k = (1 - d / R) * q.sev;
+      if (k > worst) { worst = k; inc = q; }
+    }
+    if (!inc) return;
+    c.fx = inc.x; c.fz = inc.z;
+    if (worst > 0.25 && c.panic <= 0) {
+      c.panic = 12 + worst * 12;
+      c.reckless = rand() < Math.min(0.45, 0.15 + worst * 0.25); // some drivers lose it
+    }
+    // driving towards the danger: turn around, or at least pick another exit
+    const dx = inc.x - c.x, dz = inc.z - c.z, d = Math.hypot(dx, dz) || 1;
+    const toward = (dx * Math.sin(c.heading) + dz * Math.cos(c.heading)) / d;
+    if (toward > 0.4 && d < inc.r && worst > 0.15) { if (this.uTurn(c)) return; }
+    if (!c.turn && !c.resNode) { const nx = this.pickNext(c.edge, c); if (nx !== c.next) { c.next = nx; c.turnCache = null; } }
+  }
+
+  crash(a, b) {
+    const rel = Math.hypot(a.v * Math.sin(a.heading) - b.v * Math.sin(b.heading), a.v * Math.cos(a.heading) - b.v * Math.cos(b.heading));
+    for (const c of [a, b]) {
+      if (c.crashed) continue;
+      c.crashed = true; c.crashT = 0; c.panic = 0; c.reckless = false;
+      this.release(c);
+      c.heading += (rand() - 0.5) * Math.min(0.9, 0.15 + rel * 0.04);
+      c.v = 0;
+      // dented, slightly darker paint
+      c.t.tint.setXYZ(c.idx, c.color.r * 0.8, c.color.g * 0.8, c.color.b * 0.8); c.t.tint.needsUpdate = true;
+      this.place(c);
+    }
+    this.game.onCrash(a, b, rel);
+  }
+
+  /** blinking hazard lights of crashed cars */
+  hazard(c) {
+    const gi = c.t.glowBase + c.idx, on = Math.floor(this.time * 2.5 + c.uid) % 2 === 0;
+    const hx = Math.sin(c.heading), hz = Math.cos(c.heading);
+    this.tailGlow.set(gi, c.x - hx * 2.4, 0.05, c.z - hz * 2.4, 3.2, on ? 1.4 : 0.05, c.heading, 0.9);
+    this.headGlow.set(gi, c.x + hx * 2.4, 0.05, c.z + hz * 2.4, 3.2, on ? 0.9 : 0.05, c.heading, 0.9);
   }
 
   /** a left-turning car yields to oncoming traffic */
@@ -373,8 +458,20 @@ export class Traffic {
       return near;
     };
 
+    this.frame = (this.frame || 0) + 1;
+    let fleeing = 0;
     for (const c of cars) {
       if (!c.alive) continue;
+      if (c.crashed) {
+        // stays where it is and blocks the lane until it is towed away
+        c.crashT += dt;
+        this.hazard(c);
+        if (c.crashT > 150 && !this.game.isVisible(c.x, c.z)) this.despawn(c);
+        continue;
+      }
+      if (c.panic > 0) { c.panic -= dt; fleeing++; } else c.reckless = false;
+      if (((this.frame + c.uid) & 7) === 0 && this.game.incidents.length) this.perceive(c);
+      const reck = c.reckless && c.panic > 0;
       const len = c.hl * 2;
       let gap = Infinity;
       if (!c.turn) {
@@ -385,12 +482,13 @@ export class Traffic {
         if (ahead) gap = ahead.s - ahead.hl - c.s - c.hl;
         else {
           const sig = this.signal(e.to, e.axis);
-          if (!c.resNode && (sig === 2 || (sig === 1 && toEnd > 6 + c.v * 0.7))) gap = stopGap;
+          if (!c.resNode && !reck && (sig === 2 || (sig === 1 && toEnd > 6 + c.v * 0.7))) gap = stopGap;
           else {
             const nx = c.next, T = this.turnOf(c);
             const space = entrySpace(nx);
             const node = e.to;
-            if (!c.resNode) {
+            if (reck) gap = toEnd + T.len + space - c.hl - 1.5; // reckless: runs the light, ignores right of way
+            else if (!c.resNode) {
               let blocked = toEnd > 0.8 && space < len + 3;                       // don't block the box
               if (!blocked && toEnd > 0.8 && this.mustYieldLeft(c, e, nx)) blocked = true; // yield to oncoming
               if (!blocked) for (const o of node.res) if (this.conflicts(T, o)) { blocked = true; break; } // crossing paths
@@ -415,27 +513,22 @@ export class Traffic {
         gap = own + sp - c.hl - 1.5;
       }
       // geometric look-ahead: other cars from any direction, pedestrians, rubble
-      const look = Math.min(30, 4 + (c.v * c.v) / 12 + c.v * 0.6);
-      const hit = this.scan(c, look);
+      const look = Math.min(30, 4 + (c.v * c.v) / 12 + c.v * 0.6) * (reck ? 0.35 : 1);
+      const hit = this.scan(c, look, reck);
       if (hit - 1.6 < gap) gap = hit - 1.6;
       // speed control: brake to stop within the free gap
-      const desired = Math.min(c.vmax, Math.sqrt(Math.max(0, gap - 1.0) * 2 * 7));
-      if (c.v < desired) c.v = Math.min(desired, c.v + 4 * dt);
-      else c.v = Math.max(desired, c.v - 16 * dt);
+      const vmax = c.vmax * (c.panic > 0 ? 1.4 : 1);
+      const desired = Math.min(vmax, Math.sqrt(Math.max(0, gap - 1.0) * 2 * 7));
+      if (c.v < desired) c.v = Math.min(desired, c.v + (c.panic > 0 ? 6 : 4) * dt);
+      else c.v = Math.max(desired, c.v - (reck ? 7 : 16) * dt);
       if (gap < 0.3) c.v = 0;
 
       // stuck handling
       if (c.v < 0.2) {
         c.stuck += dt;
-        if (c.blockKind === 1) c.blocked += dt;
+        if (c.blockKind === 1 || (c.blockKind === 3 && c.blocker && c.blocker.crashed)) c.blocked += dt;
       } else { c.stuck = 0; c.blocked = 0; }
-      if (c.blocked > 3 && !c.turn && c.edge.rev) {
-        // turn back from rubble (only if the other lane is clear)
-        const r = c.edge.rev, ns = Math.max(0, r.len - c.s);
-        const nxp = r.sx + r.dx * ns, nzp = r.sz + r.dz * ns;
-        const clear = !H.query(nxp, nzp, 6, (k) => Math.hypot(cars[k].x - nxp, cars[k].z - nzp) < 6);
-        if (clear) { this.release(c); c.s = ns; c.edge = r; c.next = this.pickNext(r); c.turnCache = null; c.blocked = 0; c.stuck = 0; }
-      }
+      if (c.blocked > 3 && !c.turn) this.uTurn(c);
       if (c.stuck > 40 && !this.game.isVisible(c.x, c.z)) { this.despawn(c); continue; }
 
       // integrate along the route
@@ -453,7 +546,7 @@ export class Traffic {
         T.u += (c.v * dt) / T.len;
         if (T.u >= 1) {
           this.release(c);
-          c.edge = T.next; c.s = (T.u - 1) * T.len; c.turn = null; c.next = this.pickNext(c.edge);
+          c.edge = T.next; c.s = (T.u - 1) * T.len; c.turn = null; c.next = this.pickNext(c.edge, c);
           Traffic.onEdge(c.edge, c.s, c);
         } else Traffic.bez(T, T.u, c);
       }
@@ -461,6 +554,17 @@ export class Traffic {
       c.y = 0;
       this.place(c);
     }
+    // collisions (only happen when someone drives recklessly)
+    for (const c of cars) {
+      if (!c.alive || c.crashed || c.v < 1.5) continue;
+      this.hash.query(c.x, c.z, 7, (k) => {
+        const o = cars[k];
+        if (!o || o === c || !o.alive) return false;
+        if (obbOverlap(c.x, c.z, c.heading, c.hl * 0.92, c.hw * 0.9, o.x, o.z, o.heading, o.hl * 0.92, o.hw * 0.9)) { this.crash(c, o); return true; }
+        return false;
+      });
+    }
+    this.fleeing = fleeing;
     for (let k = cars.length - 1; k >= 0; k--) if (!cars[k].alive) cars.splice(k, 1);
     if (cars.length < this.target && rand() < dt * 3) this.spawn(false);
     // signal bulbs

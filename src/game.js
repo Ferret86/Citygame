@@ -58,6 +58,7 @@ export class Game {
     this.scene.add(ground);
     this.buildings.build(this.scene);
     this.props.build(this.scene);
+    this.incidents = [];
     this.traffic.build(this.scene);
     this.peds = new Pedestrians(this, Math.min(30000, +(new URLSearchParams(location.search).get('peds')) || 650));
     this.peds.build(this.scene);
@@ -88,7 +89,7 @@ export class Game {
     this.tool = 'inspect';
     this.speed = 1;
     this.flash = 0;
-    this.stats = { damage: 0, cars: 0, trees: 0, down: 0, tallDown: 0, pieces: 0 };
+    this.stats = { damage: 0, cars: 0, trees: 0, down: 0, tallDown: 0, pieces: 0, crashes: 0 };
     this.ui = new UI(this);
     this.setupInput();
     this.resize();
@@ -116,7 +117,45 @@ export class Game {
     this.stats.damage += p.kind === 0 ? VALUE.cell * (1 + p.iy * 0.04) : p.kind === 1 ? VALUE.roof : VALUE.prop;
     this.stats.pieces++;
   }
+  /** A place of danger: pedestrians and drivers nearby flee, others route around it. */
+  addIncident(x, z, r, sev, ttl) {
+    // merge with a nearby incident instead of piling up
+    for (const inc of this.incidents) {
+      if (Math.hypot(inc.x - x, inc.z - z) < Math.min(inc.r, r) * 0.4) {
+        inc.r = Math.max(inc.r, r); inc.sev = Math.max(inc.sev, sev); inc.ttl = Math.max(inc.ttl, ttl); return inc;
+      }
+    }
+    const inc = { x, z, r, sev, ttl };
+    this.incidents.push(inc);
+    if (this.incidents.length > 40) this.incidents.shift();
+    return inc;
+  }
+  updateIncidents(dt) {
+    for (let i = this.incidents.length - 1; i >= 0; i--) {
+      const inc = this.incidents[i];
+      inc.ttl -= dt;
+      if (inc.ttl <= 0) this.incidents.splice(i, 1);
+    }
+  }
+  onCrash(a, b, rel) {
+    this.stats.crashes++;
+    this.stats.damage += 12000 + rel * 3000;
+    const x = (a.x + b.x) / 2, z = (a.z + b.z) / 2;
+    const p = new THREE.Vector3(x, 1, z);
+    this.addIncident(x, z, 28 + rel * 1.5, Math.min(1, 0.3 + rel / 25), 45);
+    this.fx.chips(p, 0xb8c4cc, 6, 3 + rel * 0.3);
+    this.fx.dust(p, 1.2, 1);
+    this.fx.smokeAt(p, 30, 0.6);
+    if (rel > 13 && rand() < 0.5) this.fx.fireAt(new THREE.Vector3(x, 0.6, z), 20 + rand() * 20, 0.5);
+    this.audio.crash(rel, this.camDist(p));
+    const now = performance.now();
+    if (!this.lastCrashToast || now - this.lastCrashToast > 4000) {
+      this.lastCrashToast = now;
+      this.ui.toast('Car crash: the road is blocked', 'warn');
+    }
+  }
   onCollapse(b, n) {
+    if (n > 8) this.addIncident((b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2, 45 + Math.min(60, n / 4), 1.3, 30);
     this.audio.rumble(Math.min(1, n / 60));
     const d = this.camDist(b.min);
     if (n > 20) this.rig.addShake(Math.min(1.2, n / 150) * Math.max(0.2, 1 - d / 500));
@@ -151,6 +190,8 @@ export class Game {
     this.props.blast(point, radius * 1.7, power);
     this.traffic.blast(point, radius * 1.35, power);
     this.peds.scare(point, radius * 6, radius * 1.5);
+    // danger zone that people and drivers perceive and flee from
+    this.addIncident(point.x, point.z, radius * 7 + 20, Math.min(2, 0.5 + radius / 9), opts.quiet ? 6 : 25);
     if (!opts.quiet) {
       this.fx.explosion(point, radius);
       const d = this.camDist(point);
@@ -254,6 +295,7 @@ export class Game {
 
   startQuake(p) {
     this.quakes.push({ pos: p.clone(), t: 0, dur: 7 });
+    this.addIncident(p.x, p.z, 140, 1.4, 14);
     this.ui.toast('Earthquake!', 'warn');
     this.audio.rumble(1);
     this.peds.scare(p, 300, 0);
@@ -309,7 +351,7 @@ export class Game {
     this.peds.reset();
     this.fx.clear();
     for (const p of this.projectiles) this.scene.remove(p.mesh);
-    this.projectiles.length = 0; this.timers.length = 0; this.quakes.length = 0;
+    this.projectiles.length = 0; this.timers.length = 0; this.quakes.length = 0; this.incidents.length = 0;
     this.ui.toast('The city has been rebuilt', 'ok');
   }
 
@@ -444,6 +486,7 @@ export class Game {
       for (let i = this.timers.length - 1; i >= 0; i--) { const t = this.timers[i]; t.t -= dt; if (t.t <= 0) { this.timers.splice(i, 1); t.fn(); } }
       this.updateProjectiles(dt);
       this.updateQuakes(dt);
+      this.updateIncidents(dt);
       this.traffic.update(dt);
       this.peds.update(dt);
       this.fx.update(dt);

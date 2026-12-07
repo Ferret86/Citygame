@@ -14,6 +14,7 @@ const MISSIONS = [
   { id: 'first', text: 'Blow something up', goal: 1, get: (g) => g.stats.pieces },
   { id: 'trees', text: 'Flatten 30 trees', goal: 30, get: (g) => g.stats.trees },
   { id: 'cars', text: 'Wreck 20 vehicles', goal: 20, get: (g) => g.stats.cars },
+  { id: 'crash', text: 'Cause 5 traffic accidents', goal: 5, get: (g) => g.stats.crashes },
   { id: 'tall', text: 'Topple a tower of 10+ floors', goal: 1, get: (g) => g.stats.tallDown },
   { id: 'money', text: 'Cause $750M in damage', goal: 750e6, get: (g) => g.stats.damage, fmt: money },
   { id: 'down', text: 'Collapse 25 buildings', goal: 25, get: (g) => g.stats.down },
@@ -62,14 +63,14 @@ export class UI {
     // stats
     this.statsPanel = this.el(`<div class="panel stats-panel">
       <div class="stat" title="Citizens (panicking)"><i class="c-blue">${ICONS.people}</i><b id="s-pop">0</b><small id="s-panic"></small></div>
-      <div class="stat" title="Vehicles on the road"><i class="c-yellow">${ICONS.car}</i><b id="s-cars">0</b></div>
+      <div class="stat" title="Vehicles on the road"><i class="c-yellow">${ICONS.car}</i><b id="s-cars">0</b><small id="s-carpanic"></small></div>
       <div class="stat" title="Buildings standing"><i class="c-green">${ICONS.building}</i><b id="s-bld">0</b></div>
       <div class="stat" title="Destruction"><i class="c-red">${ICONS.boom}</i><b id="s-dest">0%</b>
         <div class="meter"><span id="s-meter"></span></div></div>
       <div class="stat" title="Damage caused"><i class="c-orange">${ICONS.money}</i><b id="s-dmg">$0</b></div>
     </div>`);
     r.appendChild(this.statsPanel);
-    this.s = {}; for (const k of ['pop', 'panic', 'cars', 'bld', 'dest', 'dmg', 'meter']) this.s[k] = this.statsPanel.querySelector('#s-' + k);
+    this.s = {}; for (const k of ['pop', 'panic', 'carpanic', 'cars', 'bld', 'dest', 'dmg', 'meter']) this.s[k] = this.statsPanel.querySelector('#s-' + k);
 
     // menu
     this.menuPanel = this.el(`<div class="panel menu-panel">
@@ -212,6 +213,8 @@ export class UI {
     this.s.pop.textContent = g.peds.count;
     this.s.panic.textContent = g.peds.panicking ? `${g.peds.panicking} fleeing` : '';
     this.s.cars.textContent = g.traffic.cars.length;
+    const crashed = g.traffic.cars.filter((c) => c.crashed).length;
+    this.s.carpanic.textContent = [g.traffic.fleeing ? `${g.traffic.fleeing} fleeing` : '', crashed ? `${crashed} crashed` : ''].filter(Boolean).join(' · ');
     this.s.bld.textContent = bs.list.filter((b) => !b.collapsed).length;
     this.s.dest.textContent = g.destruction.toFixed(1) + '%';
     this.s.meter.style.width = Math.min(100, g.destruction) + '%';

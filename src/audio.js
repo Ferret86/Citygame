@@ -58,6 +58,13 @@ export class Audio {
     this.lastThud = now;
     this.burst({ dur: 0.35, freq: 380, endFreq: 60, gain: Math.min(0.35, speed * 0.015), rate: 0.7 });
   }
+  crash(speed, distance = 200) {
+    const att = Math.max(0.2, Math.min(1, 200 / (distance + 60)));
+    this.burst({ dur: 0.25, freq: 3500, endFreq: 500, gain: Math.min(0.6, 0.15 + speed * 0.03) * att, q: 2 });
+    this.burst({ dur: 0.5, freq: 700, endFreq: 90, gain: Math.min(0.5, 0.1 + speed * 0.025) * att, rate: 0.8, delay: 0.02 });
+    // tinkling glass
+    for (let k = 0; k < 3; k++) this.burst({ dur: 0.12, freq: 7000, endFreq: 4000, gain: 0.05 * att, q: 6, rate: 2, delay: 0.06 + k * 0.05 });
+  }
   rumble(level) { this.rumbleLevel = Math.max(this.rumbleLevel, level); }
   ui() { this.tone(880, 0.08, 'sine', 0.05, 1.4); }
   launch() { this.burst({ dur: 0.9, freq: 2500, endFreq: 600, gain: 0.25, q: 3, rate: 1.4 }); }

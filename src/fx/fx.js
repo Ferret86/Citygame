@@ -261,6 +261,7 @@ export class FX {
   fireAt(pos, life, size) {
     this.emitters.push({ pos: pos.clone(), life, size, acc: 0, kind: 'fire' });
   }
+  smokeAt(pos, life, size) { this.emitters.push({ pos: pos.clone(), life, size, acc: 0, kind: 'smoke' }); }
   trail(obj, kind) { this.emitters.push({ obj, kind, acc: 0, life: 999 }); }
 
   dust(pos, size, n = 2) {
@@ -301,6 +302,15 @@ export class FX {
             this.smoke.emit(p.x + (rand() - 0.5) * e.size, p.y + 2, p.z + (rand() - 0.5) * e.size, (rand() - 0.5) + 1.2, 3 + rand() * 2, (rand() - 0.5) + 0.5,
               5 + rand() * 4, 1.5 * e.size, 7 * e.size, [g, g, g, 0.7 * k], [g * 2, g * 2, g * 2, 0], 0.4, 1.2);
           }
+        }
+      } else if (e.kind === 'smoke') {
+        if (e.life <= 0) { this.emitters.splice(i, 1); continue; }
+        e.acc += dt * 5;
+        while (e.acc > 1) {
+          e.acc -= 1;
+          const p = e.pos, g = 0.55 + rand() * 0.2;
+          this.smoke.emit(p.x + (rand() - 0.5), p.y + 0.8, p.z + (rand() - 0.5), 0.4 + rand() * 0.4, 1.2 + rand(), rand() * 0.4,
+            4 + rand() * 2, e.size, e.size * 5, [g, g, g, 0.45 * Math.min(1, e.life / 5)], [g * 1.3, g * 1.3, g * 1.3, 0], 0.4, 0.6);
         }
       } else if (e.obj) {
         if (e.obj.done) { this.emitters.splice(i, 1); continue; }
