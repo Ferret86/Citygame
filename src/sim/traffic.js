@@ -164,7 +164,7 @@ export class Traffic {
     while (open.length) {
       let bi = 0; for (let k = 1; k < open.length; k++) if (D[open[k].id] < D[open[bi].id]) bi = k;
       const n = open.splice(bi, 1)[0];
-      for (const e of n.inn) { const d = D[n.id] + e.len + 12; if (d < D[e.from.id]) { if (D[e.from.id] === Infinity) open.push(e.from); D[e.from.id] = d; } }
+      for (const e of n.inn) { if (e.cut) continue; const d = D[n.id] + e.len + 12; if (d < D[e.from.id]) { if (D[e.from.id] === Infinity) open.push(e.from); D[e.from.id] = d; } }
     }
     this.dist.set(t.id, D);
     return D;
@@ -335,7 +335,8 @@ export class Traffic {
   }
 
   reset() {
-    for (const e of this.edges) e.cars.length = 0;
+    for (const e of this.edges) { e.cars.length = 0; e.cut = false; }
+    this.dist.clear();
     for (const n of this.nodes) n.res.length = 0;
     for (const t of this.types) {
       t.free.length = 0;
@@ -449,10 +450,10 @@ export class Traffic {
       if (e.to === T.from && (T === e.rev || e.to.out.includes(T))) return T;
       const D = this.distTo(T.from);
       let best = null, bd = Infinity;
-      for (const o of e.to.out) { if (o === e.rev && e.to.out.length > 1) continue; const d = o.len + D[o.to.id]; if (d < bd) { bd = d; best = o; } }
+      for (const o of e.to.out) { if ((o === e.rev && e.to.out.length > 1) || o.cut) continue; const d = o.len + D[o.to.id]; if (d < bd) { bd = d; best = o; } }
       if (best) return best;
     }
-    let opts = e.to.out.filter((o) => o.to !== e.from);
+    let opts = e.to.out.filter((o) => o.to !== e.from && !o.cut);
     if (!opts.length) return e.rev;
     if (this.game.incidents.length) {
       if (c && c.panic > 0) {
@@ -547,6 +548,7 @@ export class Traffic {
       this.pathPoint(c, d, P);
       const fx = P.x + Math.sin(P.h) * c.hl, fz = P.z + Math.cos(P.h) * c.hl;
       if (rub.pile(fx, fz) > 0.5 || G.scars.craterAt(fx, fz) > 0.3) { c.blockKind = 1; return d; }
+      if (G.structs.bridges && G.structs.gapAt(fx, fz)) { c.blockKind = 1; if (!c.turn && d < 30) c.wantU = true; return d; }
       const pk = peds.anyNear(fx, fz, c.hw + 0.55, c.panic > 0 || c.mil);
       if (pk && !(c.mil && pk === 1)) { c.blockKind = pk === 1 ? 1 : 2; return d; } // army trucks roll over the bodies // a body in the road blocks it like debris
       let hit = null;
@@ -986,6 +988,7 @@ export class Traffic {
     const b = this.game.tileMap(x, z); if (b && !b.collapsed) return false;
     if (this.game.rubble.pile(x, z) > 0.7) return false;
     if (this.game.scars && this.game.scars.craterAt(x, z) > 0.3) return false;
+    if (this.game.structs.gapAt(x, z)) return false;
     let tree = false;
     this.game.props.query(x, z, 1.6, (p) => { if (p.kind === 'tree' || p.kind === 'pine') tree = true; });
     return !tree;
@@ -1226,6 +1229,25 @@ export class Traffic {
     this.game.physics.add(body);
     this.game.onCarWrecked(c);
     if (this.game.fire && rand() < 0.75) this.game.fire.onWreck(c, body);
+  }
+
+  /** a bridge is down: the lanes across it are closed, routes are worked out afresh */
+  cutAt(rect) {
+    const inR = (x, z) => x > rect[0] - 2 && x < rect[2] + 2 && z > rect[1] - 2 && z < rect[3] + 2;
+    for (const e of this.edges) {
+      if (e.cut) continue;
+      for (let t = 0; t <= e.len; t += 2) if (inR(e.sx + e.dx * t, e.sz + e.dz * t)) { e.cut = true; break; }
+    }
+    this.dist.clear();
+    for (const c of this.cars) if (!c.turn && !c.resNode && !c.drive) { const nx = this.pickNext(c.edge, c); if (nx !== c.next) { c.next = nx; c.turnCache = null; } }
+  }
+  /** cars on a slab that falls away go into the river */
+  fallAt(r) {
+    for (const c of this.cars.concat(this.parked)) {
+      if (!c.alive || c.x < r[0] - 1 || c.x > r[2] + 1 || c.z < r[1] - 1 || c.z > r[3] + 1) continue;
+      this.wreck(c, { x: c.x, z: c.z + 0.1 }, 1);
+      if (c.body) c.body.vel.set(0, -1, 0);
+    }
   }
 
   blast(center, radius, power) {

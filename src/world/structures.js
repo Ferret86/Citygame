@@ -71,6 +71,86 @@ export class Structures {
     return g;
   }
 
+  /**
+   * A road bridge over the river: a deck of precast slabs (two across, three to a
+   * span) resting on piers, parapets and road markings on top. A span that loses a
+   * pier or too many slabs folds into the river; one missing slab already closes
+   * the road.
+   */
+  bridge(name, ax, c, a0, a1, hw, color, bedAt) {
+    const L = a1 - a0, ns = Math.max(2, Math.round(L / 11)), Ls = L / ns, sl = Ls / 3;
+    const g = this.group(name, 0, 0, ns - 1, 1, 0); g.kind = 'bridge'; g.slabs = []; g.spans = [];
+    const at = (a, o) => (ax === 'z' ? [c + o, a] : [a, c + o]);
+    const rot = ax === 'z' ? 0 : Math.PI / 2;
+    const piers = [];
+    for (let i = 1; i < ns; i++) {
+      const [x, z] = at(a0 + Ls * i, 0);
+      const p = this.piece(g, 0, i - 1, x, -1.7, z, 2 * hw, 2, 1.4, rot, 0, 0, 0x8d8a84);
+      p.ghost = true; piers.push(p);
+    }
+    const ROADC = new THREE.Color(color);
+    for (let i = 0; i < ns; i++) {
+      const sp = { slabs: [], ends: [i > 0 ? piers[i - 1] : null, i < ns - 1 ? piers[i] : null], down: false };
+      for (let t = 0; t < 3; t++) for (const side of [-1, 1]) {
+        const am = a0 + (i * 3 + t + 0.5) * sl, [x, z] = at(am, side * hw / 2);
+        const p = this.piece(g, -1, 0, x, 0.035 - 0.5, z, hw + 0.01, 1, sl + 0.02, rot, 0, 0, ROADC.clone().multiplyScalar(0.97 + 0.05 * rand()));
+        const [rx0, rz0] = at(am - sl / 2, side > 0 ? 0 : -hw), [rx1, rz1] = at(am + sl / 2, side > 0 ? hw : 0);
+        p.rect = [Math.min(rx0, rx1), Math.min(rz0, rz1), Math.max(rx0, rx1), Math.max(rz0, rz1)];
+        p.bed = bedAt(x, z);
+        p.att = [];
+        const [px, pz] = at(am, side * (hw - 0.25));
+        p.att.push(this.piece(g, -1, 0, px, 0.035 + 0.52, pz, 0.4, 1.05, sl - 0.06, rot, 0, 0, 0xb9b4a8));
+        const [ex, ez] = at(am, side * (hw - 0.95));
+        p.att.push(this.piece(g, -1, 0, ex, 0.045, ez, 0.15, 0.02, sl, rot, 0, 0, 0xf3f1e8));
+        if (side < 0 && t !== 1) { const [mx, mz] = at(am, 0); p.att.push(this.piece(g, -1, 0, mx, 0.045, mz, 0.24, 0.02, Math.min(3.5, sl * 0.6), rot, 0, 0, 0xf3f1e8)); }
+        for (const q of p.att) q.slab = p;
+        sp.slabs.push(p); g.slabs.push(p);
+      }
+      g.spans.push(sp);
+    }
+    const [x0, z0] = at(a0, -hw), [x1, z1] = at(a1, hw);
+    g.rect = [Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1)];
+    g.cx = (g.rect[0] + g.rect[2]) / 2; g.cz = (g.rect[1] + g.rect[3]) / 2;
+    g.r = Math.hypot(g.rect[2] - g.rect[0], g.rect[3] - g.rect[1]) / 2 + 2; g.top = 1.4;
+    g.ax = ax; g.c = c; g.a0 = a0; g.a1 = a1;
+    this.bridges = this.bridges || []; this.bridges.push(g);
+    return g;
+  }
+
+  /**
+   * A concrete gravity dam across the river valley (x = upstream face, running
+   * from z0 to z1): blocks four metres wide in lifts of 1.5 m, thick at the
+   * foot and slim at the crest, with a railing along the top.
+   */
+  dam(name, x, z0, z1, H) {
+    const N = Math.round((z1 - z0) / 4), rows = Math.round(H / 1.5), w = (z1 - z0) / N, hr = H / rows;
+    const g = this.group(name, x, (z0 + z1) / 2, N, rows, 0); g.kind = 'dam';
+    for (let j = 0; j < rows; j++) {
+      const t = 9 - j * (6 / rows), shade = 0.9 + 0.1 * (j / rows);
+      for (let k = 0; k < N; k++) {
+        const col = new THREE.Color(0xbdb9ae).multiplyScalar(shade * (0.96 + 0.06 * rand()));
+        const p = this.piece(g, j, k, x + t / 2, GY + (j + 0.5) * hr, z0 + (k + 0.5) * w, t, hr + 0.02, w + 0.02, 0, 0, 0, col);
+        p.att = [];
+        if (j === rows - 1) for (const o of [0.2, t - 0.2]) { const q = this.piece(g, -1, 0, x + o, GY + H + 0.5, z0 + (k + 0.5) * w, 0.12, 1, w - 0.1, 0, 0, 0, 0x7d8288); q.slab = p; p.att.push(q); }
+      }
+    }
+    g.x = x; g.z0 = z0; g.z1 = z1; g.w = w; g.hr = hr; g.H = H;
+    g.r = Math.hypot(z1 - z0, 9) / 2 + 2; g.top = GY + H + 1;
+    return g;
+  }
+
+  /** is there a hole in a bridge deck at (x, z)? */
+  gapAt(x, z) {
+    const B = this.bridges; if (!B) return false;
+    for (const g of B) {
+      if (!g.cut) continue;
+      const r = g.rect;
+      if (x < r[0] || x > r[2] || z < r[1] || z > r[3]) continue;
+      for (const p of g.slabs) if (!p.alive && x >= p.rect[0] && x <= p.rect[2] && z >= p.rect[1] && z <= p.rect[3]) return true;
+    }
+    return false;
+  }
+
   group(name, cx, cz, N, rows, fail) {
     const g = { name, cx, cz, N, rows, fail, grid: [], pieces: [], alive: 0, total: 0, top: 0, r: 0 };
     for (let j = 0; j < rows; j++) g.grid.push(new Array(N).fill(null));
@@ -83,7 +163,7 @@ export class Structures {
     _q2.setFromEuler(_e.set(tilt, 0, lean));
     const p = { id: this.pieces.length, g, row, col, pos: new THREE.Vector3(x, y, z), quat: _q.clone().multiply(_q2), size: new THREE.Vector3(sx, sy, sz),
       color: new THREE.Color(color), alive: true, body: null };
-    this.pieces.push(p); g.pieces.push(p); g.grid[row][col] = p; g.total++;
+    this.pieces.push(p); g.pieces.push(p); if (row >= 0) g.grid[row][col] = p; g.total++;
     return p;
   }
 
@@ -110,7 +190,11 @@ export class Structures {
       this.mesh.setMatrixAt(p.id, _m);
       this.tint.setXYZ(p.id, p.color.r, p.color.g, p.color.b);
     }
-    for (const g of this.groups) { g.alive = g.total; g.down = false; }
+    for (const g of this.groups) {
+      g.alive = g.total; g.down = false; g.cut = false;
+      if (g.spans) for (const sp of g.spans) sp.down = false;
+      if (g.slabs) for (const p of g.slabs) this.setBed(p, 0);
+    }
     this.mesh.instanceMatrix.needsUpdate = true; this.tint.needsUpdate = true;
   }
 
@@ -151,8 +235,57 @@ export class Structures {
     }
   }
 
+  /** the ground under a bridge slab: the deck while it's there, the river bed once it's gone */
+  setBed(p, y) {
+    const R = this.game.rubble, r = p.rect;
+    for (let z = r[1]; z < r[3]; z += R.res) for (let x = r[0]; x < r[2]; x += R.res) {
+      const k = R.idx(x + 0.01, z + 0.01); if (k >= 0) { R.base[k] = y; R.h[k] = y; }
+    }
+  }
+
+  checkBridge(g) {
+    for (const sp of g.spans) {
+      if (sp.down) continue;
+      let lost = 0; for (const p of sp.slabs) if (!p.alive) lost++;
+      if (sp.ends.some((e) => e && !e.alive) || lost > sp.slabs.length * 0.3) {
+        // the span folds into the river, the middle first
+        sp.down = true;
+        sp.slabs.forEach((p, i) => {
+          if (!p.alive) return;
+          p.alive = false; g.alive--;
+          const mid = Math.abs(Math.floor(i / 2) - 1);
+          this.pending.push({ p, t: 0.05 + mid * 0.25 + rand() * 0.15, v: new THREE.Vector3((rand() - 0.5), -2.5, (rand() - 0.5)), spin: new THREE.Vector3(rand() - 0.5, 0, rand() - 0.5).multiplyScalar(0.8) });
+        });
+      }
+    }
+    for (const p of g.slabs) if (!p.alive) for (const a of p.att) if (a.alive) { a.alive = false; g.alive--; this.pending.push({ p: a, t: 0.05 + rand() * 0.2, v: new THREE.Vector3(0, -1, 0), spin: null }); }
+    if (!g.cut && g.slabs.some((p) => !p.alive)) {
+      g.cut = true;
+      this.game.onBridgeCut && this.game.onBridgeCut(g);
+    }
+  }
+
+  checkDam(g) {
+    const N = g.N;
+    let lost = 0;
+    for (let j = 0; j < g.rows; j++) for (let k = 0; k < N; k++) {
+      const p = g.grid[j][k]; if (!p.alive) { lost++; continue; }
+      if (j === 0) continue;
+      const below = (kk) => kk >= 0 && kk < N && g.grid[j - 1][kk].alive;
+      // concrete blocks are keyed together: one hangs on if both neighbours stand on something
+      if (!below(k) && !(below(k - 1) && below(k + 1) && g.grid[j][k - 1] && g.grid[j][k - 1].alive && g.grid[j][k + 1] && g.grid[j][k + 1].alive)) {
+        p.alive = false; g.alive--; lost++;
+        this.pending.push({ p, t: 0.1 + rand() * 0.4, v: new THREE.Vector3(2 + rand() * 2, -1, (rand() - 0.5)), spin: null });
+      }
+    }
+    for (const p of g.pieces) if (!p.alive && p.att) for (const a of p.att) if (a.alive) { a.alive = false; g.alive--; this.pending.push({ p: a, t: 0.05, v: new THREE.Vector3(1, -1, 0), spin: null }); }
+    if (lost && this.game.flood) this.game.flood.onDam(g);
+  }
+
   /** what still stands: carried from below, or bridged sideways from a carried neighbour */
   check(g) {
+    if (g.kind === 'bridge') return this.checkBridge(g);
+    if (g.kind === 'dam') return this.checkDam(g);
     const N = g.N, sup = [];
     for (let j = 0; j < g.rows; j++) {
       const row = new Uint8Array(N);
@@ -209,6 +342,13 @@ export class Structures {
   /** a panel breaks loose and becomes a falling body */
   drop(p, vel, blown, spin) {
     if (p.alive) { p.alive = false; p.g.alive--; }
+    if (p.ghost) {
+      // a pier under the deck: it goes in a burst of spray
+      _m.makeScale(0, 0, 0); this.mesh.setMatrixAt(p.id, _m); this.dirty.mark(p.id);
+      this.game.fx.steam(p.pos.x, 0.2, p.pos.z, 4, 6, 0.9);
+      return;
+    }
+    if (p.rect) { this.setBed(p, p.bed); this.game.onDeckLost && this.game.onDeckLost(p); }
     const body = new Body({
       mesh: this.mesh, idx: p.id, dirty: this.dirty, pos: p.pos, quat: p.quat, scale: p.size,
       vel, ang: spin || new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).multiplyScalar(blown ? 3 : 1.2),
@@ -220,6 +360,12 @@ export class Structures {
   }
 
   onImpact = (body, speed) => {
+    const p = body.ref;
+    if (p && (p.rect || p.slab || p.g.kind === 'dam') && body.pos.y < 0.6) {
+      // into the river
+      this.game.fx.steam(body.pos.x, 0.1, body.pos.z, 3, 4, 0.92);
+      return;
+    }
     if (speed > 13 && rand() < 0.45) {
       // shatters on the ground
       this.game.fx.chips(body.pos, body.ref.color.getHex(), 6, speed * 0.5);

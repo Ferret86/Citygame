@@ -134,6 +134,7 @@ export class Pedestrians {
 
   reset() {
     const c = new THREE.Color();
+    for (const n of this.nodes) for (const l of n.links) l.cut = false;
     for (let i = 0; i < this.count; i++) {
       // most people live in town; the suburbs and the countryside are thinly peopled
       const a = this.nodes[rand() < 0.8 || this.nodes.length === this.cityNodes ? (rand() * this.cityNodes) | 0 : this.cityNodes + ((rand() * (this.nodes.length - this.cityNodes)) | 0)];
@@ -185,13 +186,15 @@ export class Pedestrians {
   pickNext(i, node) {
     const n = this.nodes[node];
     const came = this.link[i].from;
-    let opts = n.links.filter((l) => l.to !== came);
+    let opts = n.links.filter((l) => l.to !== came && !l.cut);
+    if (!opts.length) opts = n.links.filter((l) => !l.cut);
     if (!opts.length) opts = n.links;
     if (this.task[i] && this.panic[i] <= 0 && this.travelTarget(i) >= 0) {
       // on an errand: head for the target door, corner by corner
       const d = this.travelDoor(i);
       let best = opts[0], bd = 1e9;
       for (const l of n.links) {
+        if (l.cut) continue;
         const m = this.nodes[l.to], dd = Math.hypot(m.x - d.x, m.z - d.z) + (l.to === came ? 6 : 0);
         if (dd < bd) { bd = dd; best = l; }
       }
@@ -553,6 +556,50 @@ export class Pedestrians {
   kill(i, kx, kz, ky) {
     this.zom[i] = DEAD; this.state[i] = DOWN; this.fall[i] = 0;
     this.kvx[i] = kx; this.kvz[i] = kz; this.kvy[i] = ky;
+  }
+
+  /** floodwater: people wade out of it, deep fast water carries them off and some drown */
+  flood(F, step) {
+    let drowned = 0;
+    for (let i = 0; i < this.count; i++) {
+      if (this.zom[i] === DEAD || this.state[i] === HIDE) continue;
+      const k = F.cell(this.x[i], this.z[i]); if (k < 0) continue;
+      const d = F.depth[k]; if (d < 0.2) continue;
+      const vx = F.vx[k], vz = F.vz[k], sp = Math.hypot(vx, vz);
+      if (d > 0.55 && sp > 0.4) { const f = Math.min(1, (d - 0.45) * sp * 0.5); this.x[i] += vx * step * f; this.z[i] += vz * step * f; }
+      if (this.zom[i] === HUMAN || this.zom[i] === BITTEN) {
+        // wade away from the deeper water
+        let bx = this.x[i], bz = this.z[i], bd = d;
+        for (const o of [-2, 2]) for (const e of [-2, 2]) { const q = F.cell(this.x[i] + o * 4, this.z[i] + e * 4); if (q >= 0 && F.depth[q] > bd) { bd = F.depth[q]; bx = this.x[i] + o * 4; bz = this.z[i] + e * 4; } }
+        this.panic[i] = Math.max(this.panic[i], 5); this.fx[i] = bx; this.fz[i] = bz;
+        if (this.state[i] === WAIT) this.state[i] = WALK;
+        this.turnAway(i, bx, bz);
+        if (d > 1.0 && sp > 0.8 && rand() < step * 0.1 * d * Math.min(2, sp)) { this.kill(i, vx * 0.2, vz * 0.2, 0); drowned++; }
+      } else if (d > 1.3 && sp > 1.5 && rand() < step * 0.08 * sp) this.kill(i, vx * 0.2, vz * 0.2, 0);
+    }
+    if (drowned) this.game.stats.drowned = (this.game.stats.drowned || 0) + drowned;
+  }
+
+  /** a bridge deck is gone: nobody walks that way any more, whoever stood on it is in the river */
+  cutAt(rect) {
+    const inR = (x, z) => x > rect[0] - 1 && x < rect[2] + 1 && z > rect[1] - 1 && z < rect[3] + 1;
+    for (const n of this.nodes) for (const l of n.links) {
+      if (l.cut) continue;
+      const a = this.nodes[l.from], b = this.nodes[l.to], len = Math.hypot(b.x - a.x, b.z - a.z);
+      for (let t = 0; t <= len; t += 1) if (inR(a.x + (b.x - a.x) * t / len, a.z + (b.z - a.z) * t / len)) { l.cut = true; break; }
+    }
+    for (let i = 0; i < this.count; i++) {
+      if (this.zom[i] === DEAD || this.state[i] === HIDE) continue;
+      const l = this.link[i];
+      if (l && l.cut) this.link[i] = this.nodes[l.to].links.find((q) => q.to === l.from) || l;
+    }
+  }
+  /** whoever stands on a falling slab goes with it */
+  fallAt(r) {
+    for (let i = 0; i < this.count; i++) {
+      if (this.zom[i] === DEAD || this.state[i] === HIDE) continue;
+      if (this.x[i] > r[0] && this.x[i] < r[2] && this.z[i] > r[1] && this.z[i] < r[3] && (this.zom[i] !== HUMAN || rand() < 0.7)) this.kill(i, 0, 0, 0);
+    }
   }
 
   /** fire at (x, z): the dead burn, the living run from it (and some don't make it) */

@@ -52,6 +52,16 @@ export const SITES = {
   ],
   camp: { x0: -116, z0: 432, x1: -36, z1: 516, road: -128, gate: 470 },
   block: 845, // the army closes every road out of the region this far out
+  // a concrete gravity dam holds back an embanked reservoir upstream of the town
+  dam: { x: -800, z0: -606, z1: -486, H: 9, level: 7.5, res: [[-800, -606], [-1450, -790], [-1450, -300], [-800, -486]] },
+};
+/** the water courses, for the flood model */
+export const WATER = { RIVER, OUTLET, RW, LAKES, lakeR };
+/** point in polygon */
+export const inPoly = (x, z, P) => {
+  let c = false;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > z) !== (P[j][1] > z) && x < ((P[j][0] - P[i][0]) * (z - P[i][1])) / (P[j][1] - P[i][1]) + P[i][0]) c = !c;
+  return c;
 };
 
 /** drivable roads outside the city, for the traffic graph: { ax: axis the road runs along, c: its across coordinate, a0..a1, hw } */
@@ -104,7 +114,9 @@ export function buildOutskirts(ctx) {
       gb._tri([l.x, y, l.z], [l.x + Math.cos(a1) * r1, y, l.z + Math.sin(a1) * r1], [l.x + Math.cos(a0) * r0, y, l.z + Math.sin(a0) * r0], [0, 1, 0], c, kind);
     }
   };
-  const wet = (x, z, pad = 0) => riverD(x, z) < RW / 2 + pad || lakeD(x, z) < pad;
+  const DAM = SITES.dam;
+  const inResv = (x, z) => x < DAM.x + 2 && inPoly(x, z, DAM.res);
+  const wet = (x, z, pad = 0) => riverD(x, z) < RW / 2 + pad || lakeD(x, z) < pad || inResv(x, z) || (x < DAM.x + 14 + pad && x > DAM.x - 40 && z > DAM.z0 - 8 && z < DAM.z1 + 8);
   const rectWet = (x0, z0, x1, z1, pad) => {
     for (let x = x0; x <= x1 + 0.1; x += Math.max(8, (x1 - x0) / 8)) for (let z = z0; z <= z1 + 0.1; z += Math.max(8, (z1 - z0) / 8)) if (wet(x, z, pad)) return true;
     return false;
@@ -126,6 +138,7 @@ export function buildOutskirts(ctx) {
   const stRect = (S) => { const o = S.side * HALF_ROAD, d = S.side * 30; return S.ax === 'x' ? [S.a - 22, S.c + o, S.a + 22, S.c + d] : [S.c + o, S.a - 22, S.c + d, S.a + 22]; };
   for (const S of SITES.stations) { const r = stRect(S); reserve(r[0], r[1], r[2], r[3]); }
   { const C = SITES.camp; reserve(C.x0 - 4, C.z0 - 4, C.x1 + 4, C.z1 + 4); }
+  reserve(-1460, -800, SITES.dam.x + 14, -290); // reservoir, dam and embankments
   for (const c of [-128, 128]) for (const d of [-1, 1]) { const a = d * SITES.block; reserve(a - 22, c - 34, a + 22, c + 34); reserve(c - 34, a - 22, c + 34, a + 22); }
   const BH = { x: 612, z: 0 };
   { let z = 200; while (lakeD(BH.x + 7, z) > 0 && z < 520) z += 0.5; BH.z = z - 20; } // boathouse just above the shore, jetty out over the water
@@ -174,6 +187,27 @@ export function buildOutskirts(ctx) {
     }
   }
 
+  // ---------------- the dam and its reservoir
+  {
+    const D = DAM, P = D.res;
+    // the reservoir bed: silt, only seen if the water goes
+    const mud = new THREE.Color(0x6f6450);
+    gb._tri([P[0][0], -0.02, P[0][1]], [P[1][0], -0.02, P[1][1]], [P[2][0], -0.02, P[2][1]], [0, 1, 0], mud, K.SOIL);
+    gb._tri([P[0][0], -0.02, P[0][1]], [P[2][0], -0.02, P[2][1]], [P[3][0], -0.02, P[3][1]], [0, 1, 0], mud, K.SOIL);
+    // earth embankments run from the dam's ends round the reservoir
+    for (const [a, b] of [[P[0], P[1]], [P[3], P[2]]]) {
+      const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz), rot = Math.atan2(dx, dz);
+      const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+      let nx = dz / len, nz = -dx / len;
+      if (nx * (mx + 1125) + nz * (mz + 545) < 0) { nx = -nx; nz = -nz; } // outwards, away from the water
+      for (const [w, h, y, c] of [[26, 3, 1.5, 0x86a35a], [18, 3, 4.5, 0x8aa65e], [10, 3.5, 7.75, 0x8faa62], [4, 0.1, 9.55, 0xa39d8c]]) box(mx + nx * 3, GY + y, mz + nz * 3, w, h, len + 30, c, rot);
+    }
+    // the dam wall (destructible), a gatehouse on the crest and the outlet works at its foot
+    game.structs.dam('dam', D.x, D.z0, D.z1, D.H);
+    box(D.x + 4, GY + D.H + 1.6, D.z0 - 7, 7, 3.2, 6, 0xc9c2b3); box(D.x + 4, GY + D.H + 3.35, D.z0 - 7, 7.6, 0.3, 6.6, 0x6b5b4b);
+    box(D.x + 16, GY + 2, (D.z0 + D.z1) / 2 + 30, 10, 4, 14, 0xbab3a4); box(D.x + 16, GY + 4.1, (D.z0 + D.z1) / 2 + 30, 10.6, 0.3, 14.6, 0x5d6168);
+  }
+
   // ---------------- street network: suburbs continue the city grid; four roads run on into the country
   const streets = [];
   for (const l of LINES) {
@@ -182,13 +216,32 @@ export function buildOutskirts(ctx) {
     for (const [a0, a1] of spans) { streets.push({ ax: 'x', c: l, a0, a1, hw, arm }); streets.push({ ax: 'z', c: l, a0, a1, hw, arm }); }
   }
   const xs = streets.filter((s) => s.ax === 'x');
+  // where a country road crosses the river the road is a bridge deck (built below), not asphalt on the ground
+  const BR = [];
+  const onBridge = (x, z, pad = 0) => BR.some((b) => (b.ax === 'z' ? Math.abs(x - b.c) < 8 && z > b.a0 - pad && z < b.a1 + pad : Math.abs(z - b.c) < 8 && x > b.a0 - pad && x < b.a1 + pad));
+  for (const s of streets) {
+    s.br = [];
+    if (!s.arm) continue;
+    let run = null;
+    for (let a = Math.max(s.a0, -W); a <= Math.min(s.a1, W); a += 1) {
+      const w = s.ax === 'x' ? wet(a, s.c, 6) : wet(s.c, a, 6);
+      if (w && run === null) run = a;
+      if (!w && run !== null) { s.br.push([run - 2, a + 2]); BR.push({ ax: s.ax, c: s.c, a0: run - 2, a1: a + 2 }); run = null; }
+    }
+  }
+  const roadQ = (s, p0, p1, col) => {
+    const put = (u, v) => (s.ax === 'x' ? Q(u, s.c - s.hw, v, s.c + s.hw, 0, K.ASPHALT, col) : Q(s.c - s.hw, u, s.c + s.hw, v, 0, K.ASPHALT, col));
+    let p = p0;
+    for (const [b0, b1] of s.br) { if (b1 <= p || b0 >= p1) continue; if (b0 > p) put(p, b0); p = Math.max(p, b1); }
+    if (p < p1) put(p, p1);
+  };
   for (const s of streets) {
     const col = s.arm ? ROAD : LANE;
-    if (s.ax === 'x') { Q(s.a0, s.c - s.hw, s.a1, s.c + s.hw, 0, K.ASPHALT, col); continue; }
+    if (s.ax === 'x') { roadQ(s, s.a0, s.a1, col); continue; }
     const cuts = xs.filter((q) => q.c + q.hw > s.a0 && q.c - q.hw < s.a1 && s.c > q.a0 && s.c < q.a1).map((q) => [q.c - q.hw, q.c + q.hw]).sort((a, b) => a[0] - b[0]);
     let p = s.a0;
-    for (const [c0, c1] of cuts) { if (c0 > p) Q(s.c - s.hw, p, s.c + s.hw, c0, 0, K.ASPHALT, col); p = Math.max(p, c1); }
-    if (p < s.a1) Q(s.c - s.hw, p, s.c + s.hw, s.a1, 0, K.ASPHALT, col);
+    for (const [c0, c1] of cuts) { if (c0 > p) roadQ(s, p, c0, col); p = Math.max(p, c1); }
+    if (p < s.a1) roadQ(s, p, s.a1, col);
   }
   const roadBase = () => {
     for (const s of streets) {
@@ -684,30 +737,34 @@ export function buildOutskirts(ctx) {
     for (let s = E0 + 4; s < FAR; s += 7) {
       if (s < OUT + 2 && LINES.some((l) => Math.abs(s - Math.abs(l)) < 7)) continue;
       const p = armPt(a, s, 0), q = armPt(a, s + 3.5, 0);
+      if (onBridge(p.x, p.z, 1) || onBridge(q.x, q.z, 1)) continue;
       if (a.ax === 'z') Q(p.x - 0.12, p.z, p.x + 0.12, q.z, 0.05, K.MARK, MK); else Q(p.x, p.z - 0.12, q.x, p.z + 0.12, 0.05, K.MARK, MK);
     }
     for (let s = OUT + 2; s < FAR; s += 20) {
       const e = Math.min(FAR, s + 20);
       for (const side of [-1, 1]) {
         if (!isCross(s + 10)) {
-          const p = armPt(a, s, side * (HALF_ROAD - 0.45)), q = armPt(a, e, side * (HALF_ROAD - 0.3));
-          Q(p.x, p.z, q.x, q.z, 0.05, K.MARK, MK);
+          // edge lines stop at the bridge ends
+          let s0 = s, s1 = e;
+          for (let t = s; t <= e; t += 1) if (onBridge(armPt(a, t, 0).x, armPt(a, t, 0).z)) { if (t - s < e - t) s0 = Math.max(s0, t + 1); else { s1 = Math.min(s1, t); break; } }
+          if (s1 - s0 > 1 && !onBridge(armPt(a, (s0 + s1) / 2, 0).x, armPt(a, (s0 + s1) / 2, 0).z)) {
+            const p = armPt(a, s0, side * (HALF_ROAD - 0.45)), q = armPt(a, s1, side * (HALF_ROAD - 0.3));
+            Q(p.x, p.z, q.x, q.z, 0.05, K.MARK, MK);
+          }
         }
         if (!riverAt(s) && !riverAt(e)) { const p = armPt(a, s, side * HALF_ROAD), q = armPt(a, e, side * (HALF_ROAD + 1.4)); Q(p.x, p.z, q.x, q.z, -0.03, K.PATH, 0xa39d8c); }
       }
     }
-    // bridge parapets where the river passes under
-    let run = -1;
-    for (let s = OUT; s < FAR; s += 1) {
-      const w = riverAt(s);
-      if (w && run < 0) run = s;
-      if (!w && run >= 0) {
-        for (const side of [-1, 1]) {
-          const p = armPt(a, run - 2, side * (HALF_ROAD + 0.3)), q = armPt(a, s + 2, side * (HALF_ROAD + 0.3));
-          box((p.x + q.x) / 2, 0.55, (p.z + q.z) / 2, Math.max(0.5, Math.abs(q.x - p.x)), 1.1, Math.max(0.5, Math.abs(q.z - p.z)), 0xb9b4a8);
-        }
-        run = -1;
-      }
+  }
+  // the bridges themselves: destructible decks on piers
+  for (const b of BR) {
+    const m = (b.a0 + b.a1) / 2, side = b.ax === 'z' ? (m < 0 ? 'north' : 'south') : (m < 0 ? 'west' : 'east');
+    const half = b.ax === 'z' ? (b.c < 0 ? 'west' : 'east') : (b.c < 0 ? 'north' : 'south');
+    b.g = game.structs.bridge(`${side} road bridge (${half})`, b.ax, b.c, b.a0, b.a1, HALF_ROAD + 0.6, ROAD, (x, z) => (wet(x, z, 0) ? -1.3 : GY));
+    // abutments: concrete wing walls on both banks
+    for (const a of [b.a0, b.a1]) for (const sd of [-1, 1]) {
+      const o = sd * (HALF_ROAD + 1.1);
+      if (b.ax === 'z') box(b.c + o, 0.1, a, 1.2, 1.4, 3, 0xa9a59b); else box(a, 0.1, b.c + o, 3, 1.4, 1.2, 0xa9a59b);
     }
   }
   roadBase();

@@ -5,6 +5,7 @@ import { Rubble } from './world/rubble.js';
 import { Structures } from './world/structures.js';
 import { Scars } from './world/scars.js';
 import { Fire } from './sim/fire.js';
+import { Flood } from './sim/flood.js';
 import { NightLights } from './fx/lights.js';
 import { generateCity } from './world/city.js';
 import { Traffic } from './sim/traffic.js';
@@ -80,6 +81,7 @@ export class Game {
     this.military = new Military(this);
     this.military.build(this.scene);
     this.fire = new Fire(this);
+    this.flood = new Flood(this, this.scene);
     this.lights = new NightLights(this, this.scene);
     this.survival = new Survival(this);
     this.survival.reset();
@@ -273,6 +275,20 @@ export class Game {
     this.stats.damage += VALUE[p.kind] || 1000;
     if (p.kind === 'tree' || p.kind === 'pine') this.stats.trees++;
   }
+  /** a bridge deck has a hole in it: the road and the footpaths across are closed */
+  onBridgeCut(g) {
+    this.traffic.cutAt(g.rect);
+    this.peds.cutAt(g.rect);
+    this.stats.bridges = (this.stats.bridges || 0) + 1;
+    this.ui.radio('police', `The ${g.name} has collapsed. The road is closed`, true, 'bad');
+    this.addIncident(g.cx, g.cz, 40, 0.8, 20);
+  }
+  /** a slab of a bridge deck falls: whatever is on it goes with it */
+  onDeckLost(p) {
+    this.traffic.fallAt(p.rect);
+    this.peds.fallAt(p.rect);
+  }
+
   onCarWrecked(c) {
     this.stats.damage += VALUE.car;
     this.stats.cars++;
@@ -462,6 +478,7 @@ export class Game {
     this.props.reset();
     this.structs.reset();
     this.fire.reset();
+    this.flood.reset();
     this.traffic.reset();
     this.peds.reset();
     this.military.reset();
@@ -617,6 +634,7 @@ export class Game {
       this.survival.update(dt);
       this.military.update(dt);
       this.fire.update(dt);
+      this.flood.update(dt);
       this.lights.update(dt);
       this.fx.update(dt);
       this.updateLaser(dt);

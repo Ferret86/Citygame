@@ -5,7 +5,7 @@ import { uniforms } from '../shared.js';
 /**
  * Lasting marks on the ground, kept in one texture over the whole map that the
  * ground shader reads: R = ash / scorch, G = crater (1 at the bottom), B = embers
- * (ground that is burning right now).
+ * (ground that is burning right now), A = silt left by a flood.
  */
 export class Scars {
   constructor(n = 1024) {
@@ -83,6 +83,13 @@ export const SCAR_GLSL = /* glsl */ `
       pit = mix(pit, vec3(0.12, 0.11, 0.1), step(0.82, vnoise(p * 3.0)) * 0.5); // clods and stones
       diffuseColor.rgb = mix(diffuseColor.rgb, pit, bowl);
       rough = 1.0;
+    }
+    // silt left by a flood: brown mud, wet and glossy while fresh
+    float silt = smoothstep(0.2, 0.6, sc.a + (n2 - 0.5) * 0.3);
+    if (silt > 0.0) {
+      vec3 mudc = vec3(0.39, 0.33, 0.24) * (0.82 + 0.3 * n1);
+      diffuseColor.rgb = mix(diffuseColor.rgb, mudc, silt * 0.8);
+      rough = mix(rough, 0.55, silt * 0.6);
     }
     // embers of a grass fire
     if (sc.b > 0.01) {
