@@ -209,7 +209,7 @@ export class UI {
     // stats
     const bs = g.buildings;
     g.destruction = (bs.stats.destroyed / bs.stats.totalPieces) * 100;
-    this.s.pop.textContent = g.peds.peds.length;
+    this.s.pop.textContent = g.peds.count;
     this.s.panic.textContent = g.peds.panicking ? `${g.peds.panicking} fleeing` : '';
     this.s.cars.textContent = g.traffic.cars.length;
     this.s.bld.textContent = bs.list.filter((b) => !b.collapsed).length;

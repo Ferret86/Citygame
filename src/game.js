@@ -41,7 +41,7 @@ export class Game {
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(30, 1, 5, 2600);
+    this.camera = new THREE.PerspectiveCamera(30, 1, 25, 3000);
     this.camera.layers.enableAll();
 
     this.rubble = new Rubble();
@@ -59,7 +59,7 @@ export class Game {
     this.buildings.build(this.scene);
     this.props.build(this.scene);
     this.traffic.build(this.scene);
-    this.peds = new Pedestrians(this);
+    this.peds = new Pedestrians(this, Math.min(30000, +(new URLSearchParams(location.search).get('peds')) || 650));
     this.peds.build(this.scene);
     this.post = new Post(this.renderer, this.scene, this.camera);
 

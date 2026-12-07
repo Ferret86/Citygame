@@ -37,13 +37,13 @@ export function generateCity(game, seed = 7) {
   };
 
   // ---------------- countryside
-  gb.quad(-2500, -2500, 2500, 2500, -0.04, K.GRASS, 0x93ad68);
+  gb.quad(-2500, -2500, 2500, 2500, -0.4, K.GRASS, 0x93ad68);
   for (let n = 0; n < 70; n++) {
     const a = R() * Math.PI * 2, d = CITY_HALF + 60 + R() * 520;
     const cx = Math.cos(a) * d, cz = Math.sin(a) * d;
     if (Math.abs(cx) < CITY_HALF + 40 && Math.abs(cz) < CITY_HALF + 40) continue;
     const w = 40 + R() * 90, h = 40 + R() * 90;
-    gb.rquad(cx, cz, w, h, R() * 0.5, -0.02, K.FIELD, pick([0xd6c070, 0xa7c46c, 0xb59a62, 0x9dbb5f, 0xc9b56a]));
+    gb.rquad(cx, cz, w, h, R() * 0.5, -0.2, K.FIELD, pick([0xd6c070, 0xa7c46c, 0xb59a62, 0x9dbb5f, 0xc9b56a]));
   }
   // country roads extending from ring
   const e = CITY_HALF + HALF_ROAD;
@@ -54,10 +54,10 @@ export function generateCity(game, seed = 7) {
     gb.quad(-e - 900, L(k) - HALF_ROAD, -e, L(k) + HALF_ROAD, 0, K.ASPHALT, 0x55585e);
     gb.quad(e, L(k) - HALF_ROAD, e + 900, L(k) + HALF_ROAD, 0, K.ASPHALT, 0x55585e);
     for (let s = e + 4; s < e + 900; s += 7) {
-      gb.quad(L(k) - 0.12, s, L(k) + 0.12, s + 3.5, 0.02, K.MARK, 0xf2f2ea);
-      gb.quad(L(k) - 0.12, -s - 3.5, L(k) + 0.12, -s, 0.02, K.MARK, 0xf2f2ea);
-      gb.quad(s, L(k) - 0.12, s + 3.5, L(k) + 0.12, 0.02, K.MARK, 0xf2f2ea);
-      gb.quad(-s - 3.5, L(k) - 0.12, -s, L(k) + 0.12, 0.02, K.MARK, 0xf2f2ea);
+      gb.quad(L(k) - 0.12, s, L(k) + 0.12, s + 3.5, 0.05, K.MARK, 0xf2f2ea);
+      gb.quad(L(k) - 0.12, -s - 3.5, L(k) + 0.12, -s, 0.05, K.MARK, 0xf2f2ea);
+      gb.quad(s, L(k) - 0.12, s + 3.5, L(k) + 0.12, 0.05, K.MARK, 0xf2f2ea);
+      gb.quad(-s - 3.5, L(k) - 0.12, -s, L(k) + 0.12, 0.05, K.MARK, 0xf2f2ea);
     }
   }
   // countryside trees
@@ -83,14 +83,14 @@ export function generateCity(game, seed = 7) {
       const s0 = L(b) + STOP_DIST, s1 = L(b + 1) - STOP_DIST;
       // road along x at z = L(a)
       for (let s = s0 + 1; s < s1 - 2; s += 6) {
-        gb.quad(s, L(a) - 0.12, s + 3, L(a) + 0.12, 0.012, K.MARK, MK);
-        gb.quad(L(a) - 0.12, s, L(a) + 0.12, s + 3, 0.012, K.MARK, MK);
+        gb.quad(s, L(a) - 0.12, s + 3, L(a) + 0.12, 0.05, K.MARK, MK);
+        gb.quad(L(a) - 0.12, s, L(a) + 0.12, s + 3, 0.05, K.MARK, MK);
       }
       // stop lines (right-hand traffic)
-      gb.quad(s1 - 0.5, L(a), s1, L(a) + HALF_ROAD - 0.4, 0.012, K.MARK, MK);   // eastbound stops at s1
-      gb.quad(s0, L(a) - HALF_ROAD + 0.4, s0 + 0.5, L(a), 0.012, K.MARK, MK);   // westbound
-      gb.quad(L(a) - HALF_ROAD + 0.4, s1 - 0.5, L(a), s1, 0.012, K.MARK, MK);   // southbound (+z) on right = -x
-      gb.quad(L(a), s0, L(a) + HALF_ROAD - 0.4, s0 + 0.5, 0.012, K.MARK, MK);
+      gb.quad(s1 - 0.5, L(a), s1, L(a) + HALF_ROAD - 0.4, 0.05, K.MARK, MK);   // eastbound stops at s1
+      gb.quad(s0, L(a) - HALF_ROAD + 0.4, s0 + 0.5, L(a), 0.05, K.MARK, MK);   // westbound
+      gb.quad(L(a) - HALF_ROAD + 0.4, s1 - 0.5, L(a), s1, 0.05, K.MARK, MK);   // southbound (+z) on right = -x
+      gb.quad(L(a), s0, L(a) + HALF_ROAD - 0.4, s0 + 0.5, 0.05, K.MARK, MK);
     }
   }
   // crosswalks at every intersection
@@ -100,8 +100,8 @@ export function generateCity(game, seed = 7) {
       const ni = i + dx, nj = j + dz;
       if (ni < 0 || nj < 0 || ni > NB || nj > NB) continue;
       for (let t = -HALF_ROAD + 0.7; t < HALF_ROAD - 0.5; t += 1.25) {
-        if (dx) { const sx = x + dx * 6.6; gb.quad(Math.min(sx, sx + dx * 3), z + t, Math.max(sx, sx + dx * 3), z + t + 0.62, 0.014, K.MARK, MK); }
-        else { const sz = z + dz * 6.6; gb.quad(x + t, Math.min(sz, sz + dz * 3), x + t + 0.62, Math.max(sz, sz + dz * 3), 0.014, K.MARK, MK); }
+        if (dx) { const sx = x + dx * 6.6; gb.quad(Math.min(sx, sx + dx * 3), z + t, Math.max(sx, sx + dx * 3), z + t + 0.62, 0.06, K.MARK, MK); }
+        else { const sz = z + dz * 6.6; gb.quad(x + t, Math.min(sz, sz + dz * 3), x + t + 0.62, Math.max(sz, sz + dz * 3), 0.06, K.MARK, MK); }
       }
     }
   }
@@ -161,7 +161,7 @@ export function generateCity(game, seed = 7) {
   const S = (facade, trim, win, roof = 'flat', extra = {}) => ({ facade, trim, win, roof, roofColor: extra.roofColor ?? ROOFS.slate, roofAxis: extra.roofAxis ?? 'x', shop: !!extra.shop, roofH: extra.roofH });
   const tree = (x, z, s = 1, kind = 'tree') => props.add(kind, x, BLOCK_Y, z, R() * 6.28, s * (0.85 + R() * 0.35));
   const bush = (x, z, s = 1) => props.add('bush', x, BLOCK_Y, z, R() * 6.28, s * (0.8 + R() * 0.5));
-  const Y = BLOCK_Y + 0.006;
+  const Y = BLOCK_Y + 0.04; // lot surface; overlays are stacked 4 cm apart to avoid z-fighting
   const lotQuad = (lot, cx0, cz0, cx1, cz1, kind, color, y = Y) => gb.quad(lot.x0 + cx0 * CELL, lot.z0 + cz0 * CELL, lot.x0 + cx1 * CELL, lot.z0 + cz1 * CELL, y, kind, color);
   const bench = (x, z, rot) => {
     st.add(BOX, { color: 0x8a5a3a, pos: [x, BLOCK_Y + 0.45, z], scale: [1.7, 0.08, 0.5], rot: [0, rot, 0] });
@@ -187,18 +187,18 @@ export function generateCity(game, seed = 7) {
   };
   const parking = (lot, cx0, cz0, cx1, cz1, horiz = true) => {
     const x0 = lot.x0 + cx0 * CELL, z0 = lot.z0 + cz0 * CELL, x1 = lot.x0 + cx1 * CELL, z1 = lot.z0 + cz1 * CELL;
-    gb.quad(x0, z0, x1, z1, Y, K.PARKING, 0x6a6c70);
+    gb.quad(x0, z0, x1, z1, Y + 0.04, K.PARKING, 0x6a6c70);
     // two rows of stalls
     if (horiz) {
       const rows = [z0 + 0.3, z1 - 5.3];
       for (const rz of rows) for (let x = x0 + 0.5; x + 2.7 < x1; x += 2.7) {
-        gb.quad(x, rz, x + 0.12, rz + 5, Y + 0.004, K.MARK, MK);
+        gb.quad(x, rz, x + 0.12, rz + 5, Y + 0.12, K.MARK, MK);
         if (R() < 0.6) parked.push({ x: x + 1.35, z: rz + 2.5, rot: (rz === rows[0] ? 0 : Math.PI) + (R() - 0.5) * 0.06 });
       }
     } else {
       const cols = [x0 + 0.3, x1 - 5.3];
       for (const rx of cols) for (let z = z0 + 0.5; z + 2.7 < z1; z += 2.7) {
-        gb.quad(rx, z, rx + 5, z + 0.12, Y + 0.004, K.MARK, MK);
+        gb.quad(rx, z, rx + 5, z + 0.12, Y + 0.12, K.MARK, MK);
         if (R() < 0.6) parked.push({ x: rx + 2.5, z: z + 1.35, rot: (rx === cols[0] ? Math.PI / 2 : -Math.PI / 2) + (R() - 0.5) * 0.06 });
       }
     }
@@ -243,7 +243,7 @@ export function generateCity(game, seed = 7) {
         addB(lot, 0, 4, 5, 7, tw, S(pick([FAC.gray, FAC.blue, FAC.sand, FAC.cream, FAC.pink]), TRIM.dgray, 2, 'flat'), { kind: 'Office Tower', name: nameOf('Tower') });
         addB(lot, 10, 4, 5, 7, 5 + Math.floor(R() * 4), S(pick([FAC.yellow, FAC.salmon, FAC.mint]), TRIM.white, 0, 'flat', { shop: true }), { kind: 'Apartments', name: nameOf('House') });
         if (R() < 0.5) parking(lot, 5, 4, 10, 11, false);
-        else { lotQuad(lot, 5, 4, 10, 11, K.GRASS, grassC, Y + 0.002); for (let k = 0; k < 5; k++) tree(lot.x0 + (6 + R() * 3) * CELL, lot.z0 + (5 + R() * 5) * CELL, 0.9); }
+        else { lotQuad(lot, 5, 4, 10, 11, K.GRASS, grassC, Y + 0.04); for (let k = 0; k < 5; k++) tree(lot.x0 + (6 + R() * 3) * CELL, lot.z0 + (5 + R() * 5) * CELL, 0.9); }
       } else {
         // central stepped tower
         const base = 10 + Math.floor(R() * 4);
@@ -270,13 +270,13 @@ export function generateCity(game, seed = 7) {
         addB(lot, 1, 1, 13, 4, fl, S(pal[0], pal[1], 6, 'flat'), { kind: 'Apartment Slab', name: nameOf('Heights') });
         addB(lot, 11, 6, 4, 8, 4 + Math.floor(R() * 3), S(pick([FAC.white, FAC.gray]), TRIM.dgray, 0, 'flat'), { kind: 'Apartments', name: nameOf('Lofts') });
         parking(lot, 1, 6, 10, 10, true);
-        lotQuad(lot, 0, 11, 10, 15, K.PATH, 0xcdbb98, Y + 0.002);
+        lotQuad(lot, 0, 11, 10, 15, K.PATH, 0xcdbb98, Y + 0.04);
         addB(lot, 1, 11, 4, 3, 1, S(FAC.cream, TRIM.blue, 0, 'flat', { shop: true }), { kind: 'Shop', name: nameOf('Corner Shop') });
         for (let k = 0; k < 6; k++) tree(lot.x0 + (16 + k * 4.2), lot.z0 + 38 + (R() - 0.5) * 4, 0.85);
       } else {
         addB(lot, 1, 1, 4, 13, fl, S(pal[0], pal[1], 6, 'flat'), { kind: 'Apartment Slab', name: nameOf('Heights') });
         addB(lot, 7, 10, 7, 4, 3 + Math.floor(R() * 3), S(pick([FAC.yellow, FAC.sand]), TRIM.white, 0, 'flat', { shop: true }), { kind: 'Apartments', name: nameOf('Row') });
-        lotQuad(lot, 6, 1, 15, 9, K.GRASS, 0x8fae66, Y + 0.002);
+        lotQuad(lot, 6, 1, 15, 9, K.GRASS, 0x8fae66, Y + 0.04);
         for (let k = 0; k < 9; k++) tree(lot.x0 + (7 + R() * 7.5) * CELL, lot.z0 + (1.5 + R() * 6.5) * CELL, 0.95);
         for (let k = 0; k < 6; k++) bush(lot.x0 + (7 + R() * 7.5) * CELL, lot.z0 + (1.5 + R() * 6.5) * CELL);
         bench(lot.x0 + 30, lot.z0 + 14, Math.PI / 2);
@@ -305,8 +305,8 @@ export function generateCity(game, seed = 7) {
         }
       }
       // courtyard gardens
-      lotQuad(lot, 4, 4, 11, 11, K.GRASS, 0x92b06a, Y + 0.002);
-      lotQuad(lot, 5, 5, 7, 10, K.SOIL, 0x7a5a3c, Y + 0.004);
+      lotQuad(lot, 4, 4, 11, 11, K.GRASS, 0x92b06a, Y + 0.04);
+      lotQuad(lot, 5, 5, 7, 10, K.SOIL, 0x7a5a3c, Y + 0.12);
       for (let k = 0; k < 6; k++) tree(lot.x0 + (8 + R() * 2.5) * CELL, lot.z0 + (4.6 + R() * 5.8) * CELL, 0.9);
       if (R() < 0.6) { umbrella(lot.x0 + 22, lot.z0 + 22, 0xc94d3f); umbrella(lot.x0 + 27, lot.z0 + 26, 0xd9813a); }
     } else if (t === 'residential') {
@@ -315,7 +315,7 @@ export function generateCity(game, seed = 7) {
         const cx = px * 5, cz = pz * 5;
         const x0 = lot.x0 + cx * CELL, z0 = lot.z0 + cz * CELL;
         if (R() < 0.12) { // garden plot
-          lotQuad(lot, cx + 0.5, cz + 0.5, cx + 4.5, cz + 4.5, K.SOIL, 0x7a5a3c, Y + 0.003);
+          lotQuad(lot, cx + 0.5, cz + 0.5, cx + 4.5, cz + 4.5, K.SOIL, 0x7a5a3c, Y + 0.08);
           for (let k = 0; k < 3; k++) tree(x0 + 3 + R() * 9, z0 + 3 + R() * 9, 0.8);
           continue;
         }
@@ -330,16 +330,16 @@ export function generateCity(game, seed = 7) {
         // yard
         if (R() < 0.6) fence(x0 + 0.3, z0 + 0.3, x0 + 14.7, z0 + 0.3); else hedge(x0 + 0.3, z0 + 0.2, x0 + 14.7, z0 + 1);
         if (R() < 0.5) fence(x0 + 0.3, z0 + 0.3, x0 + 0.3, z0 + 14.7);
-        gb.quad(x0 + 6, z0 + 11.5, x0 + 9, z0 + 15, Y + 0.003, K.PATH, 0xd4c3a0);
+        gb.quad(x0 + 6, z0 + 11.5, x0 + 9, z0 + 15, Y + 0.08, K.PATH, 0xd4c3a0);
         for (let k = 0; k < 2; k++) tree(x0 + (R() < 0.5 ? 2 : 12.5) + R(), z0 + 2 + R() * 10, 0.75);
         bush(x0 + 4 + R() * 7, z0 + 12.6, 0.7);
       }
     } else if (t === 'park') {
       lotQuad(lot, 0, 0, 15, 15, K.GRASS, 0x86a85c);
       const cx = lot.x0 + 22.5, cz = lot.z0 + 22.5;
-      gb.rquad(cx, cz, 3, 64, Math.PI / 4, Y + 0.003, K.PATH, 0xd6c6a2);
-      gb.rquad(cx, cz, 3, 64, -Math.PI / 4, Y + 0.004, K.PATH, 0xd6c6a2);
-      gb.disc(cx + 8, cz - 8, 7, Y + 0.006, K.WATER, 0x5a93b8);
+      gb.rquad(cx, cz, 3, 64, Math.PI / 4, Y + 0.08, K.PATH, 0xd6c6a2);
+      gb.rquad(cx, cz, 3, 64, -Math.PI / 4, Y + 0.12, K.PATH, 0xd6c6a2);
+      gb.disc(cx + 8, cz - 8, 7, Y + 0.16, K.WATER, 0x5a93b8);
       gb.ring(cx + 8, cz - 8, 7, 7.5, BLOCK_Y, BLOCK_Y + 0.25, K.PLAZA, 0xcfc5b2);
       for (let k = 0; k < 34; k++) {
         const x = lot.x0 + 2 + R() * 41, z = lot.z0 + 2 + R() * 41;
@@ -357,7 +357,7 @@ export function generateCity(game, seed = 7) {
       st.add(new THREE.CylinderGeometry(0.7, 1.0, 1.6, 12), { color: 0xd8d2c4, pos: [cx, BLOCK_Y + 0.8, cz] });
       st.add(new THREE.CylinderGeometry(1.6, 0.6, 0.35, 14), { color: 0xd8d2c4, pos: [cx, BLOCK_Y + 1.7, cz] });
       st.add(new THREE.SphereGeometry(0.5, 10, 8), { color: 0x9fd2ee, emit: 4, pos: [cx, BLOCK_Y + 2.2, cz] });
-      gb.disc(cx, cz, 13, Y + 0.002, K.PLAZA, 0xd7c8a8);
+      gb.disc(cx, cz, 13, Y + 0.04, K.PLAZA, 0xd7c8a8);
       for (let k = 0; k < 14; k++) { const a = (k / 14) * Math.PI * 2; tree(cx + Math.cos(a) * 17, cz + Math.sin(a) * 17, 0.85); }
       for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2 + 0.3; bench(cx + Math.cos(a) * 9.5, cz + Math.sin(a) * 9.5, -a + Math.PI / 2); }
       for (let k = 0; k < 6; k++) umbrella(lot.x0 + 6 + (k % 3) * 4.5, lot.z0 + 38 + Math.floor(k / 3) * 4, k % 2 ? 0xc94d3f : 0xe08a3c);
@@ -367,7 +367,7 @@ export function generateCity(game, seed = 7) {
       lotQuad(lot, 0, 0, 15, 15, K.GRASS, 0x8aa961);
       addB(lot, 2, 2, 11, 7, 3, S(FAC.white, TRIM.cream, 1, 'gable', { roofColor: ROOFS.green, roofAxis: 'x' }), { kind: 'Museum', name: nameOf('Museum') });
       addB(lot, 6, 9, 3, 2, 2, S(FAC.white, TRIM.cream, 1, 'gable', { roofColor: ROOFS.green, roofAxis: 'z' }), { kind: 'Portico', name: 'Museum Portico' });
-      lotQuad(lot, 6, 11, 9, 15, K.PLAZA, 0xddd2bc, Y + 0.003);
+      lotQuad(lot, 6, 11, 9, 15, K.PLAZA, 0xddd2bc, Y + 0.08);
       for (let k = 0; k < 8; k++) { tree(lot.x0 + 3 + k * 5.5, lot.z0 + 41, 0.8, 'pine'); }
       for (let k = 0; k < 6; k++) bush(lot.x0 + 4 + R() * 12, lot.z0 + 34 + R() * 4);
     } else if (t === 'commercial') {

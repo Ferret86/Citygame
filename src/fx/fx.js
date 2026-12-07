@@ -176,7 +176,7 @@ class Decals {
   }
   add(x, y, z, r) {
     const i = this.cursor; this.cursor = (this.cursor + 1) % this.max;
-    _m.compose(_v.set(x, y + 0.04, z), _q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * 6.28), _s.set(r, 1, r));
+    _m.compose(_v.set(x, y + 0.2, z), _q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * 6.28), _s.set(r, 1, r));
     this.mesh.setMatrixAt(i, _m); this.seed.setX(i, rand() * 50);
     this.mesh.instanceMatrix.needsUpdate = true; this.seed.needsUpdate = true;
   }

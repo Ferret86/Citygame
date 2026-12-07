@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { NB, L, LANE_OFF, STOP_DIST, BLOCK_Y } from '../config.js';
+import { NB, L, LANE_OFF, STOP_DIST, BLOCK_Y, CITY_HALF } from '../config.js';
 import { PartBuilder, tintMaterial, instancedTint, DirtyRanges } from '../util/geometry.js';
 import { Body } from './physics.js';
 import { GlowPool } from '../world/props.js';
 import { rand } from '../util/rng.js';
+import { SpatialHash } from '../util/spatial.js';
 import { FX_LAYER } from '../shared.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
@@ -46,18 +47,34 @@ function signalGeometry() {
   return b.build();
 }
 
+/** 2D oriented box overlap (separating axis test). h = heading, l/w = half length/width */
+function obbOverlap(ax, az, ah, al, aw, bx, bz, bh, bl, bw) {
+  const dx = bx - ax, dz = bz - az;
+  if (dx * dx + dz * dz > (al + aw + bl + bw) ** 2) return false;
+  const af = [Math.sin(ah), Math.cos(ah)], as = [Math.cos(ah), -Math.sin(ah)];
+  const bf = [Math.sin(bh), Math.cos(bh)], bs = [Math.cos(bh), -Math.sin(bh)];
+  for (const ax2 of [af, as, bf, bs]) {
+    const dist = Math.abs(dx * ax2[0] + dz * ax2[1]);
+    const ra = al * Math.abs(af[0] * ax2[0] + af[1] * ax2[1]) + aw * Math.abs(as[0] * ax2[0] + as[1] * ax2[1]);
+    const rb = bl * Math.abs(bf[0] * ax2[0] + bf[1] * ax2[1]) + bw * Math.abs(bs[0] * ax2[0] + bs[1] * ax2[1]);
+    if (dist > ra + rb) return false;
+  }
+  return true;
+}
+
 export class Traffic {
   constructor(game) {
     this.game = game;
     this.buildGraph();
     this.cars = [];
     this.time = 0;
+    this.hash = new SpatialHash(CITY_HALF + 40, 8, 1024);
   }
 
   buildGraph() {
     const N = NB + 1;
     this.nodes = [];
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) this.nodes.push({ i, j, x: L(i), z: L(j), out: [], inn: [], offset: rand() * PHASE, light: false });
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) this.nodes.push({ i, j, x: L(i), z: L(j), out: [], inn: [], offset: rand() * PHASE, light: false, res: [] });
     this.edges = [];
     const node = (i, j) => (i < 0 || j < 0 || i >= N || j >= N) ? null : this.nodes[i + j * N];
     for (const a of this.nodes) for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -84,10 +101,17 @@ export class Traffic {
     if (a !== axis) return 2;
     return tt < 10 ? 0 : tt < 12.4 ? 1 : 2;
   }
-  /** can pedestrians cross a road that runs along `roadAxis` at this node? */
+  /** seconds of red left for traffic along `axis` */
+  redLeft(node, axis) {
+    const t = (this.time + node.offset) % PHASE;
+    if (axis === 0) return t >= 12.4 ? PHASE - t : 0;
+    if (t < 13) return 13 - t;
+    return t >= 25.4 ? PHASE - t + 13 : 0;
+  }
+  /** may a pedestrian start crossing a road that runs along `roadAxis`? */
   pedOk(node, roadAxis) {
     if (!node || !node.light) return true;
-    return this.signal(node, roadAxis) === 2;
+    return this.redLeft(node, roadAxis) >= 7;
   }
 
   build(scene) {
@@ -137,6 +161,7 @@ export class Traffic {
 
   reset() {
     for (const e of this.edges) e.cars.length = 0;
+    for (const n of this.nodes) n.res.length = 0;
     for (const t of this.types) {
       t.free.length = 0;
       for (let i = t.n - 1; i >= 0; i--) t.free.push(i);
@@ -172,7 +197,9 @@ export class Traffic {
     const idx = t.free.pop();
     const c = new THREE.Color(type === 1 ? (rand() < 0.5 ? 0xf2f2f0 : CAR_COLORS[(rand() * CAR_COLORS.length) | 0]) : CAR_COLORS[(rand() * CAR_COLORS.length) | 0]);
     t.tint.setXYZ(idx, c.r, c.g, c.b); t.tint.needsUpdate = true;
-    return { type, t, idx, color: c, x: 0, y: 0, z: 0, heading: 0, v: 0, edge: null, s: 0, turn: null, next: null, blocked: 0, alive: true, parked: false };
+    const T = this.types[type];
+    return { uid: this.uidSeq = (this.uidSeq || 0) + 1, type, t, idx, color: c, x: 0, y: 0, z: 0, heading: 0, v: 0, edge: null, s: 0, turn: null, next: null,
+      blocked: 0, stuck: 0, blocker: null, alive: true, parked: false, hl: T.half[2], hw: T.half[0] };
   }
 
   spawn(initial = false) {
@@ -180,13 +207,15 @@ export class Traffic {
     for (let tries = 0; tries < 20; tries++) {
       const e = this.edges[(rand() * this.edges.length) | 0];
       const s = initial ? rand() * e.len : rand() * 8;
-      if (e.cars.some((c) => Math.abs(c.s - s) < 9)) continue;
+      if (e.cars.some((c) => Math.abs(c.s - s) < 10)) continue;
       const x = e.sx + e.dx * s, z = e.sz + e.dz * s;
+      if (this.cars.some((c) => Math.abs(c.x - x) < 10 && Math.abs(c.z - z) < 10)) continue;
       if (this.game.rubble.pile(x, z) > 0.4) continue;
       if (!initial && this.game.isVisible(x, z)) continue;
       const car = this.alloc(type); if (!car) return null;
       car.edge = e; car.s = s; car.v = initial ? 8 : 4; car.vmax = this.types[type].vmax * (0.85 + rand() * 0.3);
       car.next = this.pickNext(e);
+      Traffic.onEdge(e, s, car); car.heading = car.h;
       e.cars.push(car);
       this.cars.push(car);
       return car;
@@ -219,108 +248,221 @@ export class Traffic {
       const x = a * p0[0] + b * p1[0] + c * p2[0], z = a * p0[1] + b * p1[1] + c * p2[1];
       len += Math.hypot(x - px, z - pz); px = x; pz = z;
     }
-    return { p0, p1, p2, len, u: 0, next: n };
+    const pts = [];
+    for (let k = 0; k <= 10; k++) { const t = k / 10, a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, c = t * t; pts.push(a * p0[0] + b * p1[0] + c * p2[0], a * p0[1] + b * p1[1] + c * p2[1]); }
+    return { p0, p1, p2, len, u: 0, next: n, from: e, pts };
   }
 
-  obstacleAhead(car, maxD) {
-    const r = this.game.rubble;
-    let x = car.x, z = car.z;
-    const hx = Math.sin(car.heading), hz = Math.cos(car.heading);
-    for (let d = 3; d <= maxD; d += 2) {
-      if (r.pile(x + hx * d, z + hz * d) > 0.5) return d;
+  turnOf(c) {
+    if (!c.turnCache || c.turnCache.next !== c.next || c.turnCache.from !== c.edge) c.turnCache = this.makeTurn(c.edge, c.next);
+    return c.turnCache;
+  }
+  static bez(T, u, out) {
+    const a = (1 - u) * (1 - u), b = 2 * (1 - u) * u, cc = u * u;
+    out.x = a * T.p0[0] + b * T.p1[0] + cc * T.p2[0];
+    out.z = a * T.p0[1] + b * T.p1[1] + cc * T.p2[1];
+    const tx = 2 * (1 - u) * (T.p1[0] - T.p0[0]) + 2 * u * (T.p2[0] - T.p1[0]);
+    const tz = 2 * (1 - u) * (T.p1[1] - T.p0[1]) + 2 * u * (T.p2[1] - T.p1[1]);
+    out.h = Math.atan2(tx, tz);
+    return out;
+  }
+  static onEdge(e, s, out) { out.x = e.sx + e.dx * s; out.z = e.sz + e.dz * s; out.h = Math.atan2(e.dx, e.dz); return out; }
+
+  /** where the car's centre will be after driving d metres along its route */
+  pathPoint(c, d, out) {
+    let T;
+    if (!c.turn) {
+      const e = c.edge, rem = e.len - c.s;
+      if (d <= rem) return Traffic.onEdge(e, c.s + d, out);
+      d -= rem; T = this.turnOf(c);
+      if (d <= T.len) return Traffic.bez(T, d / T.len, out);
+      d -= T.len;
+    } else {
+      T = c.turn;
+      const remT = (1 - T.u) * T.len;
+      if (d <= remT) return Traffic.bez(T, T.u + d / T.len, out);
+      d -= remT;
+    }
+    return Traffic.onEdge(T.next, Math.min(d, T.next.len), out);
+  }
+
+  priority(c) { return (c.turn ? 10 + c.turn.u : c.v * 0.1) + c.uid * 1e-7; }
+
+  /**
+   * Sweep the car's footprint along its future path. Returns the distance at
+   * which it would touch another car, a pedestrian or rubble.
+   */
+  scan(c, look) {
+    const P = this._p || (this._p = { x: 0, z: 0, h: 0 });
+    const hx = Math.sin(c.heading), hz = Math.cos(c.heading);
+    const H = this.hash, cars = this.cars, peds = this.game.peds, rub = this.game.rubble;
+    c.blocker = null; c.blockKind = 0;
+    for (let d = 1.2; d <= look; d += 1.2) {
+      this.pathPoint(c, d, P);
+      const fx = P.x + Math.sin(P.h) * c.hl, fz = P.z + Math.cos(P.h) * c.hl;
+      if (rub.pile(fx, fz) > 0.5) { c.blockKind = 1; return d; }
+      if (peds.anyNear(fx, fz, c.hw + 0.55)) { c.blockKind = 2; return d; }
+      let hit = null;
+      H.query(P.x, P.z, 4, (k) => {
+        const o = cars[k];
+        if (o === c) return false;
+        // ignore cars behind us
+        if ((o.x - c.x) * hx + (o.z - c.z) * hz < -0.5) return false;
+        if (obbOverlap(P.x, P.z, P.h, c.hl + 0.25, c.hw + 0.2, o.x, o.z, o.heading, o.hl, o.hw)) { hit = o; return true; }
+        return false;
+      });
+      if (hit) { c.blocker = hit; c.blockKind = 3; return d; }
     }
     return Infinity;
+  }
+
+  /** does turn path A cross the remaining path of an already committed car? */
+  conflicts(T, o) {
+    const OT = o.turn || o.turnCache;
+    if (!OT) return false;
+    if (OT.from === T.from) return false; // same approach lane: plain car following
+    const k0 = o.turn ? Math.floor(o.turn.u * 10) : 0;
+    const A = T.pts, B = OT.pts;
+    for (let i = 0; i < A.length; i += 2) for (let j = k0 * 2; j < B.length; j += 2) {
+      const dx = A[i] - B[j], dz = A[i + 1] - B[j + 1];
+      if (dx * dx + dz * dz < 2.7 * 2.7) return true;
+    }
+    return false;
+  }
+  release(c) {
+    if (!c.resNode) return;
+    const r = c.resNode.res, i = r.indexOf(c);
+    if (i >= 0) r.splice(i, 1);
+    c.resNode = null;
+  }
+
+  /** a left-turning car yields to oncoming traffic */
+  mustYieldLeft(c, e, nx) {
+    if (e.dx * nx.dz - e.dz * nx.dx >= 0) return false; // not a left turn
+    const opp = e.to.inn.find((o) => o.dx === -e.dx && o.dz === -e.dz);
+    if (!opp) return false;
+    for (const oc of opp.cars) {
+      if (opp.len - oc.s > 30 || oc.v < 0.5) continue;
+      const on = oc.next;
+      if (on && opp.dx * on.dz - opp.dz * on.dx < 0) continue; // they turn left too: no conflict
+      return true;
+    }
+    return false;
   }
 
   update(dt) {
     this.time += dt;
     const cars = this.cars;
-    for (const e of this.edges) { e.cars.length = 0; }
-    for (const c of cars) if (c.edge && !c.turn) c.edge.cars.push(c);
-    for (const e of this.edges) e.cars.sort((a, b) => a.s - b.s);
+    for (const e of this.edges) e.cars.length = 0;
+    for (const c of cars) if (!c.turn) c.edge.cars.push(c);
+    for (const e of this.edges) if (e.cars.length > 1) e.cars.sort((a, b) => a.s - b.s);
     const turning = new Map();
     for (const c of cars) if (c.turn) { const k = c.turn.next.id; if (!turning.has(k)) turning.set(k, []); turning.get(k).push(c); }
+    // spatial hash of all cars (moving + parked)
+    const H = this.hash;
+    H.clear();
+    this.all = cars;
+    for (let k = 0; k < cars.length; k++) H.insert(k, cars[k].x, cars[k].z);
+
+    // free space at the start of an edge (rear of the last car to enter it)
+    const entrySpace = (nx) => {
+      let near = Infinity;
+      if (nx.cars.length) near = nx.cars[0].s - nx.cars[0].hl;
+      const tc = turning.get(nx.id);
+      if (tc) for (const o of tc) if (o.turn) near = Math.min(near, -(1 - o.turn.u) * o.turn.len - o.hl);
+      return near;
+    };
 
     for (const c of cars) {
       if (!c.alive) continue;
-      const len = this.types[c.type].len;
+      const len = c.hl * 2;
       let gap = Infinity;
-      let byDebris = false;
       if (!c.turn) {
         const e = c.edge;
-        const i = e.cars.indexOf(c);
-        const ahead = e.cars[i + 1];
-        if (ahead) gap = ahead.s - c.s - (len + this.types[ahead.type].len) / 2;
+        const ahead = e.cars[e.cars.indexOf(c) + 1];
+        const toEnd = e.len - c.s;
+        const stopGap = toEnd - c.hl + 1.1; // front bumper stays behind the crosswalk
+        if (ahead) gap = ahead.s - ahead.hl - c.s - c.hl;
         else {
-          const toEnd = e.len - c.s;
           const sig = this.signal(e.to, e.axis);
-          if (sig === 2 || (sig === 1 && toEnd > 6 + c.v * 0.6)) gap = toEnd - 1;
+          if (!c.resNode && (sig === 2 || (sig === 1 && toEnd > 6 + c.v * 0.7))) gap = stopGap;
           else {
-            const nx = c.next;
-            if (!c.turnCache || c.turnCache.next !== nx) c.turnCache = this.makeTurn(e, nx);
-            const tl = c.turnCache.len;
-            let near = Infinity;
-            if (nx.cars.length) near = nx.cars[0].s - this.types[nx.cars[0].type].len / 2;
-            const tc = turning.get(nx.id);
-            if (tc) for (const o of tc) if (o.turn) near = Math.min(near, -(1 - o.turn.u) * o.turn.len);
-            gap = toEnd + tl + near - len / 2 - 1.5;
+            const nx = c.next, T = this.turnOf(c);
+            const space = entrySpace(nx);
+            const node = e.to;
+            if (!c.resNode) {
+              let blocked = toEnd > 0.8 && space < len + 3;                       // don't block the box
+              if (!blocked && toEnd > 0.8 && this.mustYieldLeft(c, e, nx)) blocked = true; // yield to oncoming
+              if (!blocked) for (const o of node.res) if (this.conflicts(T, o)) { blocked = true; break; } // crossing paths
+              if (blocked) gap = stopGap;
+              else {
+                gap = toEnd + T.len + space - c.hl - 1.5;
+                // close enough to the stop line: reserve the crossing
+                if (toEnd < Math.max(4, (c.v * c.v) / 14 + 4)) { node.res.push(c); c.resNode = node; }
+              }
+            } else gap = toEnd + T.len + space - c.hl - 1.5;
           }
         }
       } else {
-        const nx = c.turn.next;
-        let near = Infinity;
-        if (nx.cars.length) near = nx.cars[0].s - this.types[nx.cars[0].type].len / 2;
-        const tc = turning.get(nx.id);
-        if (tc) for (const o of tc) if (o !== c && o.turn && o.turn.u > c.turn.u) near = Math.min(near, -(1 - o.turn.u) * o.turn.len);
-        gap = (1 - c.turn.u) * c.turn.len + near - len / 2 - 1.5;
+        const space = entrySpace(c.turn.next);
+        const own = (1 - c.turn.u) * c.turn.len;
+        let sp = space;
+        // ignore ourselves in the turning list
+        if (c.turn.next.cars.length) sp = c.turn.next.cars[0].s - c.turn.next.cars[0].hl;
+        else sp = Infinity;
+        const tc = turning.get(c.turn.next.id);
+        if (tc) for (const o of tc) if (o !== c && o.turn && o.turn.u > c.turn.u) sp = Math.min(sp, -(1 - o.turn.u) * o.turn.len - o.hl);
+        gap = own + sp - c.hl - 1.5;
       }
-      const od = this.obstacleAhead(c, 16);
-      if (od - 3 < gap) { gap = od - 3; byDebris = true; }
-      const desired = Math.min(c.vmax, Math.sqrt(Math.max(0, gap - 1.5) * 2 * 7));
-      if (c.v < desired) c.v = Math.min(desired, c.v + 4.5 * dt);
-      else c.v = Math.max(desired, c.v - 14 * dt);
-      if (gap < 0.5) c.v = 0;
+      // geometric look-ahead: other cars from any direction, pedestrians, rubble
+      const look = Math.min(30, 4 + (c.v * c.v) / 12 + c.v * 0.6);
+      const hit = this.scan(c, look);
+      if (hit - 1.6 < gap) gap = hit - 1.6;
+      // speed control: brake to stop within the free gap
+      const desired = Math.min(c.vmax, Math.sqrt(Math.max(0, gap - 1.0) * 2 * 7));
+      if (c.v < desired) c.v = Math.min(desired, c.v + 4 * dt);
+      else c.v = Math.max(desired, c.v - 16 * dt);
+      if (gap < 0.3) c.v = 0;
 
-      if (c.v < 0.3 && byDebris) c.blocked += dt; else c.blocked = Math.max(0, c.blocked - dt);
+      // stuck handling
+      if (c.v < 0.2) {
+        c.stuck += dt;
+        if (c.blockKind === 1) c.blocked += dt;
+      } else { c.stuck = 0; c.blocked = 0; }
       if (c.blocked > 3 && !c.turn && c.edge.rev) {
-        // U-turn away from rubble
-        const r = c.edge.rev;
-        c.s = Math.max(0, r.len - c.s); c.edge = r; c.next = this.pickNext(r); c.blocked = 0; c.turnCache = null;
-      } else if (c.blocked > 3 && c.turn) {
-        c.blocked = 0;
+        // turn back from rubble (only if the other lane is clear)
+        const r = c.edge.rev, ns = Math.max(0, r.len - c.s);
+        const nxp = r.sx + r.dx * ns, nzp = r.sz + r.dz * ns;
+        const clear = !H.query(nxp, nzp, 6, (k) => Math.hypot(cars[k].x - nxp, cars[k].z - nzp) < 6);
+        if (clear) { this.release(c); c.s = ns; c.edge = r; c.next = this.pickNext(r); c.turnCache = null; c.blocked = 0; c.stuck = 0; }
       }
+      if (c.stuck > 40 && !this.game.isVisible(c.x, c.z)) { this.despawn(c); continue; }
 
+      // integrate along the route
       if (!c.turn) {
         c.s += c.v * dt;
         const e = c.edge;
         if (c.s >= e.len) {
-          c.turn = c.turnCache && c.turnCache.next === c.next ? c.turnCache : this.makeTurn(e, c.next);
+          c.turn = this.turnOf(c);
           c.turn.u = (c.s - e.len) / c.turn.len;
           c.turnCache = null;
-        } else {
-          c.x = e.sx + e.dx * c.s; c.z = e.sz + e.dz * c.s; c.heading = Math.atan2(e.dx, e.dz);
-        }
+        } else Traffic.onEdge(e, c.s, c);
       }
       if (c.turn) {
         const T = c.turn;
         T.u += (c.v * dt) / T.len;
         if (T.u >= 1) {
+          this.release(c);
           c.edge = T.next; c.s = (T.u - 1) * T.len; c.turn = null; c.next = this.pickNext(c.edge);
-          const e = c.edge; c.x = e.sx + e.dx * c.s; c.z = e.sz + e.dz * c.s; c.heading = Math.atan2(e.dx, e.dz);
-        } else {
-          const t = T.u, a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, cc = t * t;
-          c.x = a * T.p0[0] + b * T.p1[0] + cc * T.p2[0];
-          c.z = a * T.p0[1] + b * T.p1[1] + cc * T.p2[1];
-          const tx = 2 * (1 - t) * (T.p1[0] - T.p0[0]) + 2 * t * (T.p2[0] - T.p1[0]);
-          const tz = 2 * (1 - t) * (T.p1[1] - T.p0[1]) + 2 * t * (T.p2[1] - T.p1[1]);
-          c.heading = Math.atan2(tx, tz);
-        }
+          Traffic.onEdge(c.edge, c.s, c);
+        } else Traffic.bez(T, T.u, c);
       }
+      c.heading = c.h;
       c.y = 0;
       this.place(c);
     }
-    // keep the streets busy
-    if (this.cars.length < this.target && rand() < dt * 3) this.spawn(false);
+    for (let k = cars.length - 1; k >= 0; k--) if (!cars[k].alive) cars.splice(k, 1);
+    if (cars.length < this.target && rand() < dt * 3) this.spawn(false);
     // signal bulbs
     const ph = Math.floor(this.time * 4);
     if (ph !== this.lastSig) {
@@ -342,6 +484,15 @@ export class Traffic {
     this.headGlow.flush(); this.tailGlow.flush();
   }
 
+  despawn(c) {
+    c.alive = false;
+    this.release(c);
+    const gi = c.t.glowBase + c.idx;
+    this.headGlow.hide(gi); this.tailGlow.hide(gi);
+    _m.makeScale(0, 0, 0); c.t.mesh.setMatrixAt(c.idx, _m); c.t.dirty.mark(c.idx);
+    c.t.free.push(c.idx);
+  }
+
   place(c) {
     _m.compose(_v.set(c.x, c.y, c.z), _q.setFromAxisAngle(Y, c.heading), _s.set(1, 1, 1));
     c.t.mesh.setMatrixAt(c.idx, _m);
@@ -358,6 +509,7 @@ export class Traffic {
   wreck(c, from, strength) {
     if (!c.alive) return;
     c.alive = false;
+    this.release(c);
     const gi = c.t.glowBase + c.idx;
     this.headGlow.hide(gi); this.tailGlow.hide(gi);
     const i = this.cars.indexOf(c); if (i >= 0) this.cars.splice(i, 1);
