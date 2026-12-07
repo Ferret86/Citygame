@@ -15,14 +15,14 @@ export function makeBlockMaterial() {
     Object.assign(sh.uniforms, { uNight: uniforms.uNight, uLit: uniforms.uLit, uSky: uniforms.uSky, uTime: uniforms.uTime });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-        attribute vec3 aColor; attribute vec3 aColor2; attribute vec4 aStyle; attribute vec4 aFrag; attribute float aDmg;
-        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; varying vec4 vStyle; varying float vDmg;`)
+        attribute vec3 aColor; attribute vec3 aColor2; attribute vec4 aStyle; attribute vec4 aFrag; attribute float aDmg; attribute vec2 aLife;
+        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; varying vec4 vStyle; varying float vDmg; varying vec2 vLife;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vLocal = position * aFrag.w + aFrag.xyz; vONormal = normal; vC1 = aColor; vC2 = aColor2; vStyle = aStyle; vDmg = aDmg;`);
+        vLocal = position * aFrag.w + aFrag.xyz; vONormal = normal; vC1 = aColor; vC2 = aColor2; vStyle = aStyle; vDmg = aDmg; vLife = aLife;`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform float uNight; uniform float uLit; uniform vec3 uSky; uniform float uTime;
-        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; varying vec4 vStyle; varying float vDmg;
+        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; varying vec4 vStyle; varying float vDmg; varying vec2 vLife;
         ${GLSL_NOISE}`)
       .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `
         vec4 diffuseColor = vec4( diffuse, opacity );
@@ -124,12 +124,15 @@ export function makeBlockMaterial() {
           float h = hash12(vec2(seed * 91.7 + float(bit) * 3.1, floor(uv.x * 2.0 + 0.5) * 0.37 + seed));
           vec3 g = mix(vec3(0.16, 0.2, 0.26), uSky * 0.75 + vec3(0.06, 0.07, 0.09), 0.35 + 0.45 * smoothstep(-0.3, 0.35, uv.y));
           g += 0.06 * step(0.85, fract((uv.x - uv.y) * 1.3 + seed));
-          float lit = step(h, uLit) * step(vDmg, 0.45);
+          float lit = step(h, uLit * vLife.x) * step(vDmg, 0.45);
+          // grid is down but people are holed up inside: a few flickering candles
+          float candle = (1.0 - vLife.x) * vLife.y * step(h, 0.22) * uNight * step(vDmg, 0.45);
           vec3 warm = mix(vec3(1.0, 0.68, 0.35), vec3(1.0, 0.86, 0.6), hash12(vec2(h, seed)));
           if (h > 0.82) warm = vec3(0.75, 0.82, 1.0);
           float curtain = 0.65 + 0.35 * vnoise(uv * vec2(6.0, 3.0) + h * 40.0);
           col = mix(col, g * (1.0 - lit * 0.6), win);
           emis += win * lit * warm * curtain * 1.05;
+          emis += win * candle * vec3(1.0, 0.5, 0.16) * (0.55 + 0.25 * sin(uTime * 7.0 + h * 40.0) + 0.15 * sin(uTime * 13.0 + h * 17.0));
           glass = win;
           // broken windows when damaged
           col = mix(col, vec3(0.05), win * step(0.45, vDmg));

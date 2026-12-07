@@ -5,6 +5,7 @@ import { Rubble } from './world/rubble.js';
 import { generateCity } from './world/city.js';
 import { Traffic } from './sim/traffic.js';
 import { Pedestrians } from './sim/pedestrians.js';
+import { Survival } from './sim/survival.js';
 import { Physics } from './sim/physics.js';
 import { FX } from './fx/fx.js';
 import { Environment } from './fx/environment.js';
@@ -63,6 +64,8 @@ export class Game {
     this.traffic.build(this.scene);
     this.peds = new Pedestrians(this, Math.min(30000, +(new URLSearchParams(location.search).get('peds')) || 1100));
     this.peds.build(this.scene);
+    this.survival = new Survival(this);
+    this.survival.reset();
     this.post = new Post(this.renderer, this.scene, this.camera);
 
     // targeting reticle
@@ -90,7 +93,7 @@ export class Game {
     this.tool = 'inspect';
     this.speed = 1;
     this.flash = 0;
-    this.stats = { damage: 0, cars: 0, trees: 0, down: 0, tallDown: 0, pieces: 0, crashes: 0, zombies: 0, infected: 0, roadkill: 0 };
+    this.stats = { damage: 0, cars: 0, trees: 0, down: 0, tallDown: 0, pieces: 0, crashes: 0, zombies: 0, infected: 0, roadkill: 0, loots: 0, shot: 0, overrun: 0 };
     this.ui = new UI(this);
     this.setupInput();
     this.resize();
@@ -197,6 +200,23 @@ export class Game {
     if (this.isVisible(x, z)) this.audio.thud(6);
     const now = performance.now();
     if (!this.lastBreakToast || now - this.lastBreakToast > 8000) { this.lastBreakToast = now; this.ui.toast('Zombies are breaking into a building!', 'warn'); }
+  }
+  onParty(home, target, n) {
+    this.stats.parties = (this.stats.parties || 0) + 1;
+    if (home.sv.camp && this.isVisible(home.sv.door.x, home.sv.door.z)) this.ui.toast(`${home.name}: ${n} survivors head out to loot ${target.name}`, 'info');
+  }
+  onAbandon(b) {
+    if (this.isVisible(b.sv.door.x, b.sv.door.z) || b.sv.camp) this.ui.toast(`${b.name} ran out of supplies. The survivors move on.`, 'warn');
+  }
+  onCampOverrun(b) {
+    this.stats.overrun++;
+    this.ui.toast(`Camp ${b.name} has been overrun`, 'boom');
+  }
+  onGunshot(b, door, tx, tz, hit) {
+    const from = new THREE.Vector3(door.x, this.rubble.get(door.x, door.z) + 1.4, door.z);
+    this.fx.chips(from, 0xffd27a, 2, 3);
+    if (hit) this.fx.chips(new THREE.Vector3(tx, this.rubble.get(tx, tz) + 1, tz), 0x6a1010, 4, 2);
+    if (this.isVisible(door.x, door.z)) this.audio.gunshot(this.camDist(from));
   }
   onScream(x, z) {
     if (this.isVisible(x, z)) this.audio.scream(this.camDist({ x, z }));
@@ -404,6 +424,7 @@ export class Game {
     this.props.reset();
     this.traffic.reset();
     this.peds.reset();
+    this.survival.reset();
     this.fx.clear();
     for (const p of this.projectiles) this.scene.remove(p.mesh);
     this.projectiles.length = 0; this.timers.length = 0; this.quakes.length = 0; this.incidents.length = 0; this.endToast = false;
@@ -544,6 +565,7 @@ export class Game {
       this.updateIncidents(dt);
       this.traffic.update(dt);
       this.peds.update(dt);
+      this.survival.update(dt);
       this.fx.update(dt);
       this.updateLaser(dt);
     } else { this.audio.laser(false); this.beam.visible = false; }

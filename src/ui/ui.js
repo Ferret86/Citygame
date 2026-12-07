@@ -18,6 +18,8 @@ const MISSIONS = [
   { id: 'zombie', text: 'Release patient zero', goal: 1, get: (g) => g.stats.zombies },
   { id: 'infect', text: 'Infect 100 citizens', goal: 100, get: (g) => g.stats.infected },
   { id: 'hide', text: 'Have 25 citizens hiding indoors', goal: 25, get: (g) => g.peds.hiding },
+  { id: 'loot', text: 'Watch survivors bring home 10 hauls', goal: 10, get: (g) => g.stats.loots },
+  { id: 'overrun', text: 'Let the dead overrun a camp', goal: 1, get: (g) => g.stats.overrun },
   { id: 'roadkill', text: 'Let drivers run over 10 zombies', goal: 10, get: (g) => g.stats.roadkill },
   { id: 'tall', text: 'Topple a tower of 10+ floors', goal: 1, get: (g) => g.stats.tallDown },
   { id: 'money', text: 'Cause $750M in damage', goal: 750e6, get: (g) => g.stats.damage, fmt: money },
@@ -137,7 +139,7 @@ export class UI {
     this.toasts = this.el(`<div class="toasts"></div>`);
     r.appendChild(this.toasts);
     // tooltip
-    this.tip = this.el(`<div class="tooltip hidden"><b></b><small></small><div class="bar"><span></span></div><em></em></div>`);
+    this.tip = this.el(`<div class="tooltip hidden"><b></b><small></small><div class="bar"><span></span></div><em></em><p class="tip-sv"></p><p class="tip-who"></p></div>`);
     r.appendChild(this.tip);
 
     // title / help
@@ -200,6 +202,9 @@ export class UI {
         bar.style.width = Math.round(integ * 100) + '%';
         bar.style.background = integ > 0.7 ? '#5aa463' : integ > 0.35 ? '#e3a23b' : '#d4513f';
         this.tip.querySelector('em').textContent = `Integrity ${Math.round(integ * 100)}%` + (g.tool === 'demolish' ? ' · click to demolish' : '');
+        const sv = g.survival.describe(b);
+        this.tip.querySelector('.tip-sv').textContent = (sv.camp ? sv.camp + ' · ' : '') + sv.line;
+        const who = this.tip.querySelector('.tip-who'); who.textContent = sv.who; who.style.display = sv.who ? '' : 'none';
       }
     } else this.tip.classList.add('hidden');
 

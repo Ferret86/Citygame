@@ -85,6 +85,15 @@ export class Audio {
     this.burst({ dur: 0.12, freq: 1800, endFreq: 300, gain: 0.25 * att, q: 1.5, rate: 1.5 });
     this.burst({ dur: 0.3, freq: 400, endFreq: 90, gain: 0.18 * att, rate: 0.9, delay: 0.04 });
   }
+  gunshot(distance = 200) {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    if (now - (this.lastShot || 0) < 0.09) return;
+    this.lastShot = now;
+    const att = Math.max(0.12, Math.min(1, 180 / (distance + 40)));
+    this.burst({ dur: 0.07, freq: 6000, endFreq: 1500, gain: 0.35 * att, q: 0.8, rate: 2 });
+    this.burst({ dur: 0.45, freq: 900, endFreq: 120, gain: 0.25 * att, q: 0.9, rate: 0.9, delay: 0.01 });
+  }
   scream(distance = 200) {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;

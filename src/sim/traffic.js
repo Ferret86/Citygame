@@ -568,6 +568,11 @@ export class Traffic {
     this.fleeing = fleeing;
     for (let k = cars.length - 1; k >= 0; k--) if (!cars[k].alive) cars.splice(k, 1);
     if (cars.length < this.target && rand() < dt * 3) this.spawn(false);
+    else if (cars.length > this.target && rand() < dt * 0.6) {
+      // people stop driving: cars quietly leave the streets where nobody's looking
+      const c = cars[(rand() * cars.length) | 0];
+      if (c && !c.crashed && !this.game.isVisible(c.x, c.z)) this.despawn(c);
+    }
     // signal bulbs
     const ph = Math.floor(this.time * 4);
     if (ph !== this.lastSig) {
