@@ -49,7 +49,7 @@ export class Survival {
       b.sv = {
         ...initialStock(b), barricade: 0, maxBar: 0.45, strength: 1,
         camp: false, generator: false, district: (cx > 0 ? 1 : 0) + (cz > 0 ? 2 : 0),
-        res: 0, out: 0, starve: 0, lastParty: -999, power: true, lit: -1, occFlag: -1, overrun: false, everCamp: false,
+        res: 0, out: 0, starve: 0, xp: 0, genOn: false, lastParty: -999, power: true, lit: -1, occFlag: -1, overrun: false, everCamp: false,
         door: this.doorOf(b), cap: Math.max(3, (b.nx * b.nz * b.ny) >> 3),
       };
       if (b.type === 'Apartment Slab' || b.type === 'Tower Block' || b.type === 'Apartments') b.sv.maxBar = 0.6;
@@ -91,7 +91,16 @@ export class Survival {
   }
 
   cap(b) { return b.sv.cap; }
-  powered(b) { return b.sv.generator && b.sv.fuel > 0 ? true : this.districts[b.sv.district].on; }
+  powered(b) { return b.sv.generator && b.sv.genOn && b.sv.fuel > 0 ? true : this.districts[b.sv.district].on; }
+  /** guards' marksmanship: the best shot in the building plus what they've learned */
+  skill(b) { return Math.min(0.95, this.game.peds.bestSkill[b.id] + b.sv.xp); }
+  /** fire one aimed shot (or a burst, if they're green); returns rounds used */
+  fire(b, sk, panic = false) {
+    const s = b.sv, rounds = Math.min(s.ammo, (sk > 0.65 ? 1 : sk > 0.35 ? 2 : 3) + (panic ? 1 : 0));
+    s.ammo -= rounds; s.xp = Math.min(0.4, s.xp + 0.004 * rounds);
+    this.game.stats.rounds += rounds;
+    return rounds;
+  }
   intact(b) { return !b.collapsed && b.intact > b.total * 0.5; }
 
   /** first zombie released: the clock on the grid starts ticking */
@@ -156,6 +165,7 @@ export class Survival {
     const P = this.game.peds, s = b.sv;
     s.food += P.carryF[i]; s.water += P.carryW[i]; s.ammo += P.carryA[i]; s.fuel += P.carryU[i];
     if (P.carryF[i] + P.carryW[i] > 0.5) this.game.stats.loots++;
+    s.ammo += P.gun[i]; P.gun[i] = 0; // hand the sidearm back
     P.carryF[i] = P.carryW[i] = P.carryA[i] = P.carryU[i] = 0;
   }
 
@@ -190,8 +200,12 @@ export class Survival {
       s.food = Math.max(0, s.food - res * step / DAY);
       if (!this.districts[s.district].on) s.water = Math.max(0, s.water - res * step / DAY);
       if (!powered) s.food = Math.max(0, s.food - s.food * 0.06 * step / DAY); // fridges are off: food spoils
-      if (s.generator && s.fuel > 0) s.fuel = Math.max(0, s.fuel - step / DAY);
-      if (s.generator && s.fuel <= 0 && s.lit !== 0) lifeDirty = true;
+      // generator: only at night, and never with the dead close enough to hear it
+      if (s.generator) {
+        const want = night && s.fuel > 0 && !this.districts[s.district].on && !P.zombieNear(s.door.x, s.door.z, 45);
+        if (want !== s.genOn) { s.genOn = want; lifeDirty = true; }
+        if (s.genOn) s.fuel = Math.max(0, s.fuel - step / DAY);
+      }
       // fortify
       if (s.barricade < s.maxBar) s.barricade = Math.min(s.maxBar, s.barricade + res * step * 0.0025);
       // nobody left to defend means nobody keeps the barricade up either
@@ -210,22 +224,34 @@ export class Survival {
           P.sendParty(b, t, n);
         }
       }
-      // --- camps: armed guards shoot zombies that come close (and the noise draws more)
-      if (s.camp && res >= 3 && s.ammo > 0 && danger) {
-        const shots = Math.min(3, res / 4) * step;
-        for (let k = 0; k < shots + (rand() < shots % 1 ? 1 : 0) && s.ammo > 0; k++) {
-          const z = P.nearestZombie(door.x, door.z, 30);
-          if (z < 0) break;
-          s.ammo--;
-          const hit = rand() < (night && !powered ? 0.35 : 0.65);
-          g.onGunshot(b, door, P.x[z], P.z[z], hit);
-          if (hit) P.shoot(z, door.x, door.z);
-          P.makeNoise(b.id, door.x, door.z, 70, true);
+      // --- defence. Quiet first: a blade through the boards for the odd one at the door.
+      if (danger && res >= 2) {
+        const atDoor = P.countZombies(door.x, door.z, 3.2), around = P.countZombies(door.x, door.z, 30);
+        if (atDoor > 0 && rand() < step * 0.07 * Math.min(1, res / 3) * Math.min(2, atDoor)) {
+          // close work through a gap in the boards: sometimes a hand gets grabbed
+          if (rand() < 0.12) P.biteInside(b);
+          else { const z = P.nearestZombie(door.x, door.z, 3.2); if (z >= 0) { P.kill(z, 0, 0, 0); g.stats.melee++; } }
         }
-      }
-      // --- noise: generators hum, lit windows at night draw the dead
-      if (s.generator && s.fuel > 0 && rand() < step / 30) P.makeNoise(b.id, door.x, door.z, 35, true);
-      if (night && powered && rand() < step / 40) P.makeNoise(b.id, door.x, door.z, 45, true);
+        // guns only when it's really bad: a horde outside, or the barricade is giving way
+        const bad = around >= 6 || (atDoor > 0 && s.barricade < s.maxBar * 0.35);
+        s.firing = bad && s.ammo > 0;
+        if (s.firing) {
+          const sk = this.skill(b);
+          const shots = Math.min(2, res / 5) * step;
+          for (let k = 0; k < Math.floor(shots) + (rand() < shots % 1 ? 1 : 0) && s.ammo > 0; k++) {
+            const z = P.nearestZombie(door.x, door.z, 30);
+            if (z < 0) break;
+            this.fire(b, sk);
+            const hit = rand() < (0.3 + 0.6 * sk) * (night && !powered ? 0.6 : 1);
+            g.onGunshot(b, door, P.x[z], P.z[z], hit);
+            if (hit) P.shoot(z, door.x, door.z);
+            P.makeNoise(b.id, door.x, door.z, 70, true);
+          }
+        }
+      } else s.firing = false;
+      // --- noise: the generator hums; windows are blacked out, but a chink of light can slip
+      if (s.genOn && rand() < step / 90) P.makeNoise(b.id, door.x, door.z, 25, true);
+      if (night && powered && rand() < step / 300) P.makeNoise(b.id, door.x, door.z, 35, true);
     }
     if (lifeDirty) this.applyPower();
     this.updateLabels();
@@ -263,14 +289,16 @@ export class Survival {
       el.classList.toggle('overrun', s.overrun);
       el.style.transform = `translate(${((v.x + 1) / 2) * W}px, ${((1 - v.y) / 2) * H}px) translate(-50%, -100%)`;
       el.querySelector('b').textContent = s.overrun ? `${c.name} · overrun` : `Camp ${c.name}`;
-      el.querySelector('.cl-pop').textContent = `${s.res} inside${s.out ? ` · ${s.out} out looting` : ''}`;
-      el.querySelector('.cl-pw').textContent = this.powered(c) ? (s.generator && !this.districts[s.district].on ? '⚡ generator' : '⚡ grid') : 'no power';
+      el.querySelector('.cl-pop').textContent = `${s.res} inside${s.out ? ` · ${s.out} out` : ''} · ${Math.round(s.ammo)} rds, ${this.rank(c)}` + (s.firing ? ' · firing!' : '');
+      el.querySelector('.cl-pw').textContent = this.districts[s.district].on ? '⚡ grid' : s.genOn ? '⚡ generator' : s.fuel > 0 ? 'generator off' : 'no fuel';
       const days = (q) => Math.min(100, (q / Math.max(1, s.res)) * 25);
       el.querySelector('.f span').style.width = days(s.food) + '%';
       el.querySelector('.w span').style.width = days(s.water) + '%';
       el.querySelector('.d span').style.width = (s.barricade / s.maxBar) * 100 + '%';
     }
   }
+
+  rank(b) { const k = this.skill(b); return k > 0.65 ? 'veteran' : k > 0.35 ? 'trained' : 'rookie'; }
 
   /** text for the building tooltip */
   describe(b) {
@@ -282,6 +310,7 @@ export class Survival {
     if (s.ammo >= 1) parts.push(`Ammo ${Math.round(s.ammo)}`);
     parts.push(this.powered(b) ? 'Power on' : 'No power');
     let who = s.res ? `${s.res} survivor${s.res > 1 ? 's' : ''} · barricade ${Math.round(s.barricade * 100)}%` : '';
+    if (s.res && s.ammo >= 1) who += ` · ${this.rank(b)} shooters`;
     if (this.game.peds.occZ[b.id]) who = `${this.game.peds.occZ[b.id]} zombie${this.game.peds.occZ[b.id] > 1 ? 's' : ''} inside`;
     return { line: parts.join(' · '), who, camp: s.camp ? (s.overrun ? 'Camp (overrun)' : 'Survivor camp') : '' };
   }

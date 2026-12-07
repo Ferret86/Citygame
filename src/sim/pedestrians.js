@@ -111,7 +111,7 @@ export class Pedestrians {
       x: F(), z: F(), y: F(), vx: F(), vz: F(), hd: F(), spd: F(), lat: F(), ph: F(), panic: F(), alarm: F(),
       knock: F(), kvx: F(), kvy: F(), kvz: F(), fx: F(), fz: F(), sc: F(),
       fall: F(), zt: F(), stam: F(), doorX: F(), doorZ: F(), hideT: F(), hb: new Int32Array(n),
-      task: new Uint8Array(n), home: new Int32Array(n), dest: new Int32Array(n), taskT: F(), carryF: F(), carryW: F(), carryA: F(), carryU: F(),
+      task: new Uint8Array(n), home: new Int32Array(n), dest: new Int32Array(n), taskT: F(), skill: F(), gun: F(), gcd: F(), carryF: F(), carryW: F(), carryA: F(), carryU: F(),
       state: new Uint8Array(n), zom: new Uint8Array(n), tgt: new Int32Array(n), link: new Array(n),
     });
     this.hash = new SpatialHash(CITY_HALF + 40, 2, n);
@@ -133,6 +133,8 @@ export class Pedestrians {
       this.hd[i] = Math.atan2(dx, dz);
       this.spd[i] = 1.15 + rand() * 0.5;
       this.zom[i] = HUMAN; this.tgt[i] = -1; this.zt[i] = 0; this.zomAttr.array[i] = 0; this.fall[i] = 0; this.stam[i] = 1; this.hb[i] = -1; this.hideT[i] = 0; this.task[i] = T_NONE; this.home[i] = -1; this.dest[i] = -1; this.carryF[i] = this.carryW[i] = this.carryA[i] = this.carryU[i] = 0;
+      // most people have never fired a gun; a few have (hunters, veterans, police)
+      this.skill[i] = rand() < 0.08 ? 0.6 + rand() * 0.35 : rand() * 0.3; this.gun[i] = 0; this.gcd[i] = 0;
       this.ph[i] = rand() * 10; this.panic[i] = 0; this.alarm[i] = 0; this.knock[i] = 0; this.state[i] = WALK;
       this.sc[i] = 0.9 + rand() * 0.2;
       this.link[i] = l;
@@ -146,7 +148,7 @@ export class Pedestrians {
     const nb = this.game.buildings.list.length;
     this.occH = new Int16Array(nb); this.occZ = new Int16Array(nb); this.headH = new Int32Array(nb).fill(-1);
     this.nextH = new Int32Array(this.count); this.noiseT = new Float32Array(nb).fill(-30);
-    this.resH = new Int16Array(nb); this.outH = new Int16Array(nb);
+    this.resH = new Int16Array(nb); this.outH = new Int16Array(nb); this.bestSkill = new Float32Array(nb);
     this.frame = 0;
   }
 
@@ -297,9 +299,11 @@ export class Pedestrians {
 
   /** someone hiding in building b made a sound: zombies around come to check */
   makeNoise(b, x, z, r = 30, force = false) {
-    if (this.noiseT[b] > 0 && !force) return;
-    if (this.noiseT[b] > 5 && force) return; // a burst of noise is enough, don't re-alert every shot
-    this.noiseT[b] = 7;
+    if (b >= 0) {
+      if (this.noiseT[b] > 0 && !force) return;
+      if (this.noiseT[b] > 5 && force) return; // a burst of noise is enough, don't re-alert every shot
+      this.noiseT[b] = 7;
+    }
     this.hash.query(x, z, r, (j) => {
       if (this.zom[j] === ZOMBIE && this.state[j] !== DOWN && this.tgt[j] < 0) {
         this.fx[j] = x; this.fz[j] = z; this.alarm[j] = 15; this.hb[j] = b;
@@ -322,6 +326,8 @@ export class Pedestrians {
       const nx = this.nextH[h];
       if (this.zom[h] === HUMAN && this.task[h] === T_NONE && this.home[h] === b.id && this.state[h] === HIDE) {
         this.task[h] = T_LOOT; this.dest[h] = t.id;
+        // a sidearm for emergencies, if the place has any rounds to spare
+        if (b.sv.ammo >= 4) { const r = Math.min(b.sv.camp ? 8 : 4, Math.floor(b.sv.ammo / 2)); this.gun[h] = r; b.sv.ammo -= r; }
         this.leave(h, false); this.panic[h] = 0; this.alarm[h] = 0;
         sent++;
       }
@@ -347,6 +353,19 @@ export class Pedestrians {
     this.game.onAbandon(b);
   }
 
+  /** a defender inside building b gets bitten */
+  biteInside(b) {
+    let h = this.headH[b.id];
+    while (h >= 0 && !(this.zom[h] === HUMAN && this.home[h] === b.id)) h = this.nextH[h];
+    if (h < 0) return;
+    this.zom[h] = BITTEN; this.knock[h] = 4 + rand() * 5; this.infected++;
+    this.game.onBite(b.sv.door.x, b.sv.door.z, true);
+  }
+  countZombies(x, z, r) {
+    let n = 0;
+    this.hash.query(x, z, r, (j) => { if (this.zom[j] === ZOMBIE && Math.hypot(this.x[j] - x, this.z[j] - z) < r) n++; return false; });
+    return n;
+  }
   nearestZombie(x, z, r) {
     let best = -1, bd = r * r;
     this.hash.query(x, z, r, (j) => {
@@ -363,6 +382,20 @@ export class Pedestrians {
     if (this.state[j] === ENTER || this.state[j] === HIDE) this.hb[j] = -1;
     this.kill(j, (dx / d) * 2, (dz / d) * 2, 1.5);
     this.game.stats.shot++;
+  }
+
+  /** person h fires at zombie z; returns true on a kill. Steady hands need fewer rounds. */
+  fireAt(h, z, point) {
+    const sk = this.skill[h];
+    const rounds = Math.min(this.gun[h], sk > 0.6 ? 1 : sk > 0.3 ? 2 : 3);
+    this.gun[h] -= rounds; this.gcd[h] = 0.6 + (1 - sk) * 0.8;
+    this.game.stats.rounds += rounds;
+    const hit = rand() < (point ? 0.45 : 0.25) + 0.55 * sk - (this.panic[h] > 0 ? 0.1 : 0);
+    this.skill[h] = Math.min(0.95, sk + 0.02); // you learn fast out here
+    this.game.onPersonShot(this.x[h], this.z[h], this.x[z], this.z[z], hit);
+    this.makeNoise(-1, this.x[h], this.z[h], 70, true);
+    if (hit) this.shoot(z, this.x[h], this.z[h]);
+    return hit;
   }
 
   /** a lurker gets up */
@@ -480,7 +513,7 @@ export class Pedestrians {
     let zombies = 0, dead = 0, bitten = 0, lurking = 0, hiding = 0;
     const occH = this.occH, occZ = this.occZ, headH = this.headH, nextH = this.nextH, B = this.game.buildings.list;
     occH.fill(0); occZ.fill(0); headH.fill(-1);
-    const resH = this.resH, outH = this.outH; resH.fill(0); outH.fill(0);
+    const resH = this.resH, outH = this.outH, bestSkill = this.bestSkill; resH.fill(0); outH.fill(0); bestSkill.fill(0);
     for (let b = 0; b < this.noiseT.length; b++) if (this.noiseT[b] > -30) this.noiseT[b] -= dt;
     for (let i = 0; i < n; i++) {
       const zs = zom[i];
@@ -490,7 +523,7 @@ export class Pedestrians {
       if (zs === HUMAN && this.home[i] >= 0) {
         const tk = this.task[i];
         if (tk === T_LOOT || tk === T_LOOTING || tk === T_RETURN) outH[this.home[i]]++;
-        else if (st === HIDE && this.hb[i] === this.home[i]) resH[this.home[i]]++;
+        else if (st === HIDE && this.hb[i] === this.home[i]) { resH[this.home[i]]++; if (this.skill[i] > bestSkill[this.home[i]]) bestSkill[this.home[i]] = this.skill[i]; }
       }
       if (st === HIDE || st === ENTER) {
         const b = this.hb[i];
@@ -525,6 +558,14 @@ export class Pedestrians {
           } else if (occH[b] === 0 && this.hideT[i] > 4 && rand() < dt * 0.3) { this.leave(i, false); this.alarm[i] = 0; this.hb[i] = -1; }
         } else if (zom[i] === BITTEN) {
           this.knock[i] -= dt;
+          // the others notice the bite and deal with it before it turns (camps are drilled for this)
+          if (resH[b] > 1 && rand() < dt * (bl.sv.camp ? 0.3 : 0.1)) {
+            this.state[i] = DOWN; this.zom[i] = DEAD; this.hb[i] = -1; this.fall[i] = 1; this.kvx[i] = this.kvz[i] = this.kvy[i] = 0;
+            this.x[i] = this.doorX[i]; this.z[i] = this.doorZ[i]; this.confine(i);
+            this.y[i] = this.game.rubble.get(this.x[i], this.z[i]);
+            this.game.stats.mercy++;
+            this.write(i, true); continue;
+          }
           const a = this.zomAttr.array; a[i] = Math.min(1, a[i] + dt * 0.18);
           if (this.knock[i] <= 0) { this.turn(i); this.state[i] = HIDE; this.hideT[i] = 0; } // turns in there, with the others
         } else {
@@ -537,7 +578,7 @@ export class Pedestrians {
           } else if (tk === T_LOOTING) {
             // searching the place
             this.taskT[i] -= dt;
-            if (rand() < dt * 0.01) this.makeNoise(b, this.doorX[i], this.doorZ[i], 22); // knocked something over
+            if (rand() < dt * 0.004) this.makeNoise(b, this.doorX[i], this.doorZ[i], 22); // knocked something over
             if (this.taskT[i] <= 0) { S.take(i, bl); this.task[i] = T_RETURN; this.leave(i, false); this.write(i, false); continue; }
           } else if (tk !== T_NONE && b !== this.travelTarget(i)) {
             // took cover on the way; carry on once it's quiet
@@ -547,7 +588,8 @@ export class Pedestrians {
           } else {
             if (this.home[i] < 0 && alert) this.home[i] = b; // this is home now
             // the more people packed in, the likelier someone makes a sound
-            const p = (0.004 + Math.min(0.05, (occH[b] - 1) * 0.004)) * (this.panic[i] > 0 ? 2 : 1);
+            // survivors keep their voices down; organised camps even more so
+            const p = (0.0015 + Math.min(0.02, (occH[b] - 1) * 0.0015)) * (this.panic[i] > 0 ? 2 : 1) * (bl.sv.camp ? 0.5 : 1);
             if (rand() < dt * p) this.makeNoise(b, this.doorX[i], this.doorZ[i]);
             // calmed down and nothing outside for a while: venture out
             if (!alert && this.hideT[i] > 25 && (i & 31) === (this.frame & 31) && rand() < 0.06 && !this.zombieNear(this.doorX[i], this.doorZ[i], 22)) {
@@ -629,7 +671,7 @@ export class Pedestrians {
         else if (t >= 0 && zom[t] === HUMAN) {
           ex = x[t] - x[i]; ez = z[t] - z[i]; dist = Math.hypot(ex, ez) || 1;
           want = this.spd[i];
-          if (dist < 0.95) { this.bite(i, t); want = 0; }
+          if (dist < 0.95) { if (!(this.gun[t] > 0 && this.fireAt(t, i, true))) this.bite(i, t); want = 0; }
         } else if (this.alarm[i] > 0) {     // heard something: go and look
           ex = this.fx[i] - x[i]; ez = this.fz[i] - z[i]; dist = Math.hypot(ex, ez) || 1;
           want = this.spd[i] * (this.hb[i] >= 0 ? 0.8 : 0.65);
@@ -644,9 +686,18 @@ export class Pedestrians {
               if (rand() < dt * 0.15) this.makeNoise(b, x[i], z[i], 25, true);
             } else if (b >= 0 && occH[b] > 0 && this.noiseT[b] > -6 && !B[b].collapsed) {
               // inside: the people there fight back
-              if (rand() < Math.min(0.85, resH[b] * 0.08 + (B[b].sv.camp && B[b].sv.ammo > 0 ? 0.4 : 0))) {
-                this.kill(i, 0, 0, 0); this.game.stats.shot++; this.makeNoise(b, x[i], z[i], 30, true);
+              // knives and crowbars first: quiet
+              if (rand() < Math.min(0.45, resH[b] * 0.05)) {
+                this.kill(i, 0, 0, 0); this.game.stats.melee++;
                 this.write(i, true); continue;
+              }
+              // it's inside and on top of them: now they shoot, noise or not
+              const sv = B[b].sv;
+              if (sv.ammo > 0 && resH[b] > 0) {
+                const sk = Math.min(0.95, bestSkill[b] + sv.xp);
+                const r = this.game.survival.fire(B[b], sk, true);
+                if (rand() < 0.3 + 0.55 * sk) { this.kill(i, 0, 0, 0); this.game.stats.shot++; this.makeNoise(b, x[i], z[i], 70, true); this.write(i, true); continue; }
+                this.makeNoise(b, x[i], z[i], 70, true);
               }
               this.state[i] = HIDE; this.hideT[i] = 0; this.doorX[i] = x[i]; this.doorZ[i] = z[i]; this.alarm[i] = 0;
               this.game.onBreakIn(x[i], z[i]);
@@ -660,6 +711,14 @@ export class Pedestrians {
       if (this.zombies && this.panic[i] > 0) {
         const ax = x[i] - this.fx[i], az = z[i] - this.fz[i], ad = Math.hypot(ax, az);
         if (ad < 9 && this.nearZombie(i)) { ex = ex / dist + (ax / (ad || 1)) * 2.5; ez = ez / dist + (az / (ad || 1)) * 2.5; dist = Math.hypot(ex, ez) || 1; }
+      }
+      // armed and cornered: shoot, even though it'll bring more of them
+      if (this.gun[i] > 0 && this.panic[i] > 0) {
+        if (this.gcd[i] > 0) this.gcd[i] -= dt;
+        else if ((i & 3) === (this.frame & 3)) {
+          const zz = this.nearestZombie(x[i], z[i], 3.5);
+          if (zz >= 0 && (this.stam[i] < 0.35 || Math.hypot(x[zz] - x[i], z[zz] - z[i]) < 2)) this.fireAt(i, zz, false);
+        }
       }
       // ---- wait at the kerb for the walk signal
       if (this.panic[i] > 0) {

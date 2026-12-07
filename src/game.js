@@ -93,7 +93,7 @@ export class Game {
     this.tool = 'inspect';
     this.speed = 1;
     this.flash = 0;
-    this.stats = { damage: 0, cars: 0, trees: 0, down: 0, tallDown: 0, pieces: 0, crashes: 0, zombies: 0, infected: 0, roadkill: 0, loots: 0, shot: 0, overrun: 0 };
+    this.stats = { damage: 0, cars: 0, trees: 0, down: 0, tallDown: 0, pieces: 0, crashes: 0, zombies: 0, infected: 0, roadkill: 0, loots: 0, shot: 0, overrun: 0, melee: 0, rounds: 0, mercy: 0 };
     this.ui = new UI(this);
     this.setupInput();
     this.resize();
@@ -217,6 +217,12 @@ export class Game {
     this.fx.chips(from, 0xffd27a, 2, 3);
     if (hit) this.fx.chips(new THREE.Vector3(tx, this.rubble.get(tx, tz) + 1, tz), 0x6a1010, 4, 2);
     if (this.isVisible(door.x, door.z)) this.audio.gunshot(this.camDist(from));
+  }
+  onPersonShot(x, z, tx, tz, hit) {
+    const from = new THREE.Vector3(x, this.rubble.get(x, z) + 1.3, z);
+    this.fx.chips(from, 0xffd27a, 2, 3);
+    if (hit) this.fx.chips(new THREE.Vector3(tx, this.rubble.get(tx, tz) + 1, tz), 0x6a1010, 4, 2);
+    if (this.isVisible(x, z)) this.audio.gunshot(this.camDist(from));
   }
   onScream(x, z) {
     if (this.isVisible(x, z)) this.audio.scream(this.camDist({ x, z }));

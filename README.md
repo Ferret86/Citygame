@@ -10,7 +10,7 @@ A cosy isometric city sandbox where everything can be destroyed. Built with Thre
 - Ink outlines, screen-space ambient occlusion, bloom and colour grading
 - Tools: Inspect, Charge, Missile, Meteor, Orbital Laser, Controlled Demolition, Earthquake, Zombie, Rebuild
 - Zombie outbreak: the bitten lie still like corpses and rise when someone comes close; people hide in buildings, where quiet ones are safe but noise draws zombies in to break in; zombies hear running, screaming people from far away but barely notice calm ones; explosions attract them; panicking drivers run them over
-- Survival: every building has food, water, ammo, fuel, power and a barricade. Once the city realises what is happening, people hole up, fortify, eat and drink, and send looting parties out; four defensible buildings become camps with generators and armed guards (gunfire draws hordes). The power grid fails district by district (dark windows, candles, dead street lamps). Hunting zombies pull nearby zombies into hordes.
+- Survival: every building has food, water, ammo, fuel, power and a barricade. Once the city realises what is happening, people hole up, fortify, eat and drink, and send looting parties out; four defensible buildings become camps with generators and armed guards (they fight quietly by hand and only shoot when a horde gathers or a barricade gives way; veteran shooters hit more often and use fewer rounds, and everyone learns with each shot; gunfire draws hordes; bitten members are dealt with before they turn). The power grid fails district by district (dark windows, candles, dead street lamps). Hunting zombies pull nearby zombies into hordes.
 
 ## Run
 
