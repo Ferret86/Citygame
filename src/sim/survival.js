@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HALF_ROAD, CITY_HALF, SPACING, BLOCK_Y, FLOOR_H } from '../config.js';
 import { rand } from '../util/rng.js';
+import { SITES } from '../world/outskirts.js';
 
 export const DAY = 480;            // seconds per in-game day (one person eats 1 food + 1 water per day)
 const WOODLESS = ['Hospital', 'Police Station', 'Prison', 'Prison Block', 'Office Tower', 'Skyscraper', 'Supermarket', 'Grocery', 'Pharmacy', 'Museum'];
@@ -29,6 +30,9 @@ function initialStock(b) {
     case 'Farmhouse': s.food = 45; s.water = 10; s.ammo = 16; s.wood = 25; s.fuel = 2; s.meds = 2; break;
     case 'Barn': s.food = 60; s.wood = 25; s.fuel = 3; break;
     case 'Boathouse': s.food = 8; s.wood = 4; s.raw = 999; break;
+    case 'Petrol Station': s.fuel = 300; s.food = 15; s.water = 25; break; // 6000 litres in the tanks (one unit = 20 l)
+    case 'Power Plant': s.food = 20; s.water = 40; s.fuel = 10; s.meds = 6; break;
+    case 'Boiler House': s.food = 4; s.water = 10; s.wood = 30; break;
     default: // homes: a few days in the kitchen, the odd hunting rifle, a can in the garage, maybe a medicine cabinet
       s.food = vol * 0.22; s.water = vol * 0.12; s.wood = vol * 0.25;
       if (rand() < 0.15) s.ammo = 4 + ((rand() * 10) | 0);
@@ -57,6 +61,7 @@ export class Survival {
   reset() {
     const g = this.game, B = g.buildings.list;
     this.time = 0; this.outbreakT = -1; this.alert = false; this.acc = 0;
+    this.plant = { on: true, downAt: Infinity, parts: null, steamT: 0 };
     this.districts = DISTRICTS.map((name) => ({ name, on: true, failAt: Infinity, water: true, waterAt: Infinity }));
     this.gearDirty = true; this.gardensLost = 0; this.harvests = 0; this.fishCaught = 0;
     for (const b of B) {
@@ -135,6 +140,8 @@ export class Survival {
       d.failAt = this.time + DAY * (0.12 + rand() * 0.3);
       d.waterAt = d.failAt + DAY * (0.2 + rand() * 0.4); // the pumps keep going a little longer
     }
+    // the power station keeps going until its crews stop coming in
+    this.plant.downAt = this.time + DAY * (0.35 + rand() * 0.3);
   }
 
   /** the city realises what is happening: everyone heads for shelter */
@@ -143,6 +150,7 @@ export class Survival {
     this.alert = true;
     this.game.traffic.target = Math.round(this.game.traffic.baseTarget * 0.3);
     this.game.traffic.onAlert();
+    this.game.military.onAlert();
     this.game.ui.toast('Emergency broadcast: stay indoors, head for the camps', 'boom');
   }
 
@@ -176,7 +184,7 @@ export class Survival {
       if (P.occH[b.id] > 0 && !b.sv.overrun) continue; // other survivors live there
       const d = Math.hypot(b.sv.door.x - sv.door.x, b.sv.door.z - sv.door.z);
       if (d > range) continue;
-      const v = b.sv.food * (sv.food < sv.water ? 1.3 : 1) + b.sv.water * (sv.water <= sv.food ? 1.3 : 1) + (sv.camp ? b.sv.ammo * 0.5 + b.sv.fuel * 4 : 0)
+      const v = b.sv.food * (sv.food < sv.water ? 1.3 : 1) + b.sv.water * (sv.water <= sv.food ? 1.3 : 1) + (sv.camp ? b.sv.ammo * 0.5 + Math.min(10, b.sv.fuel) * 4 : 0)
         + b.sv.meds * needMeds * 4 + b.sv.wood * needWood + (b.type === 'Boathouse' && sv.water < sv.res * 2 ? 15 : 0);
       if (v < 2) continue;
       const s = Math.min(v, 30) / (d + 40);
@@ -203,9 +211,33 @@ export class Survival {
     P.carryF[i] = P.carryW[i] = P.carryA[i] = P.carryU[i] = P.carryM[i] = P.carryWd[i] = P.carryR[i] = 0;
   }
 
+  /** the power station: while it runs it feeds every district; destroyed or abandoned, the whole region goes dark */
+  updatePlant(dt) {
+    const g = this.game, pl = this.plant;
+    if (!pl.parts) pl.parts = g.buildings.list.filter((b) => b.type === 'Power Plant' || b.type === 'Boiler House');
+    if (!pl.on) return;
+    const wrecked = pl.parts.some((b) => b.collapsed || b.intact < b.total * 0.55);
+    if (wrecked || this.time > pl.downAt) {
+      pl.on = false;
+      g.ui.toast(wrecked ? 'The power station is wrecked: blackout across the region' : 'The power station shuts down: nobody is left to run it', 'boom');
+      for (const d of this.districts) { d.on = false; d.waterAt = Math.min(d.waterAt, this.time + DAY * (0.15 + rand() * 0.3)); }
+      this.applyPower();
+      return;
+    }
+    // steam over the cooling towers, a thin plume from the stack
+    pl.steamT -= dt;
+    const cam = g.rig.target;
+    if (pl.steamT <= 0 && Math.hypot(cam.x - SITES.plant.chimney[0], cam.z - SITES.plant.chimney[1]) < 900) {
+      pl.steamT = 0.2;
+      for (const [x, z] of SITES.plant.towers) g.fx.steam(x, 50, z, 11, 2);
+      g.fx.steam(SITES.plant.chimney[0], 93, SITES.plant.chimney[1], 3, 1, 0.75);
+    }
+  }
+
   update(dt) {
     const g = this.game, P = g.peds;
     this.time += dt;
+    this.updatePlant(dt);
     if (this.outbreakT < 0) { if (P.zombies > 0) this.onOutbreak(); else return; }
     // word spreads once the outbreak is impossible to deny, or after a few hours of chaos
     if (!this.alert && (g.stats.infected >= Math.max(40, P.count * 0.05) || this.time - this.outbreakT > DAY * 0.6)) this.raiseAlert();

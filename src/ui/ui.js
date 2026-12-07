@@ -73,13 +73,14 @@ export class UI {
       <div class="stat" title="Citizens (panicking)"><i class="c-blue">${ICONS.people}</i><b id="s-pop">0</b><small id="s-panic"></small></div>
       <div class="stat" title="Vehicles on the road"><i class="c-yellow">${ICONS.car}</i><b id="s-cars">0</b><small id="s-carpanic"></small></div>
       <div class="stat zstat" title="Zombies (turning)" style="display:none"><i class="c-zombie">${ICONS.zombie}</i><b id="s-zom">0</b><small id="s-turning"></small></div>
+      <div class="stat mstat" title="Army" style="display:none"><i class="c-green">${ICONS.shield}</i><b id="s-mil">0</b><small id="s-milx"></small></div>
       <div class="stat" title="Buildings standing"><i class="c-green">${ICONS.building}</i><b id="s-bld">0</b></div>
       <div class="stat" title="Destruction"><i class="c-red">${ICONS.boom}</i><b id="s-dest">0%</b>
         <div class="meter"><span id="s-meter"></span></div></div>
       <div class="stat" title="Damage caused"><i class="c-orange">${ICONS.money}</i><b id="s-dmg">$0</b></div>
     </div>`);
     r.appendChild(this.statsPanel);
-    this.s = {}; for (const k of ['pop', 'panic', 'zom', 'turning', 'carpanic', 'cars', 'bld', 'dest', 'dmg', 'meter']) this.s[k] = this.statsPanel.querySelector('#s-' + k);
+    this.s = {}; for (const k of ['pop', 'panic', 'zom', 'turning', 'carpanic', 'cars', 'bld', 'dest', 'dmg', 'meter', 'mil', 'milx']) this.s[k] = this.statsPanel.querySelector('#s-' + k);
 
     // menu
     this.menuPanel = this.el(`<div class="panel menu-panel">
@@ -240,6 +241,13 @@ export class UI {
     for (const c of TC) { if (c.crashed) crashed++; else if (c.abandoned) left++; else if (c.off) off++; }
     this.s.cars.textContent = TC.length - crashed - left;
     this.s.carpanic.textContent = [g.traffic.fleeing ? `${g.traffic.fleeing} fleeing` : '', off ? `${off} off-road` : '', crashed ? `${crashed} crashed` : '', left ? `${left} abandoned` : ''].filter(Boolean).join(' · ');
+    const M = g.military;
+    if (M.active) {
+      this.s.mil.parentNode.style.display = '';
+      this.s.mil.textContent = M.alive;
+      this.s.milx.textContent = `${M.sealed}/${M.blocks.length} roads closed · ${M.ammo} rds · ${Math.round(M.camp.fuel + M.trucks.reduce((a, c) => a + (c.alive && !c.abandoned ? c.fuel : 0), 0))} l`;
+      this.s.mil.parentNode.title = `Army: ${M.alive} soldiers, ${M.trucks.filter((c) => c.alive && !c.abandoned).length} trucks running, camp stage ${M.camp.stage}/4. Ammunition ${M.ammo} rounds, fuel in camp ${Math.round(M.camp.fuel)} l`;
+    } else this.s.mil.parentNode.style.display = 'none';
     this.s.bld.textContent = bs.list.filter((b) => !b.collapsed).length;
     this.s.dest.textContent = g.destruction.toFixed(1) + '%';
     this.s.meter.style.width = Math.min(100, g.destruction) + '%';

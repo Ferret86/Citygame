@@ -29,6 +29,7 @@ export const ICONS = {
   moon: s('<path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/>'),
   warn: s('<path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.2" r=".6" fill="currentColor"/>'),
   check: s('<path d="M5 12.5l4.2 4.2L19 7"/>', 'stroke-width="2.6"'),
+  shield: s('<path d="M12 2.8l7.5 3v6.1c0 4.6-3.2 8.1-7.5 9.4-4.3-1.3-7.5-4.8-7.5-9.4V5.8z"/><path d="M8.5 12l2.4 2.4 4.6-4.8"/>'),
   flag: s('<path d="M5 21V4M5 4.5h11l-2 3.5 2 3.5H5"/>'),
   close: s('<path d="M6 6l12 12M18 6L6 18"/>'),
 };

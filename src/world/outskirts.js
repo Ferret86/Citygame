@@ -42,6 +42,18 @@ const lakeR = (l, a) => l.r * (1 + 0.16 * Math.sin(3 * a + l.p) + 0.08 * Math.si
 
 const VILL = [{ x: -128, z: -650, m: 'z' }, { x: 710, z: -128, m: 'x' }, { x: 128, z: 640, m: 'z' }];
 
+/** places the simulation needs to know about: power station, petrol stations, the army's camp and roadblocks */
+export const SITES = {
+  plant: { x0: -745, z0: -445, x1: -495, z1: -300, road: -640, towers: [[-560, -340], [-560, -408]], chimney: [-640, -392], sub: [-417, -306] },
+  // kerbside petrol stations by the country roads; side: which side of the road the forecourt is on
+  stations: [
+    { a: 440, ax: 'x', c: -128, side: -1 }, { a: 447, ax: 'z', c: 128, side: 1 },
+    { a: -450, ax: 'x', c: 128, side: -1 }, { a: -428, ax: 'z', c: -128, side: 1 },
+  ],
+  camp: { x0: -116, z0: 430, x1: -16, z1: 540, road: -128, gate: 470 },
+  block: 845, // the army closes every road out of the region this far out
+};
+
 /** drivable roads outside the city, for the traffic graph: { ax: axis the road runs along, c: its across coordinate, a0..a1, hw } */
 export function roadNet() {
   const E0 = CITY_HALF + HALF_ROAD, roads = [];
@@ -51,6 +63,7 @@ export function roadNet() {
     for (const [a0, a1] of spans) { roads.push({ ax: 'x', c: l, a0, a1, hw, arm }); roads.push({ ax: 'z', c: l, a0, a1, hw, arm }); }
   }
   // the lane through each village, crossing its main road
+  roads.push({ ax: 'z', c: SITES.plant.road, a0: SITES.plant.z1, a1: -128 - HALF_ROAD, hw: 4, lane: true }); // works road to the power station
   for (const V of VILL) roads.push(V.m === 'z' ? { ax: 'x', c: V.z, a0: V.x - 156, a1: V.x + 156, hw: 3.5, lane: true } : { ax: 'z', c: V.x, a0: V.z - 156, a1: V.z + 156, hw: 3.5, lane: true });
   return { roads, LINES, OUT };
 }
@@ -109,6 +122,11 @@ export function buildOutskirts(ctx) {
   }
   const PRISON = { x: -600, z: 66 };
   reserve(PRISON.x - 52, PRISON.z - 46, PRISON.x + 52, 128 - HALF_ROAD);
+  { const P = SITES.plant; reserve(P.x0, P.z0, P.x1, P.z1); reserve(P.road - 6, P.z1, P.road + 6, -128); reserve(P.x1, P.sub[1] - 14, P.sub[0] + 8, P.sub[1] + 14); }
+  const stRect = (S) => { const o = S.side * HALF_ROAD, d = S.side * 30; return S.ax === 'x' ? [S.a - 22, S.c + o, S.a + 22, S.c + d] : [S.c + o, S.a - 22, S.c + d, S.a + 22]; };
+  for (const S of SITES.stations) { const r = stRect(S); reserve(r[0], r[1], r[2], r[3]); }
+  { const C = SITES.camp; reserve(C.x0 - 4, C.z0 - 4, C.x1 + 4, C.z1 + 4); }
+  for (const c of [-128, 128]) for (const d of [-1, 1]) { const a = d * SITES.block; reserve(a - 22, c - 34, a + 22, c + 34); reserve(c - 34, a - 22, c + 34, a + 22); }
   const BH = { x: 612, z: 0 };
   { let z = 200; while (lakeD(BH.x + 7, z) > 0 && z < 520) z += 0.5; BH.z = z - 20; } // boathouse just above the shore, jetty out over the water
   reserve(BH.x - 12, BH.z - 10, BH.x + 12, BH.z + 10); reserve(BH.x - 3, 128, BH.x + 3, BH.z);
@@ -507,6 +525,66 @@ export function buildOutskirts(ctx) {
     const arm = armOf('x', 128, 1);
     const b0 = node(hx, hz - 6), b1 = node(hx, 128 + HALF_ROAD + 3);
     link(b0, b1); link(b1, arm.chain(hx, 1));
+  }
+
+  // ---------------- power station by the river: turbine hall, boiler house, chimney, two cooling towers, switchyard
+  {
+    const P = SITES.plant, x0 = P.x0, x1 = P.x1, z0 = P.z0, z1 = P.z1;
+    gb.box(x0, z0, x1, z1, GY, BLOCK_Y, K.PLAZA, 0xa9a69f, K.CURB, 0x8f8c84);
+    base(x0, z0, x1, z1, BLOCK_Y);
+    Q(P.road - 4, z1, P.road + 4, -128 - HALF_ROAD, 0, K.ASPHALT, LANE); base(P.road - 4, z1, P.road + 4, -128 - HALF_ROAD, 0);
+    // perimeter fence with a gate on the works road
+    const fence = (ax0, az0, ax1, az1) => box((ax0 + ax1) / 2, BLOCK_Y + 1.2, (az0 + az1) / 2, Math.max(0.12, ax1 - ax0), 2.4, Math.max(0.12, az1 - az0), 0x8d939a);
+    fence(x0, z0, x1, z0 + 0.12); fence(x0, z0, x0 + 0.12, z1); fence(x1 - 0.12, z0, x1, z1);
+    fence(x0, z1 - 0.12, P.road - 7, z1); fence(P.road + 7, z1 - 0.12, x1, z1);
+    box(P.road + 8, BLOCK_Y + 1.4, z1 - 4, 3, 2.8, 3, 0xe8e4da); // gatehouse
+    const grey = S(0xb9bcc0, TRIM.dgray, 2, 'flat'), red = S(FAC.dbrick, TRIM.dgray, 2, 'flat');
+    build({ ax: 'x', front: z1 - 24, sgn: -1 }, -712, 20, 0, 9, 5, grey, 'Power Plant', `${pick(FIRST)} Power Station`, true);
+    build({ ax: 'x', front: z1 - 54, sgn: -1 }, -712, 12, 0, 12, 9, red, 'Boiler House', 'Boiler House', true);
+    // chimney
+    const [cx, cz] = P.chimney;
+    st.add(new THREE.CylinderGeometry(2.3, 3.8, 92, 18), { color: 0xb8b2a8, pos: [cx, BLOCK_Y + 46, cz] });
+    for (const y of [80, 86]) st.add(new THREE.CylinderGeometry(2.45, 2.5, 2.4, 18), { color: 0xc2463b, pos: [cx, BLOCK_Y + y, cz] });
+    // cooling towers (hyperboloid shells, open at the top)
+    const prof = []; for (let k = 0; k <= 12; k++) { const y = (k / 12) * 52; prof.push(new THREE.Vector2(11 * Math.sqrt(1 + ((y - 37) / 20) ** 2) * (y > 37 ? 0.96 : 1), y)); }
+    const shell = new THREE.LatheGeometry(prof, 32);
+    for (const [tx, tz] of P.towers) {
+      st.add(shell, { color: 0xcfcbc2, pos: [tx, GY, tz] });
+      st.add(shell, { color: 0x8f8b84, pos: [tx, GY, tz], scale: [-0.97, 0.995, 0.97] }); // inner face
+      st.add(new THREE.CylinderGeometry(22, 22, 0.4, 32), { color: 0x5b6a70, pos: [tx, GY + 2, tz] }); // basin
+    }
+    // pipes from the halls to the towers, storage tanks, switchyard
+    box(-614, BLOCK_Y + 2, -374, 40, 1.4, 1.4, 0x8a8f94); box(-594, BLOCK_Y + 2, -374, 1.4, 1.4, 68, 0x8a8f94);
+    for (const [tx, tz] of [[-730, -320], [-730, -340]]) st.add(new THREE.CylinderGeometry(7, 7, 10, 20), { color: 0xd8d6d0, pos: [tx, BLOCK_Y + 5, tz] });
+    box(-726, BLOCK_Y + 1, -420, 30, 2, 26, 0x2a2a2c); // coal heap
+    for (let k = 0; k < 4; k++) for (let j = 0; j < 3; j++) box(-526 + j * 9, BLOCK_Y + 1.6, -318 + k * -7, 3, 3.2, 2.2, 0x6c7378);
+    for (const gx of [-532, -514]) { box(gx, BLOCK_Y + 6, -328, 0.5, 12, 0.5, 0x9aa1a8); box(gx, BLOCK_Y + 6, -306, 0.5, 12, 0.5, 0x9aa1a8); box(gx, BLOCK_Y + 11.8, -317, 0.5, 0.5, 22, 0x9aa1a8); }
+    // the line into town: pylons to the substation by the suburbs
+    const pylon = (x, z) => {
+      for (const [lx, lz] of [[-1.6, -1.6], [1.6, -1.6], [-1.6, 1.6], [1.6, 1.6]]) st.add(BOX, { color: 0x8d949a, pos: [x + lx * 0.6, GY + 13, z + lz * 0.6], scale: [0.35, 26, 0.35], rot: [lz * 0.05, 0, -lx * 0.05] });
+      for (const y of [18, 23]) box(x, GY + y, z, 0.4, 0.4, 13, 0x8d949a);
+      box(x, GY + 27, z, 0.3, 2.5, 0.3, 0x8d949a);
+    };
+    const [sx, sz] = P.sub, px = [-505, -462];
+    for (const x of px) pylon(x, sz);
+    for (const y of [18, 23]) for (const o of [-6, 6]) box((-514 + sx - 9) / 2, GY + y - 0.8, sz + o, sx - 9 + 514, 0.06, 0.06, 0x2a2c30);
+    gb.box(sx - 9, sz - 11, sx + 6, sz + 11, GY, BLOCK_Y, K.PATH, 0xb3ad9f, K.CURB, 0x8f8c84); base(sx - 9, sz - 11, sx + 6, sz + 11, BLOCK_Y);
+    for (let k = 0; k < 3; k++) box(sx - 2, BLOCK_Y + 1.5, sz - 7 + k * 7, 3, 3, 2.4, 0x6c7378);
+    for (const [ax0, az0, ax1, az1] of [[sx - 9, sz - 11, sx + 6, sz - 10.9], [sx - 9, sz + 10.9, sx + 6, sz + 11], [sx - 9, sz - 11, sx - 8.9, sz + 11], [sx + 5.9, sz - 11, sx + 6, sz + 11]]) fence(ax0, az0, ax1, az1);
+    for (const [lx, lz] of [[x0 + 20, z1 - 6], [x1 - 20, z1 - 6], [x0 + 6, z0 + 30], [-600, z1 - 6]]) props.add('lamp', lx, BLOCK_Y, lz, 0, 1);
+  }
+
+  // ---------------- petrol stations: pumps at the kerb, a canopy and a small shop
+  for (const PS of SITES.stations) {
+    const F = { ax: PS.ax, front: PS.c + PS.side * HALF_ROAD, sgn: PS.side };
+    { const p = P2(F, PS.a - 20, 0), q = P2(F, PS.a + 20, 28); gb.box(Math.min(p.x, q.x), Math.min(p.z, q.z), Math.max(p.x, q.x), Math.max(p.z, q.z), GY, BLOCK_Y, K.PARKING, 0x77777a, K.CURB, 0xb8b4aa); base(p.x, p.z, q.x, q.z, BLOCK_Y); }
+    for (const a of [PS.a - 8, PS.a, PS.a + 8]) { const p = P2(F, a, 1.4); box(p.x, BLOCK_Y + 0.8, p.z, 0.9, 1.6, 0.9, a === PS.a ? 0xc2463b : 0xf0eee6); }
+    { const p = P2(F, PS.a, 3.5); const sxw = PS.ax === 'x' ? 26 : 8, szw = PS.ax === 'x' ? 8 : 26; box(p.x, BLOCK_Y + 5.2, p.z, sxw, 0.6, szw, 0xf0eee6); box(p.x, BLOCK_Y + 4.75, p.z, sxw + 0.1, 0.3, szw + 0.1, 0xc2463b); }
+    for (const a of [PS.a - 11, PS.a + 11]) for (const d of [1, 6]) { const p = P2(F, a, d); box(p.x, BLOCK_Y + 2.5, p.z, 0.35, 5, 0.35, 0xd8d6d0); }
+    { const p = P2(F, PS.a + 18, 1); box(p.x, BLOCK_Y + 4, p.z, 0.3, 8, 0.3, 0x5c6066); box(p.x, BLOCK_Y + 7.4, p.z, 0.4, 1.6, 2.4, 0xc2463b); }
+    build(F, PS.a - 6, 4, 14, 3, 1, S(FAC.white, TRIM.red, 3, 'flat', { shop: true }), 'Petrol Station', `${pick(FIRST)} Petrol`, true);
+    if (R() < 0.7) { const c = P2(F, PS.a - 15, 20); parked.push({ x: c.x, z: c.z, rot: facing(F) }); }
+    props.add('lamp', P2(F, PS.a + 20, 26).x, BLOCK_Y, P2(F, PS.a + 20, 26).z, 0, 1);
   }
 
   // ---------------- farmland patchwork: fields aligned with the roads, hedgerows, pastures, orchards, woods

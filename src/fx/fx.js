@@ -281,6 +281,12 @@ export class FX {
         6 + rand() * 6, size * 0.8, size * (2 + rand() * 1.5), [0.74, 0.69, 0.6, 0.7], [0.82, 0.79, 0.74, 0], 0.9, 0.6);
     }
   }
+  /** a puff of white steam (cooling towers) */
+  steam(x, y, z, size, n = 2, grey = 0.93) {
+    for (let i = 0; i < n; i++)
+      this.smoke.emit(x + (rand() - 0.5) * size * 0.7, y, z + (rand() - 0.5) * size * 0.7, 0.7 + rand() * 0.5, 2.2 + rand() * 1.4, 0.2 + rand() * 0.3,
+        9 + rand() * 5, size * 0.8, size * 2.6, [grey, grey, grey + 0.02, 0.5], [grey + 0.04, grey + 0.04, grey + 0.05, 0], 0.3, 0.9);
+  }
   chips(pos, color, n, strength) { this.chipsSys.spawn(pos, color, n, Math.min(30, strength)); }
 
   update(dt) {

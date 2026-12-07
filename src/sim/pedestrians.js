@@ -453,6 +453,36 @@ export class Pedestrians {
     this.turn(i); this.zt[i] = 0.5; this.hunt(i);
   }
 
+  /** someone out of sight who can be moved somewhere else without anybody noticing */
+  recruit(x, z) {
+    let pick = -1;
+    for (let k = 0; k < 400; k++) {
+      const i = (rand() * this.count) | 0;
+      if (this.zom[i] !== HUMAN || (this.state[i] !== WALK && this.state[i] !== WAIT) || this.hb[i] >= 0 || this.task[i] !== T_NONE) continue;
+      pick = i;
+      if (!this.game.isVisible(this.x[i], this.z[i])) break;
+    }
+    return pick;
+  }
+  /** a person appears at (x, z) - a driver getting out - and looks for a roof */
+  placeHuman(x, z) {
+    const i = this.recruit(x, z); if (i < 0) return -1;
+    let near = 0, nd = 1e9;
+    this.nodes.forEach((n, k) => { const d = Math.hypot(n.x - x, n.z - z); if (d < nd) { nd = d; near = k; } });
+    this.x[i] = x; this.z[i] = z; this.vx[i] = 0; this.vz[i] = 0;
+    this.link[i] = this.nodes[near].links[(rand() * this.nodes[near].links.length) | 0];
+    this.confine(i);
+    this.panic[i] = 0; this.alarm[i] = 0;
+    this.seekShelter(i);
+    return i;
+  }
+  /** a body at (x, z) gets up again */
+  riseAt(x, z) {
+    const i = this.recruit(x, z); if (i < 0) return -1;
+    this.makeZombie(i, x, z);
+    return i;
+  }
+
   /** turn pedestrian i into a zombie right away (placed by the player) */
   makeZombie(i, x, z) {
     let near = 0, nd = 1e9;

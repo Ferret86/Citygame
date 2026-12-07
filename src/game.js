@@ -6,6 +6,7 @@ import { generateCity } from './world/city.js';
 import { Traffic } from './sim/traffic.js';
 import { Pedestrians } from './sim/pedestrians.js';
 import { Survival } from './sim/survival.js';
+import { Military } from './sim/military.js';
 import { Climate } from './sim/climate.js';
 import { Weather } from './fx/weather.js';
 import { Physics } from './sim/physics.js';
@@ -68,6 +69,8 @@ export class Game {
     this.peds.build(this.scene);
     this.climate = new Climate(this);
     this.weather = new Weather(this.scene);
+    this.military = new Military(this);
+    this.military.build(this.scene);
     this.survival = new Survival(this);
     this.survival.reset();
     this.post = new Post(this.renderer, this.scene, this.camera);
@@ -97,7 +100,7 @@ export class Game {
     this.tool = 'inspect';
     this.speed = 1;
     this.flash = 0;
-    this.stats = { damage: 0, cars: 0, trees: 0, down: 0, tallDown: 0, pieces: 0, crashes: 0, zombies: 0, infected: 0, roadkill: 0, loots: 0, shot: 0, overrun: 0, melee: 0, rounds: 0, mercy: 0, chopped: 0, sickDeaths: 0, harvests: 0, dry: 0, bogged: 0, offroad: 0, escaped: 0 };
+    this.stats = { damage: 0, cars: 0, trees: 0, down: 0, tallDown: 0, pieces: 0, crashes: 0, zombies: 0, infected: 0, roadkill: 0, loots: 0, shot: 0, overrun: 0, melee: 0, rounds: 0, mercy: 0, chopped: 0, sickDeaths: 0, harvests: 0, dry: 0, bogged: 0, offroad: 0, escaped: 0, refuels: 0, siphoned: 0, turnedBack: 0, sheltered: 0, shotDrivers: 0, breakouts: 0, soldiersLost: 0 };
     this.ui = new UI(this);
     this.setupInput();
     this.resize();
@@ -436,6 +439,7 @@ export class Game {
     this.props.reset();
     this.traffic.reset();
     this.peds.reset();
+    this.military.reset();
     this.survival.reset();
     this.fx.clear();
     for (const p of this.projectiles) this.scene.remove(p.mesh);
@@ -583,6 +587,7 @@ export class Game {
       this.traffic.update(dt);
       this.peds.update(dt);
       this.survival.update(dt);
+      this.military.update(dt);
       this.fx.update(dt);
       this.updateLaser(dt);
     } else { this.audio.laser(false); this.beam.visible = false; }

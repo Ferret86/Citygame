@@ -21,7 +21,7 @@ export class CameraRig {
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
     this.goal.x += dx * c + dz * s;
     this.goal.z += -dx * s + dz * c;
-    const lim = WORLD_HALF - 150;
+    const lim = WORLD_HALF - 60;
     this.goal.x = THREE.MathUtils.clamp(this.goal.x, -lim, lim);
     this.goal.z = THREE.MathUtils.clamp(this.goal.z, -lim, lim);
   }
