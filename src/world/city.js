@@ -18,6 +18,15 @@ export function generateCity(game, seed = 7) {
   const R = mulberry32(seed);
   const gb = new GroundBuilder();
   const bs = game.buildings, props = game.props, st = props.statics;
+  // remember solid static boxes (hedges, walls, sheds) so that cars driving off-road go round them
+  const barriers = [], stAdd = st.add.bind(st);
+  st.add = (geo, o = {}) => {
+    if (geo === BOX && o.pos && o.scale) {
+      const [sx, sy, sz] = o.scale, y0 = o.pos[1] - sy / 2, y1 = o.pos[1] + sy / 2;
+      if (y1 > 0.75 && y0 < 0.6 && sy > 0.5) barriers.push([o.pos[0], o.pos[2], sx, sz, o.rot ? o.rot[1] : 0]);
+    }
+    return stAdd(geo, o);
+  };
   const parked = [];
   const pick = (a) => a[Math.floor(R() * a.length)];
   const nameOf = (kind) => `${pick(FIRST)} ${kind}`;
@@ -390,6 +399,17 @@ export function generateCity(game, seed = 7) {
 
   game.blocks = blocks;
   game.parkedSpots = parked;
+  st.add = stAdd;
+  const T = game.terrain = gb.raster(WORLD_HALF, 2);
+  T.solid = new Uint8Array(T.n * T.n);
+  for (const [x, z, sx, sz, r] of barriers) {
+    const cs = Math.cos(r), sn = Math.sin(r);
+    for (let u = -sx / 2; u <= sx / 2 + 0.01; u += Math.min(0.7, sx)) for (let v = -sz / 2; v <= sz / 2 + 0.01; v += Math.min(0.7, sz)) {
+      const px = x + u * cs + v * sn, pz = z - u * sn + v * cs;
+      const i = Math.floor((px + T.half) / T.res), j = Math.floor((pz + T.half) / T.res);
+      if (i >= 0 && j >= 0 && i < T.n && j < T.n) T.solid[i + j * T.n] = 1;
+    }
+  }
   const ground = gb.build();
   return ground;
 }

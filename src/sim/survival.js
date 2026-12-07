@@ -142,6 +142,7 @@ export class Survival {
     if (this.alert) return;
     this.alert = true;
     this.game.traffic.target = Math.round(this.game.traffic.baseTarget * 0.3);
+    this.game.traffic.onAlert();
     this.game.ui.toast('Emergency broadcast: stay indoors, head for the camps', 'boom');
   }
 

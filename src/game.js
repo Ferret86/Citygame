@@ -97,7 +97,7 @@ export class Game {
     this.tool = 'inspect';
     this.speed = 1;
     this.flash = 0;
-    this.stats = { damage: 0, cars: 0, trees: 0, down: 0, tallDown: 0, pieces: 0, crashes: 0, zombies: 0, infected: 0, roadkill: 0, loots: 0, shot: 0, overrun: 0, melee: 0, rounds: 0, mercy: 0, chopped: 0, sickDeaths: 0, harvests: 0 };
+    this.stats = { damage: 0, cars: 0, trees: 0, down: 0, tallDown: 0, pieces: 0, crashes: 0, zombies: 0, infected: 0, roadkill: 0, loots: 0, shot: 0, overrun: 0, melee: 0, rounds: 0, mercy: 0, chopped: 0, sickDeaths: 0, harvests: 0, dry: 0, bogged: 0, offroad: 0, escaped: 0 };
     this.ui = new UI(this);
     this.setupInput();
     this.resize();

@@ -235,9 +235,11 @@ export class UI {
       this.s.zom.parentNode.title = `Zombies: ${P.zombies - P.lurking} walking, ${P.lurking} playing dead, ${turning} turning, ${P.dead} destroyed`;
     } else this.s.zom.parentNode.style.display = 'none';
     this.s.panic.textContent = [g.peds.panicking ? `${g.peds.panicking} fleeing` : '', g.peds.hiding ? `${g.peds.hiding} hidden` : ''].filter(Boolean).join(' · ');
-    this.s.cars.textContent = g.traffic.cars.length;
-    const crashed = g.traffic.cars.filter((c) => c.crashed).length;
-    this.s.carpanic.textContent = [g.traffic.fleeing ? `${g.traffic.fleeing} fleeing` : '', crashed ? `${crashed} crashed` : ''].filter(Boolean).join(' · ');
+    const TC = g.traffic.cars;
+    let crashed = 0, left = 0, off = 0;
+    for (const c of TC) { if (c.crashed) crashed++; else if (c.abandoned) left++; else if (c.off) off++; }
+    this.s.cars.textContent = TC.length - crashed - left;
+    this.s.carpanic.textContent = [g.traffic.fleeing ? `${g.traffic.fleeing} fleeing` : '', off ? `${off} off-road` : '', crashed ? `${crashed} crashed` : '', left ? `${left} abandoned` : ''].filter(Boolean).join(' · ');
     this.s.bld.textContent = bs.list.filter((b) => !b.collapsed).length;
     this.s.dest.textContent = g.destruction.toFixed(1) + '%';
     this.s.meter.style.width = Math.min(100, g.destruction) + '%';

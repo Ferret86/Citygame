@@ -7,6 +7,23 @@ import { rand } from '../util/rng.js';
 import { SpatialHash } from '../util/spatial.js';
 import { FX_LAYER } from '../shared.js';
 import { roadNet } from '../world/outskirts.js';
+import { K } from '../world/ground.js';
+
+const DAY = 480;          // seconds per in-game day (as in survival.js)
+const TANK_DAYS = 0.8;    // a full tank lasts this many days of steady driving
+// how a vehicle copes with the ground it drives on: speed factor and chance per second of bogging down
+const PAVED = { v: 1, bog: 0 };
+const TERRAIN = [];
+for (const k of [K.ASPHALT, K.SIDEWALK, K.PLAZA, K.MARK, K.PARKING, K.CURB, K.YMARK, K.COURT]) TERRAIN[k] = PAVED;
+TERRAIN[K.PATH] = { v: 0.8, bog: 0.002 };
+TERRAIN[K.GRASS] = { v: 0.6, bog: 0.006 };
+TERRAIN[K.FIELD] = { v: 0.45, bog: 0.02 };
+TERRAIN[K.SOIL] = { v: 0.45, bog: 0.025 };
+TERRAIN[K.HEDGE] = { v: 0.3, bog: 0.04 };
+TERRAIN[K.SAND] = { v: 0.35, bog: 0.05 };
+TERRAIN[K.WATER] = { v: 0, bog: 1 };
+const OFFS = [0, 0.35, -0.35, 0.75, -0.75, 1.2, -1.2, 1.8, -1.8, 2.6, -2.6];
+const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
 const Y = new THREE.Vector3(0, 1, 0);
@@ -167,8 +184,8 @@ export class Traffic {
   build(scene) {
     const mat = tintMaterial({ roughness: 0.45, metalness: 0.15, snow: 0.35 });
     this.types = [
-      { geo: carGeometry(), n: 700, len: 4.4, half: [0.9, 0.75, 2.1], off: 0.75, vmax: 13 },
-      { geo: vanGeometry(), n: 50, len: 6.6, half: [1.05, 1.5, 3.2], off: 1.5, vmax: 10 },
+      { geo: carGeometry(), n: 700, len: 4.4, half: [0.9, 0.75, 2.1], off: 0.75, vmax: 13, tank: 50 },
+      { geo: vanGeometry(), n: 50, len: 6.6, half: [1.05, 1.5, 3.2], off: 1.5, vmax: 10, tank: 80 },
     ];
     let glowN = 0;
     for (const t of this.types) {
@@ -230,6 +247,7 @@ export class Traffic {
       this.place(car);
       this.parked.push(car);
     }
+    this.fuelPool = 0;
     this.target = Math.round(150 / this.cityShare);
     this.baseTarget = this.target;
     for (let k = 0; k < this.target; k++) this.spawn(true);
@@ -251,10 +269,12 @@ export class Traffic {
     const T = this.types[type];
     return { uid: this.uidSeq = (this.uidSeq || 0) + 1, type, t, idx, color: c, x: 0, y: 0, z: 0, heading: 0, v: 0, edge: null, s: 0, turn: null, next: null,
       blocked: 0, stuck: 0, blocker: null, alive: true, parked: false, hl: T.half[2], hw: T.half[0],
-      panic: 0, reckless: false, fx: 0, fz: 0, crashed: false, crashT: 0, lastUturn: -99 };
+      panic: 0, reckless: false, fx: 0, fz: 0, crashed: false, crashT: 0, lastUturn: -99,
+      tank: T.tank, fuel: T.tank * (0.15 + rand() * 0.85), off: null, bogged: false, abandoned: false, leaving: false };
   }
 
   spawn(initial = false) {
+    if (this.apoc && this.fuelPool < 5) return null; // the pumps are dry: nobody else gets on the road
     const type = rand() < 0.14 ? 1 : 0;
     for (let tries = 0; tries < 20; tries++) {
       const e = this.pickEdge();
@@ -266,6 +286,7 @@ export class Traffic {
       if (!initial && this.game.isVisible(x, z)) continue;
       const car = this.alloc(type); if (!car) return null;
       car.edge = e; car.s = s; car.v = initial ? 8 : 4; car.vmax = this.types[type].vmax * (0.85 + rand() * 0.3);
+      if (this.apoc) { car.fuel = Math.min(this.fuelPool, car.tank * (0.1 + rand() * 0.5)); this.fuelPool -= car.fuel; car.leaving = rand() < 0.8; }
       car.next = this.pickNext(e, car);
       Traffic.onEdge(e, s, car); car.heading = car.h;
       e.cars.push(car);
@@ -306,6 +327,12 @@ export class Traffic {
       const safe = opts.filter((o) => this.danger(o.to) < 0.15);
       if (safe.length) opts = safe;
       else return opts.reduce((a, b) => (this.danger(a.to) < this.danger(b.to) ? a : b));
+    }
+    // the world has ended: most drivers try to get out of town
+    if (c && c.leaving) {
+      let best = opts[0], bd = -1e9;
+      for (const o of opts) { const d = Math.max(Math.abs(o.to.x), Math.abs(o.to.z)) + rand() * 40 - this.danger(o.to) * 200; if (d > bd) { bd = d; best = o; } }
+      return best;
     }
     // prefer going straight
     const straight = opts.find((o) => o.dx === e.dx && o.dz === e.dz);
@@ -423,7 +450,7 @@ export class Traffic {
 
   /** turn back into the opposite lane if it is free */
   uTurn(c) {
-    if (c.turn || !c.edge.rev || this.time - c.lastUturn < 6) return false;
+    if (c.turn || c.off || !c.edge.rev || this.time - c.lastUturn < 6) return false;
     const r = c.edge.rev, ns = Math.max(0, r.len - c.s);
     const x = r.sx + r.dx * ns, z = r.sz + r.dz * ns;
     const cars = this.cars;
@@ -450,6 +477,7 @@ export class Traffic {
       c.panic = 12 + worst * 12;
       c.reckless = rand() < Math.min(0.45, 0.15 + worst * 0.25); // some drivers lose it
     }
+    if (c.off) return;
     // driving towards the danger: turn around, or at least pick another exit
     const dx = inc.x - c.x, dz = inc.z - c.z, d = Math.hypot(dx, dz) || 1;
     const toward = (dx * Math.sin(c.heading) + dz * Math.cos(c.heading)) / d;
@@ -498,7 +526,7 @@ export class Traffic {
     this.time += dt;
     const cars = this.cars;
     for (const e of this.edges) e.cars.length = 0;
-    for (const c of cars) if (!c.turn) c.edge.cars.push(c);
+    for (const c of cars) if (!c.turn && !c.off) c.edge.cars.push(c);
     for (const e of this.edges) if (e.cars.length > 1) e.cars.sort((a, b) => a.s - b.s);
     const turning = new Map();
     for (const c of cars) if (c.turn) { const k = c.turn.next.id; if (!turning.has(k)) turning.set(k, []); turning.get(k).push(c); }
@@ -521,14 +549,16 @@ export class Traffic {
     let fleeing = 0;
     for (const c of cars) {
       if (!c.alive) continue;
-      if (c.crashed) {
-        // stays where it is and blocks the lane until it is towed away
+      if (c.crashed || c.abandoned) {
+        // stays where it is and blocks the lane until it is towed away (nobody tows anything after the end)
         c.crashT += dt;
-        this.hazard(c);
-        if (c.crashT > 150 && !this.game.isVisible(c.x, c.z)) this.despawn(c);
+        if (c.crashed) this.hazard(c);
+        if (c.crashT > 150 && !this.apoc && !this.game.isVisible(c.x, c.z)) this.despawn(c);
         continue;
       }
       if (c.panic > 0) { c.panic -= dt; fleeing++; } else c.reckless = false;
+      this.burn(c, dt);
+      if (c.off) { this.driveOff(c, dt); if (c.panic > 0) fleeing++; continue; }
       if (((this.frame + c.uid) & 7) === 0 && this.game.incidents.length) this.perceive(c);
       const reck = c.reckless && c.panic > 0;
       const len = c.hl * 2;
@@ -576,7 +606,7 @@ export class Traffic {
       const hit = this.scan(c, look, reck);
       if (hit - 1.6 < gap) gap = hit - 1.6;
       // speed control: brake to stop within the free gap
-      const vmax = c.vmax * (c.panic > 0 ? 1.4 : 1) * (c.turn ? Math.min(c.turn.from.speed, c.turn.next.speed, 1) : c.edge.speed);
+      const vmax = (c.fuel > 0 ? c.vmax : 0) * (c.panic > 0 ? 1.4 : 1) * (c.turn ? Math.min(c.turn.from.speed, c.turn.next.speed, 1) : c.edge.speed);
       const desired = Math.min(vmax, Math.sqrt(Math.max(0, gap - 1.0) * 2 * 7));
       if (c.v < desired) c.v = Math.min(desired, c.v + (c.panic > 0 ? 6 : 4) * dt);
       else c.v = Math.max(desired, c.v - (reck ? 7 : 16) * dt);
@@ -585,16 +615,22 @@ export class Traffic {
       // stuck handling
       if (c.v < 0.2) {
         c.stuck += dt;
-        if (c.blockKind === 1 || (c.blockKind === 3 && c.blocker && c.blocker.crashed)) c.blocked += dt;
+        if (c.blockKind === 1 || (c.blockKind === 3 && c.blocker && (c.blocker.crashed || c.blocker.abandoned))) c.blocked += dt;
       } else { c.stuck = 0; c.blocked = 0; }
-      if (c.blocked > 3 && !c.turn) this.uTurn(c);
-      if (c.stuck > 40 && !this.game.isVisible(c.x, c.z)) { this.despawn(c); continue; }
+      if (c.fuel <= 0 && c.v < 0.1) { this.abandon(c); continue; } // ran dry: left where it stopped
+      // desperate drivers leave the road when it is blocked or jammed
+      const desperate = c.panic > 0 || this.apoc;
+      if (c.blocked > 3 && !c.turn) { if (!this.uTurn(c) && desperate) this.goOff(c); }
+      else if (!c.turn && c.blockKind && ((c.panic > 0 && c.stuck > 8) ||
+        (this.apoc && c.stuck > 20 && (c.blockKind !== 3 || !c.blocker || c.blocker.stuck > 20 || c.blocker.abandoned || c.blocker.off)))) this.goOff(c);
+      if (c.off) { this.place(c); continue; }
+      if (c.stuck > 40 && !this.apoc && !this.game.isVisible(c.x, c.z)) { this.despawn(c); continue; }
 
       // integrate along the route
       if (!c.turn) {
         c.s += c.v * dt;
         const e = c.edge;
-        if (c.s >= e.len && e.to.rim && !this.game.isVisible(c.x, c.z)) { this.despawn(c); continue; } // drives off the map
+        if (c.s >= e.len && e.to.rim && !this.game.isVisible(c.x, c.z)) { if (this.apoc) this.game.stats.escaped++; this.despawn(c); continue; } // drives off the map
         if (c.s >= e.len) {
           c.turn = this.turnOf(c);
           c.turn.u = (c.s - e.len) / c.turn.len;
@@ -626,11 +662,13 @@ export class Traffic {
     }
     this.fleeing = fleeing;
     for (let k = cars.length - 1; k >= 0; k--) if (!cars[k].alive) cars.splice(k, 1);
-    if (cars.length < this.target && rand() < dt * 3) this.spawn(false);
-    else if (cars.length > this.target && rand() < dt * 0.6) {
+    let active = 0;
+    for (const c of cars) if (!c.crashed && !c.abandoned) active++;
+    if (active < this.target && rand() < dt * 3) this.spawn(false);
+    else if (active > this.target && rand() < dt * 0.6) {
       // people stop driving: cars quietly leave the streets where nobody's looking
       const c = cars[(rand() * cars.length) | 0];
-      if (c && !c.crashed && !this.game.isVisible(c.x, c.z)) this.despawn(c);
+      if (c && !c.crashed && !c.abandoned && !this.game.isVisible(c.x, c.z)) this.despawn(c);
     }
     // signal bulbs
     const ph = Math.floor(this.time * 4);
@@ -653,6 +691,193 @@ export class Traffic {
     this.headGlow.flush(); this.tailGlow.flush();
   }
 
+  get apoc() { return !!(this.game.survival && this.game.survival.alert); }
+
+  /** the emergency broadcast: petrol stations stop pumping, many drivers try to get out of town */
+  onAlert() {
+    this.fuelPool = 2400; // what is left in jerrycans and the odd tank people still get at
+    for (const c of this.cars) if (!c.crashed && !c.abandoned && rand() < 0.7) c.leaving = true;
+  }
+
+  burn(c, dt) {
+    if (c.fuel <= 0) return;
+    const load = Math.abs(c.v) > 0.3 ? 0.35 + 0.65 * Math.min(1.5, Math.abs(c.v) / 12) : 0.12;
+    c.fuel -= (c.tank / (DAY * TANK_DAYS)) * dt * load * (c.off ? 1.8 : 1);
+    if (c.fuel < c.tank * 0.1 && !this.apoc) c.fuel = c.tank; // fills up at a petrol station (while they still pump)
+    if (c.fuel < 0) c.fuel = 0;
+  }
+
+  abandon(c) {
+    if (c.abandoned) return;
+    c.abandoned = true; c.v = 0; c.crashT = 0; c.panic = 0; c.reckless = false;
+    this.release(c);
+    const gi = c.t.glowBase + c.idx;
+    this.headGlow.hide(gi); this.tailGlow.hide(gi);
+    if (c.fuel <= 0) this.game.stats.dry++;
+  }
+
+  // ------------------------------------------------------------ off-road
+  gKind(x, z) {
+    const T = this.game.terrain; if (!T) return K.ASPHALT;
+    const i = Math.floor((x + T.half) / T.res), j = Math.floor((z + T.half) / T.res);
+    return i < 0 || j < 0 || i >= T.n || j >= T.n ? K.GRASS : T.kind[i + j * T.n];
+  }
+  gTop(x, z) {
+    const T = this.game.terrain; if (!T) return 0;
+    const i = Math.floor((x + T.half) / T.res), j = Math.floor((z + T.half) / T.res);
+    return i < 0 || j < 0 || i >= T.n || j >= T.n ? -0.06 : Math.max(-0.06, T.top[i + j * T.n]);
+  }
+  /** can a car be here at all? (not in a house, a lake, a rubble heap or a tree) */
+  passable(x, z) {
+    const W = WORLD_HALF - 3;
+    if (x < -W || x > W || z < -W || z > W) return false;
+    const T = this.game.terrain;
+    if (T) { const c = Math.floor((x + T.half) / T.res) + Math.floor((z + T.half) / T.res) * T.n; if (T.kind[c] === K.WATER || T.solid[c]) return false; }
+    const b = this.game.tileMap(x, z); if (b && !b.collapsed) return false;
+    if (this.game.rubble.pile(x, z) > 0.7) return false;
+    let tree = false;
+    this.game.props.query(x, z, 1.6, (p) => { if (p.kind === 'tree' || p.kind === 'pine') tree = true; });
+    return !tree;
+  }
+  carNear(x, z, c, r) {
+    const cars = this.cars;
+    return this.hash.query(x, z, r, (k) => { const o = cars[k]; return o && o !== c && Math.hypot(o.x - x, o.z - z) < r; });
+  }
+  overlapAny(c, x, z, h = c.heading) {
+    const cars = this.cars;
+    return this.hash.query(x, z, 6, (k) => { const o = cars[k]; return o && o !== c && obbOverlap(x, z, h, c.hl + 0.15, c.hw + 0.1, o.x, o.z, o.heading, o.hl, o.hw); });
+  }
+  wetness() {
+    const C = this.game.climate;
+    return C ? Math.min(1.5, C.wet + C.cover * 0.8) : 0;
+  }
+
+  /** leave the road: head across open ground, away from the danger (or out of town) */
+  goOff(c) {
+    this.release(c);
+    let ax = c.x - (c.panic > 0 ? c.fx : 0), az = c.z - (c.panic > 0 ? c.fz : 0);
+    if (Math.hypot(ax, az) < 5) { ax = Math.sin(c.heading); az = Math.cos(c.heading); }
+    const d = Math.hypot(ax, az), R = WORLD_HALF - 10;
+    const gx = Math.max(-R, Math.min(R, c.x + (ax / d) * 2000)), gz = Math.max(-R, Math.min(R, c.z + (az / d) * 2000));
+    c.off = { gx, gz, t: 0, st: 0, stall: 0, back: c.blockKind === 3 ? 0.9 : 0, bogT: 0, join: null, from: c.edge, free: 0, h: c.heading };
+    c.turn = null; c.turnCache = null; c.stuck = 0; c.blocked = 0;
+    this.game.stats.offroad++;
+  }
+
+  /** pick a heading: open ground towards the goal, avoiding houses, water, trees, cars and soft fields */
+  steerOff(c) {
+    const o = c.off, wet = this.wetness();
+    const gx = o.join ? o.join.x : o.gx, gz = o.join ? o.join.z : o.gz;
+    const goalH = Math.atan2(gx - c.x, gz - c.z);
+    let best = c.heading, bs = -1e9, bf = 0;
+    for (const da of OFFS) {
+      const h = c.heading + da, sx = Math.sin(h), sz = Math.cos(h);
+      let free = 15, cost = 0;
+      for (let d = 2.5; d <= 15; d += 2.5) {
+        const x = c.x + sx * (d + c.hl * 0.5), z = c.z + sz * (d + c.hl * 0.5);
+        if (!this.passable(x, z) || !this.passable(x + sz * c.hw, z - sx * c.hw) || !this.passable(x - sz * c.hw, z + sx * c.hw) || this.carNear(x, z, c, 3.2)) { free = d - 2.5; break; }
+        const t = TERRAIN[this.gKind(x, z)] || TERRAIN[K.GRASS];
+        cost += (1 - t.v) + t.bog * 25 * (0.4 + wet);
+      }
+      const sc = Math.min(free, 12) * 1.4 + Math.cos(angDiff(goalH, h)) * (o.join ? 16 : 10) - cost * 1.2 - Math.abs(da) * 1.2;
+      if (sc > bs) { bs = sc; best = h; bf = free; }
+    }
+    o.h = best; o.free = bf;
+    if (bf < 1.5 && o.back <= 0) o.back = 1.2; // boxed in: back up a little
+  }
+
+  /** a lane close by that leads the right way: get back onto the road there */
+  findJoin(c) {
+    const o = c.off, goalH = Math.atan2(o.gx - c.x, o.gz - c.z), rub = this.game.rubble;
+    let best = null, bd = 1e9;
+    for (const e of this.edges) {
+      if (o.t < 15 && (e === o.from || e === (o.from && o.from.rev))) continue;
+      const s = (c.x - e.sx) * e.dx + (c.z - e.sz) * e.dz;
+      if (s < 2 || s > e.len - 16) continue;
+      const lat = (c.x - e.sx) * e.rx + (c.z - e.sz) * e.rz;
+      if (Math.abs(lat) > 16) continue;
+      const eh = Math.atan2(e.dx, e.dz);
+      if (Math.cos(angDiff(eh, c.heading)) < 0.2 || Math.cos(angDiff(eh, goalH)) < 0.2) continue;
+      if (this.danger(e.to) > 0.3) continue;
+      const js = s + 12, x = e.sx + e.dx * js, z = e.sz + e.dz * js;
+      if (rub.pile(x, z) > 0.3 || e.cars.some((q) => q.s > s - 8 && q.s < js + 12)) continue;
+      const sc = Math.abs(lat) - Math.cos(angDiff(eh, goalH)) * 6;
+      if (sc < bd) { bd = sc; best = { e, s: js, x, z }; }
+    }
+    o.join = best;
+  }
+
+  driveOff(c, dt) {
+    const o = c.off, G = this.game;
+    o.t += dt;
+    const sx = Math.sin(c.heading), sz = Math.cos(c.heading);
+    if (c.bogged) {
+      // wheels spinning in the mud
+      c.v = 0; o.bogT += dt;
+      if (c.fuel > 0 && rand() < dt * 3 && G.isVisible(c.x, c.z)) G.fx.dust(new THREE.Vector3(c.x - sx * c.hl, c.y + 0.4, c.z - sz * c.hl), 0.7, 1);
+      if (c.fuel > 0 && o.bogT > 5 && rand() < dt * 0.05) { c.bogged = false; o.bogT = 0; o.back = 1; c.y += 0.12; } // rocked it loose
+      else if (o.bogT > 22 || c.fuel <= 0) { G.stats.bogged++; this.abandon(c); }
+      this.place(c);
+      return;
+    }
+    if ((o.st -= dt) <= 0) {
+      o.st = 0.25 + rand() * 0.1;
+      if (o.t > 4 && !o.join && ((this.frame + c.uid) & 3) === 0) this.findJoin(c);
+      this.steerOff(c);
+    }
+    const T = TERRAIN[this.gKind(c.x, c.z)] || TERRAIN[K.GRASS];
+    if (o.back > 0) {
+      o.back -= dt;
+      c.v = c.fuel > 0 ? -2 : 0;
+      const h = c.heading - Math.max(-0.7 * dt, Math.min(0.7 * dt, angDiff(o.h, c.heading)));
+      const nx = c.x + Math.sin(h) * c.v * dt, nz = c.z + Math.cos(h) * c.v * dt;
+      if (this.passable(nx - Math.sin(h) * c.hl, nz - Math.cos(h) * c.hl) && !this.overlapAny(c, nx, nz, h)) { c.x = nx; c.z = nz; c.heading = h; } else { o.back = 0; c.v = 0; }
+    } else {
+      const dh = angDiff(o.h, c.heading);
+      const h0 = c.heading;
+      c.heading += Math.max(-1.4 * dt, Math.min(1.4 * dt, dh)) * Math.min(1, 0.35 + Math.abs(c.v) / 5);
+      let vT = c.fuel > 0 ? c.vmax * (c.panic > 0 ? 1.1 : 0.85) * Math.max(0.25, T.v) : 0;
+      vT = Math.min(vT, Math.sqrt(Math.max(0, o.free - 1.5) * 2 * 5));
+      if (Math.abs(dh) > 1.1) vT = Math.min(vT, 3);
+      // people in the way (the undead are fair game once the world has ended)
+      if (G.peds.anyNear(c.x + sx * (c.hl + 1.5), c.z + sz * (c.hl + 1.5), c.hw + 0.8, this.apoc || c.panic > 0) === 2) vT = 0;
+      c.v = c.v < vT ? Math.min(vT, Math.max(0, c.v) + 3 * dt) : Math.max(vT, c.v - 9 * dt);
+      const hx = Math.sin(c.heading), hz = Math.cos(c.heading);
+      const nx = c.x + hx * c.v * dt, nz = c.z + hz * c.v * dt;
+      if (!this.passable(nx + hx * c.hl, nz + hz * c.hl) || this.overlapAny(c, nx, nz)) { c.v = 0; o.st = 0; c.heading = h0; } else { c.x = nx; c.z = nz; }
+      // soft ground: the faster and the wetter, the likelier it bogs down
+      if (c.v > 2 && T.bog > 0 && rand() < dt * T.bog * (1 + this.wetness() * 3) * (c.v / 8)) {
+        c.bogged = true; o.bogT = 0; c.v = 0;
+        if (G.isVisible(c.x, c.z)) G.ui.toast('A car got stuck in the mud', 'info');
+      }
+    }
+    c.h = c.heading;
+    c.y = this.gTop(c.x, c.z) - (c.bogged ? 0.14 : 0);
+    if (Math.abs(c.v) < 0.2) o.stall += dt; else o.stall = 0;
+    if (o.stall > 12) {
+      if (this.apoc || c.fuel <= 0) { this.abandon(c); this.place(c); return; }
+      if (!G.isVisible(c.x, c.z)) { this.despawn(c); return; }
+    }
+    // reached the edge of the map: gone
+    const W = WORLD_HALF - 14;
+    if ((Math.abs(c.x) > W || Math.abs(c.z) > W) && !G.isVisible(c.x, c.z)) { if (this.apoc) G.stats.escaped++; this.despawn(c); return; }
+    // back onto a road
+    const J = o.join;
+    if (J) {
+      const e = J.e, s = (c.x - e.sx) * e.dx + (c.z - e.sz) * e.dz, lat = (c.x - e.sx) * e.rx + (c.z - e.sz) * e.rz;
+      const ang = Math.abs(angDiff(c.heading, Math.atan2(e.dx, e.dz)));
+      if (Math.abs(lat) < 0.9 && ang < 0.45 && s > 0 && s < e.len - 1 && !e.cars.some((q) => Math.abs(q.s - s) < 9)) {
+        c.off = null; c.edge = e; c.s = s; c.turn = null; c.turnCache = null; c.stuck = 0; c.blocked = 0;
+        c.next = this.pickNext(e, c);
+        Traffic.onEdge(e, s, c); c.heading = c.h; c.y = 0;
+      } else if (s > J.s - 4) {
+        const js = J.s + 10;
+        if (js < e.len - 2) { J.s = js; J.x = e.sx + e.dx * js; J.z = e.sz + e.dz * js; } else o.join = null;
+      }
+    }
+    this.place(c);
+  }
+
   despawn(c) {
     c.alive = false;
     this.release(c);
@@ -667,7 +892,7 @@ export class Traffic {
     c.t.mesh.setMatrixAt(c.idx, _m);
     c.t.dirty.mark(c.idx);
     const gi = c.t.glowBase + c.idx;
-    if (!c.parked) {
+    if (!c.parked && !c.abandoned) {
       const hx = Math.sin(c.heading), hz = Math.cos(c.heading);
       this.headGlow.set(gi, c.x + hx * 6, 0.05, c.z + hz * 6, 4, 0.55, c.heading, 1.7);
       this.tailGlow.set(gi, c.x - hx * 2.6, 0.05, c.z - hz * 2.6, 2.6, 0.5, c.heading, 0.8);

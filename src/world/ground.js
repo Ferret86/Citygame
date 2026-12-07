@@ -50,6 +50,31 @@ export class GroundBuilder {
       this._tri(p(r1, a0, y0), p(r1, a1, y1), p(r1, a1, y0), n, c, kind);
     }
   }
+  /** top-down raster of the ground: kind and height of the uppermost surface per cell (used by off-road driving) */
+  raster(half, res = 2) {
+    const n = Math.ceil((half * 2) / res), kind = new Uint8Array(n * n), top = new Float32Array(n * n).fill(-9);
+    const P = this.P, N = this.N, Kd = this.K;
+    for (let t = 0; t < P.length; t += 9) {
+      if (N[t + 1] < 0.5) continue; // walls and kerbs
+      const ax = P[t], ay = P[t + 1], az = P[t + 2], bx = P[t + 3], bz = P[t + 5], cx = P[t + 6], cz = P[t + 8];
+      const k = Kd[t / 3];
+      const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+      if (Math.abs(det) < 1e-9) continue;
+      const i0 = Math.max(0, Math.floor((Math.min(ax, bx, cx) + half) / res)), i1 = Math.min(n - 1, Math.floor((Math.max(ax, bx, cx) + half) / res));
+      const j0 = Math.max(0, Math.floor((Math.min(az, bz, cz) + half) / res)), j1 = Math.min(n - 1, Math.floor((Math.max(az, bz, cz) + half) / res));
+      for (let j = j0; j <= j1; j++) {
+        const z = (j + 0.5) * res - half;
+        for (let i = i0; i <= i1; i++) {
+          const x = (i + 0.5) * res - half;
+          const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det, l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det;
+          if (l1 < -1e-6 || l2 < -1e-6 || l1 + l2 > 1 + 1e-6) continue;
+          const c = i + j * n;
+          if (ay >= top[c] - 1e-4) { top[c] = ay; kind[c] = k; }
+        }
+      }
+    }
+    return { n, res, half, kind, top };
+  }
   build() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.P, 3));
