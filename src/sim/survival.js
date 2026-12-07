@@ -151,7 +151,7 @@ export class Survival {
     this.game.traffic.target = Math.round(this.game.traffic.baseTarget * 0.3);
     this.game.traffic.onAlert();
     this.game.military.onAlert();
-    this.game.ui.toast('Emergency broadcast: stay indoors, head for the camps', 'boom');
+    this.game.ui.radio('news', 'Emergency broadcast: stay indoors, head for the camps', true, 'boom');
   }
 
   /** where should person i go to hole up? */
@@ -220,7 +220,7 @@ export class Survival {
     const wrecked = pl.parts.some((b) => b.collapsed || b.intact < b.total * 0.55) || (towers.length && towers.every((t) => g.structs.integrity(t) < 0.5));
     if (wrecked || this.time > pl.downAt) {
       pl.on = false;
-      g.ui.toast(wrecked ? 'The power station is wrecked: blackout across the region' : 'The power station shuts down: nobody is left to run it', 'boom');
+      g.ui.radio('news', wrecked ? 'The power station is wrecked: blackout across the region' : 'The power station shuts down: nobody is left to run it', true, 'boom');
       for (const d of this.districts) { d.on = false; d.waterAt = Math.min(d.waterAt, this.time + DAY * (0.15 + rand() * 0.3)); }
       this.applyPower();
       return;
@@ -245,8 +245,8 @@ export class Survival {
     if (!this.alert && (g.stats.infected >= Math.max(40, P.count * 0.05) || this.time - this.outbreakT > DAY * 0.6)) this.raiseAlert();
     // the grid goes down district by district
     for (const d of this.districts) {
-      if (d.on && this.time > d.failAt) { d.on = false; g.ui.toast(`Power is out in the ${d.name} district`, 'warn'); this.applyPower(); }
-      if (d.water && this.time > d.waterAt) { d.water = false; g.ui.toast(`The taps run dry in the ${d.name} district`, 'warn'); }
+      if (d.on && this.time > d.failAt) { d.on = false; g.ui.radio('news', `Power is out in the ${d.name} district`, true, 'warn'); this.applyPower(); }
+      if (d.water && this.time > d.waterAt) { d.water = false; g.ui.radio('news', `The taps run dry in the ${d.name} district`, true, 'warn'); }
     }
     this.acc += dt;
     if (this.acc < 0.25) return;

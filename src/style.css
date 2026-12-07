@@ -164,6 +164,28 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 
 body.night .tool .ico { filter: none; }
 
+/* radio scanner */
+.radio { position: absolute; top: 72px; left: 14px; width: 330px; padding: 8px 10px 6px; }
+.r-head { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.r-head i { width: 18px; height: 18px; color: var(--accent); }
+.r-head b { font-size: 14px; font-weight: 900; }
+.r-new { margin-left: auto; background: var(--accent); color: #fff; border-radius: 20px; font-size: 11px; font-weight: 900; padding: 1px 7px; }
+.r-new.hidden { display: none; }
+.r-live { width: 8px; height: 8px; border-radius: 50%; background: #9aa; margin-left: 4px; }
+.radio:not(.collapsed) .r-live { margin-left: auto; }
+.radio.blip .r-live { animation: blip .6s ease; }
+@keyframes blip { 0% { background: #e3502f; box-shadow: 0 0 0 4px rgba(227,80,47,.25); } 100% { background: #9aa; box-shadow: none; } }
+.radio.collapsed { width: auto; }
+.radio.collapsed ul { display: none; }
+.radio ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 34vh; overflow-y: auto; scrollbar-width: thin; }
+.radio li { display: grid; grid-template-columns: 58px 50px 1fr auto; gap: 6px; padding: 4px 0; border-top: 1px dashed var(--line); font-size: 12px; line-height: 1.25; align-items: baseline; }
+.radio li time { color: var(--ink2); font-weight: 700; font-variant-numeric: tabular-nums; font-size: 11px; }
+.radio li em { font-style: normal; font-weight: 900; font-size: 10.5px; text-transform: uppercase; letter-spacing: .4px; }
+.radio li span { font-weight: 700; }
+.radio li .x { color: var(--ink2); font-size: 11px; }
+.ch-police em { color: #2f5fb3; } .ch-fire em { color: #c8452c; } .ch-army em { color: #5d6b2f; } .ch-news em { color: #7a5a2e; }
+.ch-civil em { color: #3f7f47; } .ch-weather em { color: #4a7fa0; } .ch-ems em { color: #b0306a; }
+
 /* ------------------------------------------------ small screens */
 @media (max-width: 900px) {
   .stats-panel { top: auto; bottom: 96px; left: 8px; right: 8px; }
@@ -172,6 +194,7 @@ body.night .tool .ico { filter: none; }
   .missions:not(.expanded) { }
   .hint { bottom: 146px; font-size: 12px; white-space: normal; width: max-content; max-width: 90vw; }
   .toasts { bottom: 186px; }
+  .radio { width: 280px; }
 }
 @media (max-width: 640px) {
   .time-panel { top: 8px; left: 8px; padding: 4px 6px; gap: 2px; }
@@ -181,6 +204,8 @@ body.night .tool .ico { filter: none; }
   .missions { top: 8px; right: 62px; width: 190px; padding: 8px 10px 4px; }
   .missions.collapsed { top: 150px; right: 8px; }
   .m-head b { font-size: 12px; }
+  .radio { top: 54px; left: 8px; width: calc(100vw - 16px); max-width: 360px; }
+  .radio.collapsed { width: auto; }
   .missions:not(.collapsed) { top: 150px; right: 8px; }
   .missions.collapsed { width: auto; }
   .toolbar { bottom: 8px; left: 8px; right: 8px; transform: none; overflow-x: auto; justify-content: flex-start; padding: 5px; scrollbar-width: none; }

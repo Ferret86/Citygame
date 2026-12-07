@@ -71,6 +71,7 @@ export class Military {
     // the rest wait between the tent rows for a ride out
     for (const z of [C.z0 + 19, C.gate - 4, C.gate + 4, C.z1 - 19]) for (let k = 0; k < 9; k++) this.camp.posts.push({ x: C.x0 + 26 + k * 4, z: z + (k % 2) * 1.2, h: rand() * 6.28, idle: true });
     this.blocks = [];
+    this.searchlights = []; this.floods = [];
     for (const ax of ['z', 'x']) for (const d of [-1, 1]) for (const c of [-128, 128]) {
       const a = d * SITES.block, x = ax === 'x' ? a : c, z = ax === 'x' ? c : a;
       const lanes = tr.edgesAt(x, z), out = lanes.find((l) => (ax === 'x' ? l.e.dx : l.e.dz) === d), inn = lanes.find((l) => l !== out);
@@ -91,7 +92,7 @@ export class Military {
   toast(key, text, kind = 'info', every = 20) {
     if (this.time - (this.lastToast[key] ?? -999) < every) return;
     this.lastToast[key] = this.time;
-    this.game.ui.toast(text, kind);
+    this.game.ui.radio('army', text, true, kind);
   }
 
   // ------------------------------------------------------------ events
@@ -99,7 +100,7 @@ export class Military {
     if (this.active) return;
     this.active = true;
     this.deployT = this.time + 14;
-    this.game.ui.toast('The army is on its way: every road out of the region will be closed', 'boom');
+    this.game.ui.radio('army', 'The army is on its way: every road out of the region will be closed', true, 'boom');
   }
   onBreakout(c) {
     if (!this.runners.includes(c)) this.runners.push(c);
@@ -159,7 +160,8 @@ export class Military {
     if (m.cargo.campStage && C.stage < 4) {
       C.stage++;
       this.buildCamp(C.stage);
-      if (C.stage === 1) this.game.ui.toast('The army is setting up camp by the south road', 'info');
+      if (C.stage === 1) this.game.ui.radio('army', 'The army is setting up camp by the south road', true);
+      else this.game.ui.radio('army', ['', '', 'Camp: tents are up, more troops arriving', 'Camp: watchtowers and fuel dump in place', 'Camp: helipad finished'][C.stage]);
     }
     for (let k = 0; k < m.cargo.soldiers; k++) { const q = this.addSoldier(c.x + (rand() - 0.5) * 4, c.z + (rand() - 0.5) * 4, 90); if (q) this.assignToCamp(q); }
     C.ammo += m.cargo.ammo; C.fuel += m.cargo.fuel;
@@ -242,7 +244,7 @@ export class Military {
       if (b.stage === 1) {
         b.out.e.block = b.out.s - 2; b.inn.e.block = b.inn.s - 2;
         const n = this.sealed;
-        this.game.ui.toast(n === this.blocks.length ? 'The cordon is closed: no road leads out of the region any more' : `Roadblock on the ${b.name}: ${n}/${this.blocks.length} roads closed`, n === this.blocks.length ? 'boom' : 'info');
+        this.game.ui.radio('army', n === this.blocks.length ? 'The cordon is closed: no road leads out of the region any more' : `Roadblock on the ${b.name}: ${n}/${this.blocks.length} roads closed`, true, n === this.blocks.length ? 'boom' : 'info');
       }
     }
     b.ammo += m.cargo.ammo;
@@ -335,6 +337,8 @@ export class Military {
     const hx = (Math.abs(cs) * w + Math.abs(sn) * d) / 2, hz = (Math.abs(sn) * w + Math.abs(cs) * d) / 2;
     this.solid(x - hx, z - hz, x + hx, z + hz);
   }
+  /** a searchlight on a watchtower, sweeping the ground in direction dir */
+  light(x, z, dir) { this.searchlights.push({ x, y: GY + 8.5, z, dir, arc: 0.85, reach: 36, speed: 0.3 + rand() * 0.25, ph: rand() * 6, target: -1 }); }
   sandbags(pb, x, z, w, d) {
     for (const [bx, bz, bw, bd] of [[x, z - d / 2, w, 0.7], [x, z + d / 2, w, 0.7], [x - w / 2, z, 0.7, d], [x + w / 2, z, 0.7, d]]) pb.box(bw, 1.1, bd, bx, GY + 0.55, bz, { color: SAND });
   }
@@ -372,8 +376,15 @@ export class Military {
       this.tent(pb, x1 - 12, C.gate + 4, 10, 16, 0, 0x6b6f4a); // command tent
       pb.box(0.12, 9, 0.12, x0 + 12, GY + 4.5, C.gate, { color: 0xd8d8d8 });
       pb.box(0.05, 1.2, 1.9, x0 + 12, GY + 8.3, C.gate + 1, { color: 0x3a6a3a });
+      // floodlight masts over the tent lines and the vehicle yard
+      for (const [fx, fz] of [[x0 + 14, C.gate - 10], [x0 + 14, C.gate + 10], [x0 + 43, C.gate], [x0 + 43, z0 + 19], [x0 + 43, z1 - 19]]) {
+        pb.box(0.18, 7, 0.18, fx, GY + 3.5, fz, { color: 0x55595e });
+        pb.box(1.1, 0.4, 0.5, fx, GY + 7.1, fz, { color: 0xfff6dc, emit: 3 });
+        this.floods.push({ x: fx, z: fz, r: 22 });
+      }
     } else if (stage === 3) {
       this.tower(pb, x0 + 4, z0 + 4); this.tower(pb, x1 - 4, z1 - 4);
+      this.light(x0 + 5.5, z0 + 5.5, Math.atan2(-1, -1)); this.light(x1 - 2.5, z1 - 2.5, Math.atan2(1, 1));
       for (let k = 0; k < 3; k++) pb.box(5, 1.2, 7, x1 - 8, GY + 0.6, z1 - 10 - k * 8.5, { color: 0x1d1e20 }); // fuel bladders
       for (let k = 0; k < 6; k++) pb.box(1.4, 0.8 + (k % 2) * 0.8, 1, x0 + 14 + (k % 3) * 2, GY + 0.4 + (k % 2) * 0.4, z1 - 8 - Math.floor(k / 3) * 2, { color: 0x4a5233 }); // ammo crates
       this.solid(x1 - 11, z1 - 31, x1 - 5, z1 - 6);
@@ -409,6 +420,7 @@ export class Military {
       const t = L(-16, b.side === 'left' ? 16 : -16); this.tent(pb, t.x, t.z, 6, 8, b.ax === 'x' ? Math.PI / 2 : 0);
     } else if (b.stage === 3) {
       const t = L(-9, -20); this.tower(pb, t.x, t.z);
+      this.light(t.x + 1.5, t.z + 1.5, this.outH(b));
       const t2 = L(-20, 18); this.tent(pb, t2.x, t2.z, 6, 8, b.ax === 'x' ? Math.PI / 2 : 0);
       for (let k = 0; k < 4; k++) { const p = L(-12 - (k % 2) * 1.6, 12 + Math.floor(k / 2) * 1.2); pb.box(1.4, 0.8, 1, p.x, GY + 0.4, p.z, { color: 0x4a5233 }); }
     }
@@ -420,7 +432,7 @@ export class Military {
     this.time += dt;
     const G = this.game, P = G.peds, tr = G.traffic;
     if (this.active && this.spawned < CONVOY && this.time > this.deployT) {
-      if (this.spawnTruck()) { this.spawned++; this.deployT = this.time + 5; if (this.spawned === 1) G.ui.toast('An army convoy is coming in on the south road', 'info'); }
+      if (this.spawnTruck()) { this.spawned++; this.deployT = this.time + 5; if (this.spawned === 1) G.ui.radio('army', 'An army convoy is coming in on the south road', true); }
     }
     for (let k = this.trucks.length - 1; k >= 0; k--) {
       const c = this.trucks[k];

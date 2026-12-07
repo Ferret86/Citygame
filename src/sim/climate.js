@@ -59,6 +59,13 @@ export class Climate {
       const r = rand();
       this.front = r < p * 0.25 ? 'storm' : r < p ? 'rain' : r < p + 0.25 ? 'cloudy' : 'clear';
       this.tOff = (rand() - 0.5) * 6;
+      const G = this.game;
+      if (G.started && G.ui && this.front !== this.lastFront) {
+        const cold = this.temp < 1;
+        const msg = { storm: 'Severe thunderstorm warning: lightning and heavy rain', rain: cold ? 'Snow is on the way' : 'Rain moving in over the region', cloudy: 'Clouding over, dry for now', clear: this.drought ? 'Clear skies, still no rain: high risk of grass fires' : 'Skies clearing' }[this.front];
+        G.ui.radio('weather', msg, this.front === 'storm');
+      }
+      this.lastFront = this.front;
     }
     let front = this.front;
     if (this.force) front = this.force === 'snow' ? 'rain' : this.force;

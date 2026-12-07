@@ -31,6 +31,7 @@ export const ICONS = {
   warn: s('<path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.2" r=".6" fill="currentColor"/>'),
   check: s('<path d="M5 12.5l4.2 4.2L19 7"/>', 'stroke-width="2.6"'),
   shield: s('<path d="M12 2.8l7.5 3v6.1c0 4.6-3.2 8.1-7.5 9.4-4.3-1.3-7.5-4.8-7.5-9.4V5.8z"/><path d="M8.5 12l2.4 2.4 4.6-4.8"/>'),
+  radio: s('<rect x="3" y="9" width="18" height="11.5" rx="2"/><path d="M7 9l9-5.5"/><circle cx="15.5" cy="14.7" r="2.6"/><path d="M6.5 13h3M6.5 16.5h3"/>'),
   flag: s('<path d="M5 21V4M5 4.5h11l-2 3.5 2 3.5H5"/>'),
   close: s('<path d="M6 6l12 12M18 6L6 18"/>'),
 };

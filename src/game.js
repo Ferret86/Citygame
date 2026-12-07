@@ -5,6 +5,7 @@ import { Rubble } from './world/rubble.js';
 import { Structures } from './world/structures.js';
 import { Scars } from './world/scars.js';
 import { Fire } from './sim/fire.js';
+import { NightLights } from './fx/lights.js';
 import { generateCity } from './world/city.js';
 import { Traffic } from './sim/traffic.js';
 import { Pedestrians } from './sim/pedestrians.js';
@@ -79,6 +80,7 @@ export class Game {
     this.military = new Military(this);
     this.military.build(this.scene);
     this.fire = new Fire(this);
+    this.lights = new NightLights(this, this.scene);
     this.survival = new Survival(this);
     this.survival.reset();
     this.post = new Post(this.renderer, this.scene, this.camera);
@@ -171,7 +173,7 @@ export class Game {
     const now = performance.now();
     if (!this.lastCrashToast || now - this.lastCrashToast > 4000) {
       this.lastCrashToast = now;
-      this.ui.toast('Car crash: the road is blocked', 'warn');
+      this.ui.radio('police', 'Car crash: the road is blocked', true, 'warn');
     }
   }
   // ------------------------------------------------------------ outbreak
@@ -216,18 +218,18 @@ export class Game {
     this.fx.chips(p, 0x9aa0a6, 3, 2);
     if (this.isVisible(x, z)) this.audio.thud(6);
     const now = performance.now();
-    if (!this.lastBreakToast || now - this.lastBreakToast > 8000) { this.lastBreakToast = now; this.ui.toast('Zombies are breaking into a building!', 'warn'); }
+    if (!this.lastBreakToast || now - this.lastBreakToast > 8000) { this.lastBreakToast = now; this.ui.radio('civil', 'Zombies are breaking into a building!', true, 'warn'); }
   }
   onParty(home, target, n) {
     this.stats.parties = (this.stats.parties || 0) + 1;
-    if (home.sv.camp && this.isVisible(home.sv.door.x, home.sv.door.z)) this.ui.toast(`${home.name}: ${n} survivors head out to loot ${target.name}`, 'info');
+    if (home.sv.camp) this.ui.radio('civil', `${home.name}: ${n} of us are heading out to ${target.name} for supplies`, this.isVisible(home.sv.door.x, home.sv.door.z));
   }
   onAbandon(b) {
     if (this.isVisible(b.sv.door.x, b.sv.door.z) || b.sv.camp) this.ui.toast(`${b.name} ran out of supplies. The survivors move on.`, 'warn');
   }
   onCampOverrun(b) {
     this.stats.overrun++;
-    this.ui.toast(`Camp ${b.name} has been overrun`, 'boom');
+    this.ui.radio('civil', `Camp ${b.name} has been overrun`, true, 'boom');
   }
   onGunshot(b, door, tx, tz, hit) {
     const from = new THREE.Vector3(door.x, this.rubble.get(door.x, door.z) + 1.4, door.z);
@@ -264,7 +266,7 @@ export class Game {
   onBuildingDown(b) {
     this.stats.down++;
     if (b.ny >= 10) this.stats.tallDown++;
-    this.ui.toast(`${b.name} has collapsed`, 'boom');
+    this.ui.radio('news', `${b.name} has collapsed`, true, 'boom');
   }
   onPropDestroyed(p) {
     if (p.chopped) { this.stats.chopped++; return; } // survivors cutting firewood
@@ -615,6 +617,7 @@ export class Game {
       this.survival.update(dt);
       this.military.update(dt);
       this.fire.update(dt);
+      this.lights.update(dt);
       this.fx.update(dt);
       this.updateLaser(dt);
     } else { this.audio.laser(false); this.beam.visible = false; }

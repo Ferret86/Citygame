@@ -199,7 +199,7 @@ export class Structures {
     if (failRow >= 0 && !g.down) {
       g.down = true;
       const G = this.game;
-      G.ui.toast(`The ${g.name} comes down`, 'boom');
+      G.ui.radio('news', `The ${g.name} comes down`, true, 'boom');
       G.audio.explosion(10, G.camDist({ x: g.cx, z: g.cz }));
       G.rig.addShake(1.2 * Math.max(0.1, 1 - G.camDist({ x: g.cx, z: g.cz }) / 600));
       G.fx.bigDust(new THREE.Vector3(g.cx, GY + 4, g.cz), 14);

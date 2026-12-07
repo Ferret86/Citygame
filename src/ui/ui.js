@@ -1,6 +1,7 @@
 import { ICONS } from './icons.js';
 import { TOOLS } from '../game.js';
 
+const CHANNEL = { police: 'Police', fire: 'Fire', army: 'Army', news: 'News', civil: 'CB', weather: 'Weather', ems: 'EMS' };
 const TOOL_ICON = { inspect: 'inspect', charge: 'charge', missile: 'missile', meteor: 'meteor', laser: 'laser', fire: 'fire', demolish: 'demolish', quake: 'quake', zombie: 'zombie', rebuild: 'rebuild' };
 
 function money(v) {
@@ -114,6 +115,19 @@ export class UI {
     this.hourSlider = this.settings.querySelector('#o-hour');
     this.hourSlider.oninput = (e) => { this.g.env.hour = +e.target.value; };
 
+    // radio: the scanner picks up police, fire brigade, army and news channels
+    this.radioP = this.el(`<div class="panel radio collapsed">
+      <div class="r-head"><i>${ICONS.radio}</i><b>Radio</b><span class="r-new hidden">0</span><span class="r-live"></span></div>
+      <ul id="r-list"></ul>
+    </div>`);
+    r.appendChild(this.radioP);
+    this.rList = this.radioP.querySelector('#r-list'); this.rNew = this.radioP.querySelector('.r-new'); this.unread = 0;
+    this.radioP.querySelector('.r-head').onclick = () => {
+      this.radioP.classList.toggle('collapsed');
+      this.unread = 0; this.rNew.classList.add('hidden');
+    };
+    if (innerWidth >= 1100) this.radioP.classList.remove('collapsed');
+
     // missions
     this.missions = this.el(`<div class="panel missions">
       <div class="m-head"><span class="m-badge">${this.done.size}</span><b>Demolition contracts</b></div>
@@ -179,7 +193,25 @@ export class UI {
     this.timePanel.querySelectorAll('[data-speed]').forEach((b) => b.classList.toggle('on', +b.dataset.speed === s));
   }
 
-  toast(text, kind = 'info') {
+  /** a message on one of the radio channels: police, fire, army, news, civil, weather */
+  radio(ch, text, toast = false, kind = 'info') {
+    const g = this.g, h = g.env ? g.env.hour : 12, day = g.climate ? g.climate.day + 1 : 1;
+    const ts = `D${day} ${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
+    const last = this.rList.firstElementChild;
+    if (last && last.dataset.t === text) { const n = +(last.dataset.n || 1) + 1; last.dataset.n = n; last.querySelector('.x').textContent = '×' + n; last.querySelector('time').textContent = ts; }
+    else {
+      const li = this.el(`<li class="ch-${ch}" data-t=""><time>${ts}</time><em>${CHANNEL[ch] || ch}</em><span></span><b class="x"></b></li>`);
+      li.dataset.t = text; li.querySelector('span').textContent = text;
+      this.rList.prepend(li);
+      while (this.rList.children.length > 60) this.rList.lastElementChild.remove();
+    }
+    if (this.radioP.classList.contains('collapsed')) { this.unread++; this.rNew.textContent = this.unread > 99 ? '99+' : this.unread; this.rNew.classList.remove('hidden'); }
+    this.radioP.classList.remove('blip'); void this.radioP.offsetWidth; this.radioP.classList.add('blip');
+    if (toast) this.toast(text, kind, false);
+  }
+
+  toast(text, kind = 'info', log = true) {
+    if (log && this.rList && this.g.started) this.radio(kind === 'boom' ? 'news' : kind === 'ok' ? 'civil' : 'news', text);
     const icon = kind === 'warn' ? ICONS.warn : kind === 'boom' ? ICONS.boom : kind === 'ok' ? ICONS.check : ICONS.flag;
     const t = this.el(`<div class="toast ${kind}"><i>${icon}</i><span>${text}</span></div>`);
     this.toasts.appendChild(t);

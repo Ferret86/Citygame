@@ -140,6 +140,13 @@ export class Fire {
     p.fire = { heat, fuel: (wood ? 30 : 50) + rand() * 35, fuel0: 0, wood, t: 0 };
     p.fire.fuel0 = p.fire.fuel;
     b.fireN = (b.fireN || 0) + 1;
+    const G = this.game, now = G.fire ? this.clock || 0 : 0;
+    const cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2;
+    this.reports = (this.reports || []).filter((r) => now - r.t < 90);
+    if (b.fireN === 1 && G.ui && G.started && !this.reports.some((r) => Math.hypot(r.x - cx, r.z - cz) < 120)) {
+      this.reports.push({ x: cx, z: cz, t: now });
+      G.ui.radio('fire', `Fire reported: ${b.name}${b.ny > 4 ? `, ${b.ny} floors` : ''}`);
+    }
     this.pieces.push(p);
     return true;
   }
@@ -207,7 +214,7 @@ export class Fire {
       if (L < 30) { this.ignitePoint(h.x, 1, h.z, 8, 0.8); return; }
       const r = Math.min(26, 5 + Math.sqrt(L) * 0.25);
       h.spend();
-      G.ui.toast(`The ${h.name} explodes`, 'boom');
+      G.ui.radio('fire', `The ${h.name} explodes`, true, 'boom');
       G.explode(new THREE.Vector3(h.x, h.y, h.z), r, 16 + r * 0.7);
       this.groundFire(h.x, h.z, r * 1.3, true);
       for (let k = 0; k < 4; k++) G.fx.fireAt(new THREE.Vector3(h.x + (rand() - 0.5) * r, 0.3, h.z + (rand() - 0.5) * r), 40 + rand() * 50, 1.4);
@@ -238,6 +245,7 @@ export class Fire {
       else this.groundFire(x, z, 4, false);
     }
     this.strike(tx, ty, tz);
+    if (G.started && rand() < 0.5) G.ui.radio('weather', best && by > 8 ? `Lightning strike on ${best.name}` : 'Lightning strike out in the fields');
   }
   strike(x, y, z) {
     const G = this.game;
@@ -265,6 +273,7 @@ export class Fire {
   // ------------------------------------------------------------ simulation
   update(dt) {
     const G = this.game;
+    this.clock = (this.clock || 0) + dt;
     if (this.boltT !== undefined && (this.boltT -= dt) <= 0 && this.bolt) this.bolt.visible = false;
     for (let i = this.later.length - 1; i >= 0; i--) { const l = this.later[i]; if ((l.t -= dt) <= 0) { this.later.splice(i, 1); l.fn(); } }
     // storms bring lightning
