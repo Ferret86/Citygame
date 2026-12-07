@@ -324,7 +324,8 @@ export class Traffic {
       this.pathPoint(c, d, P);
       const fx = P.x + Math.sin(P.h) * c.hl, fz = P.z + Math.cos(P.h) * c.hl;
       if (rub.pile(fx, fz) > 0.5) { c.blockKind = 1; return d; }
-      if (peds.anyNear(fx, fz, c.hw + 0.55, c.panic > 0)) { c.blockKind = 2; return d; }
+      const pk = peds.anyNear(fx, fz, c.hw + 0.55, c.panic > 0);
+      if (pk) { c.blockKind = pk === 1 ? 1 : 2; return d; } // a body in the road blocks it like debris
       let hit = null;
       H.query(P.x, P.z, 4, (k) => {
         const o = cars[k];

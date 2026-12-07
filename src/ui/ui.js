@@ -17,6 +17,7 @@ const MISSIONS = [
   { id: 'crash', text: 'Cause 5 traffic accidents', goal: 5, get: (g) => g.stats.crashes },
   { id: 'zombie', text: 'Release patient zero', goal: 1, get: (g) => g.stats.zombies },
   { id: 'infect', text: 'Infect 100 citizens', goal: 100, get: (g) => g.stats.infected },
+  { id: 'hide', text: 'Have 25 citizens hiding indoors', goal: 25, get: (g) => g.peds.hiding },
   { id: 'roadkill', text: 'Let drivers run over 10 zombies', goal: 10, get: (g) => g.stats.roadkill },
   { id: 'tall', text: 'Topple a tower of 10+ floors', goal: 1, get: (g) => g.stats.tallDown },
   { id: 'money', text: 'Cause $750M in damage', goal: 750e6, get: (g) => g.stats.damage, fmt: money },
@@ -220,9 +221,11 @@ export class UI {
       this.s.zom.parentNode.style.display = '';
       this.s.zom.textContent = P.zombies;
       const turning = P.count - P.humans - P.zombies - P.dead;
-      this.s.turning.textContent = [turning ? `${turning} turning` : '', P.dead ? `${P.dead} down` : ''].filter(Boolean).join(' · ');
+      const lying = turning + P.lurking;
+      this.s.turning.textContent = lying ? `${lying} lurking` : '';
+      this.s.zom.parentNode.title = `Zombies: ${P.zombies - P.lurking} walking, ${P.lurking} playing dead, ${turning} turning, ${P.dead} destroyed`;
     } else this.s.zom.parentNode.style.display = 'none';
-    this.s.panic.textContent = g.peds.panicking ? `${g.peds.panicking} fleeing` : '';
+    this.s.panic.textContent = [g.peds.panicking ? `${g.peds.panicking} fleeing` : '', g.peds.hiding ? `${g.peds.hiding} hidden` : ''].filter(Boolean).join(' · ');
     this.s.cars.textContent = g.traffic.cars.length;
     const crashed = g.traffic.cars.filter((c) => c.crashed).length;
     this.s.carpanic.textContent = [g.traffic.fleeing ? `${g.traffic.fleeing} fleeing` : '', crashed ? `${crashed} crashed` : ''].filter(Boolean).join(' · ');

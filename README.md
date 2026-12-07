@@ -9,7 +9,7 @@ A cosy isometric city sandbox where everything can be destroyed. Built with Thre
 - Day/night cycle with lit windows, street lamps, headlights and moonlight shadows
 - Ink outlines, screen-space ambient occlusion, bloom and colour grading
 - Tools: Inspect, Charge, Missile, Meteor, Orbital Laser, Controlled Demolition, Earthquake, Zombie, Rebuild
-- Zombie outbreak: bitten citizens turn after a few seconds, people notice zombies in front of them, freeze or flee with limited stamina, zombies are drawn to explosions, panicking drivers run them over
+- Zombie outbreak: the bitten lie still like corpses and rise when someone comes close; people hide in buildings, where quiet ones are safe but noise draws zombies in to break in; zombies hear running, screaming people from far away but barely notice calm ones; explosions attract them; panicking drivers run them over
 
 ## Run
 

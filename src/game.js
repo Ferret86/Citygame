@@ -175,8 +175,9 @@ export class Game {
     this.audio.groan(this.camDist(pos));
     if (this.stats.zombies === 1) this.ui.toast('Patient zero is loose. Keep clicking to release more.', 'warn');
   }
-  onBite(x, z) {
+  onBite(x, z, inside = false) {
     this.stats.infected++;
+    if (inside) { if (this.isVisible(x, z)) this.audio.scream(this.camDist({ x, z })); return; }
     this.addIncident(x, z, 24, 0.55, 8);
     const p = new THREE.Vector3(x, this.rubble.get(x, z) + 0.5, z);
     this.fx.chips(p, 0x8a1010, 4, 2);
@@ -186,6 +187,16 @@ export class Game {
   }
   onTurned(x, z) {
     if (this.isVisible(x, z) && rand() < 0.5) this.audio.groan(this.camDist({ x, z }));
+  }
+  onShelterNoise(x, z) {
+    if (this.isVisible(x, z)) this.audio.scream(this.camDist({ x, z }) * 1.6); // muffled through the walls
+  }
+  onBreakIn(x, z) {
+    const p = new THREE.Vector3(x, this.rubble.get(x, z) + 1, z);
+    this.fx.chips(p, 0x9aa0a6, 3, 2);
+    if (this.isVisible(x, z)) this.audio.thud(6);
+    const now = performance.now();
+    if (!this.lastBreakToast || now - this.lastBreakToast > 8000) { this.lastBreakToast = now; this.ui.toast('Zombies are breaking into a building!', 'warn'); }
   }
   onScream(x, z) {
     if (this.isVisible(x, z)) this.audio.scream(this.camDist({ x, z }));
