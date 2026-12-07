@@ -117,7 +117,7 @@ export class Traffic {
   build(scene) {
     const mat = tintMaterial({ roughness: 0.45, metalness: 0.15, snow: 0.35 });
     this.types = [
-      { geo: carGeometry(), n: 300, len: 4.4, half: [0.9, 0.75, 2.1], off: 0.75, vmax: 13 },
+      { geo: carGeometry(), n: 700, len: 4.4, half: [0.9, 0.75, 2.1], off: 0.75, vmax: 13 },
       { geo: vanGeometry(), n: 50, len: 6.6, half: [1.05, 1.5, 3.2], off: 1.5, vmax: 10 },
     ];
     let glowN = 0;
