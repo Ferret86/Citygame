@@ -40,6 +40,21 @@ const LAKES = [{ x: 565, z: 430, r: 92, p: 0.7 }, { x: 612, z: 488, r: 64, p: 2.
 // irregular shoreline: radius wobbles with the angle
 const lakeR = (l, a) => l.r * (1 + 0.16 * Math.sin(3 * a + l.p) + 0.08 * Math.sin(5 * a + l.p * 2.3) + 0.05 * Math.sin(9 * a + l.p * 4.1));
 
+const VILL = [{ x: -128, z: -650, m: 'z' }, { x: 710, z: -128, m: 'x' }, { x: 128, z: 640, m: 'z' }];
+
+/** drivable roads outside the city, for the traffic graph: { ax: axis the road runs along, c: its across coordinate, a0..a1, hw } */
+export function roadNet() {
+  const E0 = CITY_HALF + HALF_ROAD, roads = [];
+  for (const l of LINES) {
+    const hw = HWL(l), arm = Math.abs(l) === 128;
+    const spans = Math.abs(l) >= 330 ? [[-OUT, OUT]] : [[arm ? -FAR : -OUT, -E0], [E0, arm ? FAR : OUT]];
+    for (const [a0, a1] of spans) { roads.push({ ax: 'x', c: l, a0, a1, hw, arm }); roads.push({ ax: 'z', c: l, a0, a1, hw, arm }); }
+  }
+  // the lane through each village, crossing its main road
+  for (const V of VILL) roads.push(V.m === 'z' ? { ax: 'x', c: V.z, a0: V.x - 156, a1: V.x + 156, hw: 3.5, lane: true } : { ax: 'z', c: V.x, a0: V.z - 156, a1: V.z + 156, hw: 3.5, lane: true });
+  return { roads, LINES, OUT };
+}
+
 export function buildOutskirts(ctx) {
   const { game, gb, props, seed, addB, S, FAC, TRIM, ROOFS, FIRST, parked } = ctx;
   const st = props.statics, rub = game.rubble;
@@ -82,7 +97,6 @@ export function buildOutskirts(ctx) {
     return false;
   };
 
-  const VILL = [{ x: -128, z: -650, m: 'z' }, { x: 710, z: -128, m: 'x' }, { x: 128, z: 640, m: 'z' }];
   const vw = (V, u, v) => (V.m === 'z' ? { x: V.x + v, z: V.z + u } : { x: V.x + u, z: V.z + v });
   for (const V of VILL) for (const [u0, v0, u1, v1] of [[-129, -37, 129, 37], [-32, -132, 32, 132], [-5, -156, 5, 156], [-27, 152, 27, 206], [-27, -206, 27, -152]]) { const a = vw(V, u0, v0), b = vw(V, u1, v1); reserve(a.x, a.z, b.x, b.z); }
   const FARMS = [

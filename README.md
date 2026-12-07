@@ -4,7 +4,7 @@ A cosy isometric city sandbox where everything can be destroyed. Built with Thre
 
 - Procedural city of roads, intersections, plazas, parks, row houses, apartment slabs and towers
 - Every building is built from storey-sized cells with a structural model: knock out the lower floors and what's above collapses, shatters on impact and piles up as rubble
-- Working traffic: cars follow lanes, stop at traffic lights, turn at intersections and U-turn at rubble
+- Working traffic: cars follow lanes, stop at traffic lights, turn at intersections and U-turn at rubble; traffic also runs through the suburbs (unsignalled junctions), along the country roads out to the map edge and into the village lanes
 - Pedestrians walk the sidewalks, wait for the walk signal at crosswalks, and flee from explosions
 - Day/night cycle with lit windows, street lamps, headlights and moonlight shadows
 - Ink outlines, screen-space ambient occlusion, bloom and colour grading

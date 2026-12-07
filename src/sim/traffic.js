@@ -6,6 +6,7 @@ import { GlowPool } from '../world/props.js';
 import { rand } from '../util/rng.js';
 import { SpatialHash } from '../util/spatial.js';
 import { FX_LAYER } from '../shared.js';
+import { roadNet } from '../world/outskirts.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
 const Y = new THREE.Vector3(0, 1, 0);
@@ -74,23 +75,72 @@ export class Traffic {
   buildGraph() {
     const N = NB + 1;
     this.nodes = [];
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) this.nodes.push({ i, j, x: L(i), z: L(j), out: [], inn: [], offset: rand() * PHASE, light: false, res: [] });
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) this.nodes.push({ i, j, x: L(i), z: L(j), out: [], inn: [], offset: rand() * PHASE, light: false, res: [], sd: STOP_DIST });
     this.edges = [];
-    const node = (i, j) => (i < 0 || j < 0 || i >= N || j >= N) ? null : this.nodes[i + j * N];
-    for (const a of this.nodes) for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const b = node(a.i + dx, a.j + dz); if (!b) continue;
+    const link = (a, b, lo, speed, w) => {
+      const dx = Math.sign(b.x - a.x), dz = Math.sign(b.z - a.z);
       const rx = -dz, rz = dx; // right-hand side
       const e = {
         id: this.edges.length, from: a, to: b, dx, dz, rx, rz, axis: dx ? 0 : 1,
-        sx: a.x + dx * STOP_DIST + rx * LANE_OFF, sz: a.z + dz * STOP_DIST + rz * LANE_OFF,
-        ex: b.x - dx * STOP_DIST + rx * LANE_OFF, ez: b.z - dz * STOP_DIST + rz * LANE_OFF,
-        cars: [],
+        sx: a.x + dx * a.sd + rx * lo, sz: a.z + dz * a.sd + rz * lo,
+        ex: b.x - dx * b.sd + rx * lo, ez: b.z - dz * b.sd + rz * lo,
+        cars: [], speed, w,
       };
       e.len = Math.hypot(e.ex - e.sx, e.ez - e.sz);
       this.edges.push(e); a.out.push(e); b.inn.push(e);
+    };
+    const node = (i, j) => (i < 0 || j < 0 || i >= N || j >= N) ? null : this.nodes[i + j * N];
+    for (const a of this.nodes) for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const b = node(a.i + dx, a.j + dz); if (b) link(a, b, LANE_OFF, 1, 1);
     }
-    for (const n of this.nodes) n.light = n.out.length >= 3;
+    this.cityEdges = this.edges.length;
+    this.buildOutskirts(link);
+    for (const n of this.nodes) n.light = n.i !== undefined && n.out.length >= 3;
     for (const e of this.edges) e.rev = e.to.out.find((o) => o.to === e.from);
+    // spawning is spread by road length; country roads carry thinner traffic than the city
+    let acc = 0;
+    this.cum = this.edges.map((e) => (acc += e.len * e.w));
+    this.cityShare = this.cum[this.cityEdges - 1] / acc;
+  }
+
+  /** suburban streets, country roads out to the edge of the map and the village lanes */
+  buildOutskirts(link) {
+    const { roads, OUT } = roadNet();
+    const E0 = CITY_HALF + 6, RIM = WORLD_HALF - 20, TOL = 8;
+    const map = new Map();
+    for (const n of this.nodes) map.set(n.x + ',' + n.z, n);
+    const getNode = (x, z) => {
+      const k = x + ',' + z;
+      let n = map.get(k);
+      if (!n) { n = { x, z, out: [], inn: [], offset: 0, light: false, res: [], sd: 4, rural: true }; map.set(k, n); this.nodes.push(n); }
+      return n;
+    };
+    const on = (r, a) => a >= r.a0 - TOL && a <= r.a1 + TOL;
+    for (const r of roads) {
+      const pts = [];
+      for (const q of roads) if (q.ax !== r.ax && on(r, q.c) && on(q, r.c)) pts.push({ a: q.c, hw: q.hw });
+      for (let a of [r.a0, r.a1]) {
+        if (Math.abs(Math.abs(a) - E0) < 1) a = Math.sign(a) * CITY_HALF;      // runs into the city's edge road
+        else if (Math.abs(a) > RIM) a = Math.sign(a) * RIM;                    // leaves the map
+        if (!pts.some((p) => Math.abs(p.a - a) < TOL)) pts.push({ a, hw: 0, end: Math.abs(a) >= RIM ? 'rim' : 'dead' });
+      }
+      pts.sort((p, q) => p.a - q.a);
+      const lo = r.hw >= 6 ? LANE_OFF : r.hw >= 4.5 ? 2.6 : 1.8;
+      const ns = pts.map((p) => {
+        const n = r.ax === 'x' ? getNode(p.a, r.c) : getNode(r.c, p.a);
+        if (n.rural) { n.sd = Math.max(n.sd, p.hw + 4.5, r.hw + 3); if (p.end === 'rim') n.rim = true; }
+        return n;
+      });
+      for (let k = 0; k < ns.length - 1; k++) {
+        const a = ns[k], b = ns[k + 1];
+        if (a === b || (!a.rural && !b.rural)) continue;
+        const mid = Math.abs((pts[k].a + pts[k + 1].a) / 2);
+        const country = r.arm && mid > OUT;
+        const speed = r.lane ? 0.65 : country ? 1.55 : 0.85;
+        const w = r.lane ? 0.25 : country ? 0.3 : 0.45;
+        link(a, b, lo, speed, w); link(b, a, lo, speed, w);
+      }
+    }
   }
 
   /** 0 green, 1 yellow, 2 red for traffic travelling along `axis` */
@@ -180,7 +230,8 @@ export class Traffic {
       this.place(car);
       this.parked.push(car);
     }
-    this.target = 150;
+    this.target = Math.round(150 / this.cityShare);
+    this.baseTarget = this.target;
     for (let k = 0; k < this.target; k++) this.spawn(true);
   }
 
@@ -206,7 +257,7 @@ export class Traffic {
   spawn(initial = false) {
     const type = rand() < 0.14 ? 1 : 0;
     for (let tries = 0; tries < 20; tries++) {
-      const e = this.edges[(rand() * this.edges.length) | 0];
+      const e = this.pickEdge();
       const s = initial ? rand() * e.len : rand() * 8;
       if (e.cars.some((c) => Math.abs(c.s - s) < 10)) continue;
       const x = e.sx + e.dx * s, z = e.sz + e.dz * s;
@@ -222,6 +273,13 @@ export class Traffic {
       return car;
     }
     return null;
+  }
+
+  pickEdge() {
+    const C = this.cum, r = rand() * C[C.length - 1];
+    let lo = 0, hi = C.length - 1;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (C[m] < r) lo = m + 1; else hi = m; }
+    return this.edges[lo];
   }
 
   /** how dangerous is it near node n (sum of incident severities) */
@@ -518,7 +576,7 @@ export class Traffic {
       const hit = this.scan(c, look, reck);
       if (hit - 1.6 < gap) gap = hit - 1.6;
       // speed control: brake to stop within the free gap
-      const vmax = c.vmax * (c.panic > 0 ? 1.4 : 1);
+      const vmax = c.vmax * (c.panic > 0 ? 1.4 : 1) * (c.turn ? Math.min(c.turn.from.speed, c.turn.next.speed, 1) : c.edge.speed);
       const desired = Math.min(vmax, Math.sqrt(Math.max(0, gap - 1.0) * 2 * 7));
       if (c.v < desired) c.v = Math.min(desired, c.v + (c.panic > 0 ? 6 : 4) * dt);
       else c.v = Math.max(desired, c.v - (reck ? 7 : 16) * dt);
@@ -536,6 +594,7 @@ export class Traffic {
       if (!c.turn) {
         c.s += c.v * dt;
         const e = c.edge;
+        if (c.s >= e.len && e.to.rim && !this.game.isVisible(c.x, c.z)) { this.despawn(c); continue; } // drives off the map
         if (c.s >= e.len) {
           c.turn = this.turnOf(c);
           c.turn.u = (c.s - e.len) / c.turn.len;
