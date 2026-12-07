@@ -65,6 +65,36 @@ export class Audio {
     // tinkling glass
     for (let k = 0; k < 3; k++) this.burst({ dur: 0.12, freq: 7000, endFreq: 4000, gain: 0.05 * att, q: 6, rate: 2, delay: 0.06 + k * 0.05 });
   }
+  groan(distance = 200) {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    if (now - (this.lastGroan || 0) < 0.4) return;
+    this.lastGroan = now;
+    const att = Math.max(0.15, Math.min(1, 160 / (distance + 40)));
+    const f = 70 + Math.random() * 40;
+    this.tone(f, 1.1, 'sawtooth', 0.07 * att, 0.62);
+    this.tone(f * 1.51, 0.9, 'triangle', 0.04 * att, 0.7);
+    this.burst({ dur: 0.8, freq: 500, endFreq: 180, gain: 0.08 * att, q: 4, rate: 0.5 });
+  }
+  bite(distance = 200) {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    if (now - (this.lastBite || 0) < 0.15) return;
+    this.lastBite = now;
+    const att = Math.max(0.15, Math.min(1, 160 / (distance + 40)));
+    this.burst({ dur: 0.12, freq: 1800, endFreq: 300, gain: 0.25 * att, q: 1.5, rate: 1.5 });
+    this.burst({ dur: 0.3, freq: 400, endFreq: 90, gain: 0.18 * att, rate: 0.9, delay: 0.04 });
+  }
+  scream(distance = 200) {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    if (now - (this.lastScream || 0) < 0.7) return;
+    this.lastScream = now;
+    const att = Math.max(0.1, Math.min(1, 140 / (distance + 40)));
+    const f = 700 + Math.random() * 500;
+    this.tone(f, 0.55, 'triangle', 0.05 * att, 1.35);
+    this.tone(f * 1.02, 0.5, 'sine', 0.03 * att, 1.3);
+  }
   rumble(level) { this.rumbleLevel = Math.max(this.rumbleLevel, level); }
   ui() { this.tone(880, 0.08, 'sine', 0.05, 1.4); }
   launch() { this.burst({ dur: 0.9, freq: 2500, endFreq: 600, gain: 0.25, q: 3, rate: 1.4 }); }

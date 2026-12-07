@@ -8,7 +8,8 @@ A cosy isometric city sandbox where everything can be destroyed. Built with Thre
 - Pedestrians walk the sidewalks, wait for the walk signal at crosswalks, and flee from explosions
 - Day/night cycle with lit windows, street lamps, headlights and moonlight shadows
 - Ink outlines, screen-space ambient occlusion, bloom and colour grading
-- Tools: Inspect, Charge, Missile, Meteor, Orbital Laser, Controlled Demolition, Earthquake, Rebuild
+- Tools: Inspect, Charge, Missile, Meteor, Orbital Laser, Controlled Demolition, Earthquake, Zombie, Rebuild
+- Zombie outbreak: bitten citizens turn after a few seconds, people notice zombies in front of them, freeze or flee with limited stamina, zombies are drawn to explosions, panicking drivers run them over
 
 ## Run
 

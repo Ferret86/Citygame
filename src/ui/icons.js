@@ -6,6 +6,7 @@ export const ICONS = {
   meteor: s('<circle cx="15" cy="15" r="5.2"/><path d="M13.2 13.5l1.2.9M16 16.8l1 .2" opacity=".6"/><path d="M2.5 3l7.5 7.5M6 2.5l5.8 5.8M2.5 6.5L8.3 12.3"/>'),
   laser: s('<path d="M12 2.5v4"/><path d="M7 3.5l1.6 3M17 3.5l-1.6 3"/><path d="M12 9v8" stroke-width="3"/><path d="M6.5 20.5c1.5-1.6 3.3-2.4 5.5-2.4s4 .8 5.5 2.4"/><path d="M4 15l2 1M20 15l-2 1"/>'),
   demolish: s('<path d="M6 21V8l5-3v16M11 21V9h7v12"/><path d="M8.3 10.5v.5M8.3 14v.5M14 12.5h1.5M14 16h1.5"/><path d="M2.5 21h19"/><path d="M19 3l-2 2.5M21.5 6l-3 .5M16 2.5l-.5 2.5"/>'),
+  zombie: s('<path d="M6.5 10.5a5.5 5.5 0 0 1 11 0v3.2c0 1.2-.7 2.2-1.8 2.6l-.7.3V19h-6v-2.4l-.7-.3a2.8 2.8 0 0 1-1.8-2.6z"/><circle cx="9.8" cy="11.3" r="1.3" fill="currentColor"/><path d="M13.4 10.2l2 1.9M15.4 10.2l-2 1.9"/><path d="M10.5 16.5v2.5M13.5 16.5v2.5" opacity=".6"/><path d="M9 5.5l1.5 1.5M15.5 4.5l-.8 2" opacity=".6"/>'),
   quake: s('<path d="M2 13h3.5l2-5.5 3.2 11 3-13.5 2.8 10 1.5-2h3.5"/>'),
   rebuild: s('<path d="M3.5 12a8.5 8.5 0 0 1 14.6-5.9L20.5 8.5"/><path d="M20.5 3.5v5h-5"/><path d="M20.5 12a8.5 8.5 0 0 1-14.6 5.9L3.5 15.5"/><path d="M3.5 20.5v-5h5"/>'),
   pause: s('<path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="2.6"/>'),

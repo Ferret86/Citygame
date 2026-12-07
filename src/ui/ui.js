@@ -1,7 +1,7 @@
 import { ICONS } from './icons.js';
 import { TOOLS } from '../game.js';
 
-const TOOL_ICON = { inspect: 'inspect', charge: 'charge', missile: 'missile', meteor: 'meteor', laser: 'laser', demolish: 'demolish', quake: 'quake', rebuild: 'rebuild' };
+const TOOL_ICON = { inspect: 'inspect', charge: 'charge', missile: 'missile', meteor: 'meteor', laser: 'laser', demolish: 'demolish', quake: 'quake', zombie: 'zombie', rebuild: 'rebuild' };
 
 function money(v) {
   if (v >= 1e9) return '$' + (v / 1e9).toFixed(2) + 'B';
@@ -15,6 +15,9 @@ const MISSIONS = [
   { id: 'trees', text: 'Flatten 30 trees', goal: 30, get: (g) => g.stats.trees },
   { id: 'cars', text: 'Wreck 20 vehicles', goal: 20, get: (g) => g.stats.cars },
   { id: 'crash', text: 'Cause 5 traffic accidents', goal: 5, get: (g) => g.stats.crashes },
+  { id: 'zombie', text: 'Release patient zero', goal: 1, get: (g) => g.stats.zombies },
+  { id: 'infect', text: 'Infect 100 citizens', goal: 100, get: (g) => g.stats.infected },
+  { id: 'roadkill', text: 'Let drivers run over 10 zombies', goal: 10, get: (g) => g.stats.roadkill },
   { id: 'tall', text: 'Topple a tower of 10+ floors', goal: 1, get: (g) => g.stats.tallDown },
   { id: 'money', text: 'Cause $750M in damage', goal: 750e6, get: (g) => g.stats.damage, fmt: money },
   { id: 'down', text: 'Collapse 25 buildings', goal: 25, get: (g) => g.stats.down },
@@ -64,13 +67,14 @@ export class UI {
     this.statsPanel = this.el(`<div class="panel stats-panel">
       <div class="stat" title="Citizens (panicking)"><i class="c-blue">${ICONS.people}</i><b id="s-pop">0</b><small id="s-panic"></small></div>
       <div class="stat" title="Vehicles on the road"><i class="c-yellow">${ICONS.car}</i><b id="s-cars">0</b><small id="s-carpanic"></small></div>
+      <div class="stat zstat" title="Zombies (turning)" style="display:none"><i class="c-zombie">${ICONS.zombie}</i><b id="s-zom">0</b><small id="s-turning"></small></div>
       <div class="stat" title="Buildings standing"><i class="c-green">${ICONS.building}</i><b id="s-bld">0</b></div>
       <div class="stat" title="Destruction"><i class="c-red">${ICONS.boom}</i><b id="s-dest">0%</b>
         <div class="meter"><span id="s-meter"></span></div></div>
       <div class="stat" title="Damage caused"><i class="c-orange">${ICONS.money}</i><b id="s-dmg">$0</b></div>
     </div>`);
     r.appendChild(this.statsPanel);
-    this.s = {}; for (const k of ['pop', 'panic', 'carpanic', 'cars', 'bld', 'dest', 'dmg', 'meter']) this.s[k] = this.statsPanel.querySelector('#s-' + k);
+    this.s = {}; for (const k of ['pop', 'panic', 'zom', 'turning', 'carpanic', 'cars', 'bld', 'dest', 'dmg', 'meter']) this.s[k] = this.statsPanel.querySelector('#s-' + k);
 
     // menu
     this.menuPanel = this.el(`<div class="panel menu-panel">
@@ -121,7 +125,7 @@ export class UI {
       const b = this.el(`<button class="tool ${t.action ? 'action' : ''}" data-tool="${t.id}" title="${t.name} (${i + 1})">
         <span class="ico">${ICONS[TOOL_ICON[t.id]]}</span><span class="lbl">${t.name}</span><kbd>${i + 1}</kbd></button>`);
       b.onclick = () => { this.g.audio.init(); this.g.audio.ui(); this.selectTool(t.id); };
-      if (i === 5 || i === 6) this.toolbar.appendChild(this.el('<div class="tsep"></div>'));
+      if (i === 5 || i === 6 || i === 7) this.toolbar.appendChild(this.el('<div class="tsep"></div>'));
       this.toolbar.appendChild(b);
     });
     r.appendChild(this.toolbar);
@@ -210,7 +214,14 @@ export class UI {
     // stats
     const bs = g.buildings;
     g.destruction = (bs.stats.destroyed / bs.stats.totalPieces) * 100;
-    this.s.pop.textContent = g.peds.count;
+    const P = g.peds;
+    this.s.pop.textContent = P.humans;
+    if (P.zombies || P.dead || g.stats.zombies) {
+      this.s.zom.parentNode.style.display = '';
+      this.s.zom.textContent = P.zombies;
+      const turning = P.count - P.humans - P.zombies - P.dead;
+      this.s.turning.textContent = [turning ? `${turning} turning` : '', P.dead ? `${P.dead} down` : ''].filter(Boolean).join(' · ');
+    } else this.s.zom.parentNode.style.display = 'none';
     this.s.panic.textContent = g.peds.panicking ? `${g.peds.panicking} fleeing` : '';
     this.s.cars.textContent = g.traffic.cars.length;
     const crashed = g.traffic.cars.filter((c) => c.crashed).length;

@@ -24,6 +24,7 @@ export const TOOLS = [
   { id: 'laser', name: 'Laser', radius: 3, hint: 'Hold and drag to carve through the city with an orbital laser.', touch: 'Touch and drag to carve with the laser. Two fingers to move the camera.' },
   { id: 'demolish', name: 'Demolish', radius: 0, hint: 'Click a building to bring it down with a controlled demolition.' },
   { id: 'quake', name: 'Quake', radius: 130, hint: 'Click to trigger an earthquake. Tall buildings suffer most.' },
+  { id: 'zombie', name: 'Zombie', radius: 1.6, hint: 'Click to release a zombie. Anyone it bites turns a few seconds later. Explosions attract them.', touch: 'Tap to release a zombie. Anyone it bites turns a few seconds later.' },
   { id: 'rebuild', name: 'Rebuild', action: true, hint: 'Rebuild the entire city.' },
 ];
 
@@ -60,7 +61,7 @@ export class Game {
     this.props.build(this.scene);
     this.incidents = [];
     this.traffic.build(this.scene);
-    this.peds = new Pedestrians(this, Math.min(30000, +(new URLSearchParams(location.search).get('peds')) || 650));
+    this.peds = new Pedestrians(this, Math.min(30000, +(new URLSearchParams(location.search).get('peds')) || 1100));
     this.peds.build(this.scene);
     this.post = new Post(this.renderer, this.scene, this.camera);
 
@@ -89,7 +90,7 @@ export class Game {
     this.tool = 'inspect';
     this.speed = 1;
     this.flash = 0;
-    this.stats = { damage: 0, cars: 0, trees: 0, down: 0, tallDown: 0, pieces: 0, crashes: 0 };
+    this.stats = { damage: 0, cars: 0, trees: 0, down: 0, tallDown: 0, pieces: 0, crashes: 0, zombies: 0, infected: 0, roadkill: 0 };
     this.ui = new UI(this);
     this.setupInput();
     this.resize();
@@ -154,6 +155,48 @@ export class Game {
       this.ui.toast('Car crash: the road is blocked', 'warn');
     }
   }
+  // ------------------------------------------------------------ outbreak
+  releaseZombie(p) {
+    const P = this.peds;
+    // recruit a citizen nobody is looking at (keeps the population constant)
+    let pick = -1;
+    for (let k = 0; k < 400; k++) {
+      const i = (rand() * P.count) | 0;
+      if (P.zom[i] !== 0 || P.state[i] === 2) continue;
+      pick = i;
+      if (!this.isVisible(P.x[i], P.z[i])) break;
+    }
+    if (pick < 0) { this.ui.toast('There is nobody left to infect', 'warn'); return; }
+    P.makeZombie(pick, p.x, p.z); // snapped to the nearest street or sidewalk
+    const x = P.x[pick], z = P.z[pick];
+    this.stats.zombies++;
+    const pos = new THREE.Vector3(x, this.rubble.get(x, z) + 0.6, z);
+    this.fx.dust(pos, 0.8, 1);
+    this.audio.groan(this.camDist(pos));
+    if (this.stats.zombies === 1) this.ui.toast('Patient zero is loose. Keep clicking to release more.', 'warn');
+  }
+  onBite(x, z) {
+    this.stats.infected++;
+    this.addIncident(x, z, 24, 0.55, 8);
+    const p = new THREE.Vector3(x, this.rubble.get(x, z) + 0.5, z);
+    this.fx.chips(p, 0x8a1010, 4, 2);
+    if (this.isVisible(x, z)) this.audio.bite(this.camDist(p));
+    if (this.stats.infected === 1) this.ui.toast('First infection! The bitten will rise again.', 'boom');
+    if (this.peds.humans <= 1 && !this.endToast) { this.endToast = true; this.ui.toast('Nobody is left alive.', 'boom'); }
+  }
+  onTurned(x, z) {
+    if (this.isVisible(x, z) && rand() < 0.5) this.audio.groan(this.camDist({ x, z }));
+  }
+  onScream(x, z) {
+    if (this.isVisible(x, z)) this.audio.scream(this.camDist({ x, z }));
+  }
+  onRoadkill(x, z, car) {
+    this.stats.roadkill++;
+    const g = this.rubble.get(x, z);
+    this.fx.chips(new THREE.Vector3(x, g + 0.6, z), 0x6a1010, 6, 3 + car.v * 0.3);
+    this.fx.decals.add(x, g, z, 1.4);
+    this.audio.thud(car.v * 2);
+  }
   onCollapse(b, n) {
     if (n > 8) this.addIncident((b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2, 45 + Math.min(60, n / 4), 1.3, 30);
     this.audio.rumble(Math.min(1, n / 60));
@@ -213,6 +256,7 @@ export class Game {
       if (pick.building) this.demolish(pick.building);
       else this.ui.toast('Click on a building to demolish it', 'warn');
     } else if (t === 'quake') this.startQuake(p);
+    else if (t === 'zombie') this.releaseZombie(p);
   }
 
   launch(target, kind) {
@@ -351,7 +395,7 @@ export class Game {
     this.peds.reset();
     this.fx.clear();
     for (const p of this.projectiles) this.scene.remove(p.mesh);
-    this.projectiles.length = 0; this.timers.length = 0; this.quakes.length = 0; this.incidents.length = 0;
+    this.projectiles.length = 0; this.timers.length = 0; this.quakes.length = 0; this.incidents.length = 0; this.endToast = false;
     this.ui.toast('The city has been rebuilt', 'ok');
   }
 

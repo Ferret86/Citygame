@@ -50,7 +50,7 @@ kbd { font: 800 11px 'Nunito', sans-serif; background: var(--paper); border: 1px
 .stat i { width: 22px; height: 22px; display: block; }
 .stat b { font-size: 16px; font-weight: 900; font-variant-numeric: tabular-nums; min-width: 26px; }
 .stat small { font-size: 11px; color: var(--red); font-weight: 800; }
-.c-blue { color: #4a7fc1; } .c-yellow { color: #d9a12b; } .c-green { color: #4f9a5a; } .c-red { color: var(--red); } .c-orange { color: var(--accent); }
+.c-blue { color: #4a7fc1; } .c-zombie { color: #6f8f3a; } .c-yellow { color: #d9a12b; } .c-green { color: #4f9a5a; } .c-red { color: var(--red); } .c-orange { color: var(--accent); }
 .meter { position: absolute; left: 12px; right: 12px; bottom: -1px; height: 3px; border-radius: 3px; background: rgba(0,0,0,.07); overflow: hidden; }
 .meter span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent2), var(--red)); transition: width .4s; }
 
