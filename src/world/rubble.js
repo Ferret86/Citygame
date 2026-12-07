@@ -1,8 +1,8 @@
-import { CITY_HALF } from '../config.js';
+import { WORLD_HALF } from '../config.js';
 
 /** Height field used for rubble piles, ground support and traffic blocking. */
 export class Rubble {
-  constructor(half = CITY_HALF + 80, res = 1) {
+  constructor(half = WORLD_HALF, res = 1) {
     this.half = half; this.res = res;
     this.n = Math.ceil((half * 2) / res);
     this.base = new Float32Array(this.n * this.n);

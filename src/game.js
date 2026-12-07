@@ -6,6 +6,8 @@ import { generateCity } from './world/city.js';
 import { Traffic } from './sim/traffic.js';
 import { Pedestrians } from './sim/pedestrians.js';
 import { Survival } from './sim/survival.js';
+import { Climate } from './sim/climate.js';
+import { Weather } from './fx/weather.js';
 import { Physics } from './sim/physics.js';
 import { FX } from './fx/fx.js';
 import { Environment } from './fx/environment.js';
@@ -64,6 +66,8 @@ export class Game {
     this.traffic.build(this.scene);
     this.peds = new Pedestrians(this, Math.min(30000, +(new URLSearchParams(location.search).get('peds')) || 1100));
     this.peds.build(this.scene);
+    this.climate = new Climate(this);
+    this.weather = new Weather(this.scene);
     this.survival = new Survival(this);
     this.survival.reset();
     this.post = new Post(this.renderer, this.scene, this.camera);
@@ -93,7 +97,7 @@ export class Game {
     this.tool = 'inspect';
     this.speed = 1;
     this.flash = 0;
-    this.stats = { damage: 0, cars: 0, trees: 0, down: 0, tallDown: 0, pieces: 0, crashes: 0, zombies: 0, infected: 0, roadkill: 0, loots: 0, shot: 0, overrun: 0, melee: 0, rounds: 0, mercy: 0 };
+    this.stats = { damage: 0, cars: 0, trees: 0, down: 0, tallDown: 0, pieces: 0, crashes: 0, zombies: 0, infected: 0, roadkill: 0, loots: 0, shot: 0, overrun: 0, melee: 0, rounds: 0, mercy: 0, chopped: 0, sickDeaths: 0, harvests: 0 };
     this.ui = new UI(this);
     this.setupInput();
     this.resize();
@@ -191,6 +195,7 @@ export class Game {
   onTurned(x, z) {
     if (this.isVisible(x, z) && rand() < 0.5) this.audio.groan(this.camDist({ x, z }));
   }
+  onChopParty(b, p, n) {}
   onShelterNoise(x, z) {
     if (this.isVisible(x, z)) this.audio.scream(this.camDist({ x, z }) * 1.6); // muffled through the walls
   }
@@ -250,6 +255,7 @@ export class Game {
     this.ui.toast(`${b.name} has collapsed`, 'boom');
   }
   onPropDestroyed(p) {
+    if (p.chopped) { this.stats.chopped++; return; } // survivors cutting firewood
     this.stats.damage += VALUE[p.kind] || 1000;
     if (p.kind === 'tree' || p.kind === 'pine') this.stats.trees++;
   }
@@ -559,7 +565,12 @@ export class Game {
     uniforms.uTime.value += rdt;
     this.rig.update(rdt);
     this.env.hour = (this.env.hour + dt * (24 / 480)) % 24;
+    this.climate.update(dt);
+    const cl = this.climate;
+    this.env.overcast = cl.overcast;
+    uniforms.uSnow.value = cl.cover; uniforms.uRain.value = cl.wet;
     this.env.update(dt, this.rig.target);
+    this.weather.update(this.rig.target, cl.rain, cl.snow);
 
     if (dt > 0) {
       const steps = Math.ceil(dt / (1 / 45));

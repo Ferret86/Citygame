@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { uniforms, GLSL_NOISE } from '../shared.js';
+import { uniforms, GLSL_NOISE, withSnow } from '../shared.js';
 
 /**
  * Procedural facade material for building cells and fragments.
@@ -12,6 +12,7 @@ import { uniforms, GLSL_NOISE } from '../shared.js';
 export function makeBlockMaterial() {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.86, metalness: 0.0 });
   m.onBeforeCompile = (sh) => {
+    withSnow(sh);
     Object.assign(sh.uniforms, { uNight: uniforms.uNight, uLit: uniforms.uLit, uSky: uniforms.uSky, uTime: uniforms.uTime });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
@@ -179,6 +180,7 @@ export function makeBlockMaterial() {
 export function makeRoofMaterial() {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0.0 });
   m.onBeforeCompile = (sh) => {
+    withSnow(sh);
     Object.assign(sh.uniforms, { uNight: uniforms.uNight, uLit: uniforms.uLit });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>

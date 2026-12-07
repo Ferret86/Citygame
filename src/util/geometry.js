@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { uniforms } from '../shared.js';
+import { uniforms, withSnow } from '../shared.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
 
@@ -44,9 +44,10 @@ export const BOX = new THREE.BoxGeometry(1, 1, 1);
  * (applied where aPaint = 1) and night-time emissive parts (aEmit codes):
  * 1 headlight, 2 tail light, 3 street lamp bulb, 4 always-on soft glow.
  */
-export function tintMaterial({ roughness = 0.8, metalness = 0, flat = false } = {}) {
+export function tintMaterial({ roughness = 0.8, metalness = 0, flat = false, snow = 1 } = {}) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness, flatShading: flat });
   m.onBeforeCompile = (sh) => {
+    withSnow(sh, snow.toFixed(2));
     sh.uniforms.uNight = uniforms.uNight;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
@@ -64,7 +65,7 @@ export function tintMaterial({ roughness = 0.8, metalness = 0, flat = false } = 
           else totalEmissiveRadiance += diffuseColor.rgb * 1.5;
         }`);
   };
-  m.customProgramCacheKey = () => 'tint' + flat;
+  m.customProgramCacheKey = () => 'tint' + flat + snow;
   return m;
 }
 

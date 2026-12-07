@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CITY_HALF } from './config.js';
+import { WORLD_HALF } from './config.js';
 
 /** Isometric-style orbit rig: pan, rotate and a narrow zoom range. */
 export class CameraRig {
@@ -9,7 +9,7 @@ export class CameraRig {
     this.goal = { x: 0, z: 0, yaw: Math.PI * 0.25, dist: 330 };
     this.yaw = this.goal.yaw; this.dist = this.goal.dist;
     this.pitch = 0.9;
-    this.minDist = 170; this.maxDist = 470;
+    this.minDist = 170; this.maxDist = 640;
     this.keys = new Set();
     this.shake = 0;
     this._s = new THREE.Vector3();
@@ -21,7 +21,7 @@ export class CameraRig {
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
     this.goal.x += dx * c + dz * s;
     this.goal.z += -dx * s + dz * c;
-    const lim = CITY_HALF + 40;
+    const lim = WORLD_HALF - 150;
     this.goal.x = THREE.MathUtils.clamp(this.goal.x, -lim, lim);
     this.goal.z = THREE.MathUtils.clamp(this.goal.z, -lim, lim);
   }

@@ -20,6 +20,8 @@ const MISSIONS = [
   { id: 'hide', text: 'Have 25 citizens hiding indoors', goal: 25, get: (g) => g.peds.hiding },
   { id: 'loot', text: 'Watch survivors bring home 10 hauls', goal: 10, get: (g) => g.stats.loots },
   { id: 'overrun', text: 'Let the dead overrun a camp', goal: 1, get: (g) => g.stats.overrun },
+  { id: 'chop', text: 'Watch survivors fell 10 trees for firewood', goal: 10, get: (g) => g.stats.chopped },
+  { id: 'sick', text: 'Let disease claim 5 survivors', goal: 5, get: (g) => g.stats.sickDeaths },
   { id: 'roadkill', text: 'Let drivers run over 10 zombies', goal: 10, get: (g) => g.stats.roadkill },
   { id: 'tall', text: 'Topple a tower of 10+ floors', goal: 1, get: (g) => g.stats.tallDown },
   { id: 'money', text: 'Cause $750M in damage', goal: 750e6, get: (g) => g.stats.damage, fmt: money },
@@ -213,7 +215,9 @@ export class UI {
     // clock
     const hr = g.env.hour, hh = Math.floor(hr), mm = Math.floor((hr - hh) * 60);
     this.clockEl.textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-    this.periodEl.textContent = g.env.label;
+    const cl = g.climate, w = cl.weather;
+    this.periodEl.textContent = `Day ${cl.day + 1} · ${cl.seasonName}${w === 'clear' ? '' : ' · ' + w}`;
+    this.periodEl.title = `${g.env.label}, ${Math.round(cl.temp)}°C`;
     const night = g.env.state.night > 0.5;
     if (night !== this.wasNight) { this.wasNight = night; this.dnBtn.innerHTML = night ? ICONS.sun : ICONS.moon; document.body.classList.toggle('night', night); }
     if (!this.settings.classList.contains('hidden') && document.activeElement !== this.hourSlider) this.hourSlider.value = hr;

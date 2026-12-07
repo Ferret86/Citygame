@@ -17,6 +17,8 @@ const KEYS = [
 const ca = new THREE.Color(), cb = new THREE.Color();
 function lerpC(a, b, t, out) { ca.set(a); cb.set(b); return out.copy(ca).lerp(cb, t); }
 
+const _g = new THREE.Color();
+
 export class Environment {
   constructor(scene, renderer) {
     this.scene = scene; this.renderer = renderer;
@@ -71,10 +73,17 @@ export class Environment {
     this.sun.target.position.set(fx, 0, fz);
     this.sun.position.set(fx + dir.x * 400, dir.y * 400, fz + dir.z * 400);
     this.sun.color.copy(this._sunCol);
-    this.sun.intensity = lerp('si');
-    this.hemi.color.copy(this._sky); this.hemi.groundColor.copy(this._gnd); this.hemi.intensity = lerp('hi');
+    // weather: clouds swallow the sun, the sky turns grey and the haze closes in
+    const oc = this.overcast || 0;
+    if (oc > 0) {
+      const grey = (c, k) => { const l = c.r * 0.3 + c.g * 0.55 + c.b * 0.15; c.lerp(_g.setRGB(l, l * 1.02, l * 1.06), k); };
+      grey(this._bg, oc * 0.75); grey(this._sky, oc * 0.6); grey(this._sunCol, oc * 0.5);
+    }
+    this.sun.intensity = lerp('si') * (1 - 0.62 * oc);
+    this.hemi.color.copy(this._sky); this.hemi.groundColor.copy(this._gnd); this.hemi.intensity = lerp('hi') * (1 - 0.15 * oc);
     this.scene.background.copy(this._bg);
     this.fog.color.copy(this._bg);
+    this.fog.near = 500 - 300 * oc; this.fog.far = 1500 - 700 * oc;
     uniforms.uNight.value = night;
     uniforms.uLit.value = lerp('lit');
     uniforms.uSky.value.copy(this._sky);

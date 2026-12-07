@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { NB, L, HALF_ROAD, CITY_HALF, SPACING } from '../config.js';
+import { NB, L, HALF_ROAD, CITY_HALF, SPACING, WORLD_HALF } from '../config.js';
 import { PartBuilder, tintMaterial, instancedTint } from '../util/geometry.js';
 import { SpatialHash } from '../util/spatial.js';
 import { rand } from '../util/rng.js';
@@ -16,7 +16,7 @@ const HUNT_QUIET = 9;    // ...but only notice calm, quiet people up close
 const WAKE_R = 4.5;      // a lurker rises when someone walks this close
 const HORDE_R = 16;      // a hunting zombie draws in idle zombies this close
 // survivor tasks
-const T_NONE = 0, T_SHELTER = 1, T_LOOT = 2, T_LOOTING = 3, T_RETURN = 4;
+const T_NONE = 0, T_SHELTER = 1, T_LOOT = 2, T_LOOTING = 3, T_RETURN = 4, T_CHOP = 5;
 const BAND = HALF_ROAD + 3.3; // streets + sidewalks; the lots behind are off limits
 const PERSONAL = 0.75;   // personal space radius (m)
 
@@ -36,7 +36,7 @@ function personGeometry() {
 }
 
 function personMaterial() {
-  const m = tintMaterial({ roughness: 0.85 });
+  const m = tintMaterial({ roughness: 0.85, snow: 0 });
   const base = m.onBeforeCompile;
   m.onBeforeCompile = (sh, r) => {
     base(sh, r);
@@ -93,6 +93,20 @@ export class Pedestrians {
         link(id(i, j, 2), id(i, j + 1, 1), true, tnode(i + 1, j + 1), 0);
       }
     }
+    // suburbs, villages and farms: road-side paths along the country roads
+    this.cityNodes = this.nodes.length;
+    const o = this.game.outskirts;
+    if (o) {
+      const base = this.nodes.length;
+      for (const p of o.nodes) this.nodes.push({ x: p.x, z: p.z, links: [], rural: true });
+      for (const [a, b] of o.links) link(base + a, base + b, false);
+      for (const a of o.attach) {
+        const n = this.nodes[base + a];
+        let best = 0, bd = 1e9;
+        for (let k = 0; k < this.cityNodes; k++) { const m = this.nodes[k], d = Math.hypot(m.x - n.x, m.z - n.z); if (d < bd) { bd = d; best = k; } }
+        link(base + a, best, false);
+      }
+    }
   }
 
   build(scene) {
@@ -111,18 +125,19 @@ export class Pedestrians {
       x: F(), z: F(), y: F(), vx: F(), vz: F(), hd: F(), spd: F(), lat: F(), ph: F(), panic: F(), alarm: F(),
       knock: F(), kvx: F(), kvy: F(), kvz: F(), fx: F(), fz: F(), sc: F(),
       fall: F(), zt: F(), stam: F(), doorX: F(), doorZ: F(), hideT: F(), hb: new Int32Array(n),
-      task: new Uint8Array(n), home: new Int32Array(n), dest: new Int32Array(n), taskT: F(), skill: F(), gun: F(), gcd: F(), carryF: F(), carryW: F(), carryA: F(), carryU: F(),
+      task: new Uint8Array(n), home: new Int32Array(n), dest: new Int32Array(n), taskT: F(), skill: F(), gun: F(), gcd: F(), carryF: F(), carryW: F(), carryA: F(), carryU: F(), carryM: F(), carryWd: F(), carryR: F(), chopT: F(), chop: new Array(n),
       state: new Uint8Array(n), zom: new Uint8Array(n), tgt: new Int32Array(n), link: new Array(n),
     });
-    this.hash = new SpatialHash(CITY_HALF + 40, 2, n);
+    this.hash = new SpatialHash(WORLD_HALF, 2, n);
     this.reset();
   }
 
   reset() {
     const c = new THREE.Color();
     for (let i = 0; i < this.count; i++) {
-      const a = this.nodes[(rand() * this.nodes.length) | 0];
-      const l = a.links.filter((x) => !x.cross)[(rand() * 2) | 0];
+      // most people live in town; the suburbs and the countryside are thinly peopled
+      const a = this.nodes[rand() < 0.8 || this.nodes.length === this.cityNodes ? (rand() * this.cityNodes) | 0 : this.cityNodes + ((rand() * (this.nodes.length - this.cityNodes)) | 0)];
+      const ws = a.links.filter((x) => !x.cross), l = ws[(rand() * ws.length) | 0];
       const b = this.nodes[l.to];
       const t = rand();
       const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
@@ -132,7 +147,7 @@ export class Pedestrians {
       this.vx[i] = 0; this.vz[i] = 0;
       this.hd[i] = Math.atan2(dx, dz);
       this.spd[i] = 1.15 + rand() * 0.5;
-      this.zom[i] = HUMAN; this.tgt[i] = -1; this.zt[i] = 0; this.zomAttr.array[i] = 0; this.fall[i] = 0; this.stam[i] = 1; this.hb[i] = -1; this.hideT[i] = 0; this.task[i] = T_NONE; this.home[i] = -1; this.dest[i] = -1; this.carryF[i] = this.carryW[i] = this.carryA[i] = this.carryU[i] = 0;
+      this.zom[i] = HUMAN; this.tgt[i] = -1; this.zt[i] = 0; this.zomAttr.array[i] = 0; this.fall[i] = 0; this.stam[i] = 1; this.hb[i] = -1; this.hideT[i] = 0; this.task[i] = T_NONE; this.home[i] = -1; this.dest[i] = -1; this.carryF[i] = this.carryW[i] = this.carryA[i] = this.carryU[i] = this.carryM[i] = this.carryWd[i] = this.carryR[i] = 0; this.chop[i] = null;
       // most people have never fired a gun; a few have (hunters, veterans, police)
       this.skill[i] = rand() < 0.08 ? 0.6 + rand() * 0.35 : rand() * 0.3; this.gun[i] = 0; this.gcd[i] = 0;
       this.ph[i] = rand() * 10; this.panic[i] = 0; this.alarm[i] = 0; this.knock[i] = 0; this.state[i] = WALK;
@@ -314,8 +329,43 @@ export class Pedestrians {
   }
 
   travelDoor(i) {
+    if (this.task[i] === T_CHOP && this.chop[i]) return this.chop[i];
     const B = this.game.buildings.list, b = this.task[i] === T_RETURN ? this.home[i] : this.dest[i];
     return B[b].sv.door;
+  }
+
+  /** open ground or a street: somewhere an agent may stand without being pushed out of a lot */
+  walkable(x, z) {
+    const lim = CITY_HALF + BAND;
+    if (Math.abs(x) > lim || Math.abs(z) > lim) return !this.game.tileMap(x, z);
+    const ux = Math.abs(x - (Math.round((x + CITY_HALF) / SPACING) * SPACING - CITY_HALF));
+    const uz = Math.abs(z - (Math.round((z + CITY_HALF) / SPACING) * SPACING - CITY_HALF));
+    return ux < BAND - 0.5 || uz < BAND - 0.5;
+  }
+
+  /** send n residents of b to cut down tree p for firewood */
+  sendChop(b, p, n) {
+    let h = this.headH[b.id], sent = 0;
+    while (h >= 0 && sent < n) {
+      const nx = this.nextH[h];
+      if (this.zom[h] === HUMAN && this.task[h] === T_NONE && this.home[h] === b.id && this.state[h] === HIDE) {
+        this.task[h] = T_CHOP; this.dest[h] = b.id; this.chop[h] = p; this.chopT[h] = 0;
+        if (b.sv.ammo >= 4) { const r = Math.min(4, Math.floor(b.sv.ammo / 2)); this.gun[h] = r; b.sv.ammo -= r; }
+        this.leave(h, false); this.panic[h] = 0; this.alarm[h] = 0;
+        sent++;
+      }
+      h = nx;
+    }
+    if (sent) this.game.onChopParty(b, p, sent);
+  }
+
+  /** a resident of b dies of illness - and, like every dead body now, gets up again */
+  sicken(b) {
+    let h = this.headH[b.id];
+    while (h >= 0 && !(this.zom[h] === HUMAN && this.home[h] === b.id && this.state[h] === HIDE)) h = this.nextH[h];
+    if (h < 0) return false;
+    this.zom[h] = BITTEN; this.knock[h] = 20 + rand() * 30; this.infected++;
+    return true;
   }
   travelTarget(i) { return this.task[i] === T_RETURN ? this.home[i] : this.dest[i]; }
 
@@ -522,7 +572,7 @@ export class Pedestrians {
       const st = this.state[i];
       if (zs === HUMAN && this.home[i] >= 0) {
         const tk = this.task[i];
-        if (tk === T_LOOT || tk === T_LOOTING || tk === T_RETURN) outH[this.home[i]]++;
+        if (tk === T_LOOT || tk === T_LOOTING || tk === T_RETURN || tk === T_CHOP) outH[this.home[i]]++;
         else if (st === HIDE && this.hb[i] === this.home[i]) { resH[this.home[i]]++; if (this.skill[i] > bestSkill[this.home[i]]) bestSkill[this.home[i]] = this.skill[i]; }
       }
       if (st === HIDE || st === ENTER) {
@@ -735,7 +785,28 @@ export class Pedestrians {
         if (t) { this.task[i] = T_SHELTER; this.dest[i] = t.id; }
       }
       const tk = this.task[i];
-      if (tk && tk !== T_LOOTING && this.state[i] !== ENTER && this.panic[i] <= 0) {
+      if (tk === T_CHOP && this.state[i] !== ENTER && this.panic[i] <= 0) {
+        // firewood: walk out to the tree, chop it down (loud), carry the logs home
+        const p = this.chop[i];
+        if (!p || !p.alive) { this.task[i] = T_RETURN; this.chop[i] = null; }
+        else {
+          const cx = p.x - x[i], cz = p.z - z[i], dd = Math.hypot(cx, cz);
+          want = this.spd[i] * 1.25;
+          if (dd < 30) { ex = cx; ez = cz; dist = dd || 1; }
+          if (dd < 1.5) {
+            want = 0; this.chopT[i] += dt;
+            if (rand() < dt * 0.5) {
+              this.makeNoise(-1, x[i], z[i], 34, true); // every swing carries
+              if (this.game.isVisible(p.x, p.z)) this.game.fx.chips(new THREE.Vector3(p.x, p.y + 0.8, p.z), 0x9a7650, 2, 3);
+            }
+            if (this.chopT[i] > 10) {
+              p.chopped = true;
+              this.game.props.knock(p, { x: x[i], z: z[i] }, 2);
+              this.carryWd[i] = 6 + rand() * 4; this.task[i] = T_RETURN; this.chop[i] = null;
+            }
+          }
+        }
+      } else if (tk && tk !== T_LOOTING && this.state[i] !== ENTER && this.panic[i] <= 0) {
         // errand: brisk and quiet; last stretch straight to the door
         want = this.spd[i] * 1.25;
         const tb = B[this.travelTarget(i)];
@@ -811,6 +882,7 @@ export class Pedestrians {
   /** keep agents on streets and sidewalks (off-path running must not cut through buildings) */
   confine(i, snap = true) {
     const lim = CITY_HALF + BAND;
+    if (Math.abs(this.x[i]) > lim || Math.abs(this.z[i]) > lim) return; // open country: no city lots to cut through
     const x = Math.max(-lim, Math.min(lim, this.x[i])), z = Math.max(-lim, Math.min(lim, this.z[i]));
     const ux = x - (Math.round((x + CITY_HALF) / SPACING) * SPACING - CITY_HALF);
     const uz = z - (Math.round((z + CITY_HALF) / SPACING) * SPACING - CITY_HALF);
@@ -831,7 +903,8 @@ export class Pedestrians {
   /** reached the door of building hb[i] */
   arrived(i) {
     const b = this.hb[i], tk = this.task[i], S = this.game.survival, bl = this.game.buildings.list[b];
-    if (tk === T_LOOT && b === this.dest[i]) { this.task[i] = T_LOOTING; this.taskT[i] = 8 + rand() * 10; }
+    if (tk === T_LOOT && b === this.dest[i]) { this.task[i] = T_LOOTING; this.taskT[i] = bl.type === 'Boathouse' ? 30 + rand() * 25 : 8 + rand() * 10; } // fishing takes patience
+    else if (tk === T_CHOP && b === this.home[i]) { S.deposit(i, bl); this.task[i] = T_NONE; this.chop[i] = null; }
     else if (tk === T_RETURN && b === this.home[i]) { S.deposit(i, bl); this.task[i] = T_NONE; }
     else if (tk === T_SHELTER && b === this.dest[i]) { this.task[i] = T_NONE; this.home[i] = b; }
     else if (tk === T_NONE && S && S.alert && this.home[i] < 0) this.home[i] = b;

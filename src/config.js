@@ -10,6 +10,7 @@ export const FLOOR_H = 3.2;       // building storey height
 export const LANE_OFF = 3;        // lane offset from road centre
 export const STOP_DIST = 10.5;    // stop line distance from intersection centre
 export const CITY_HALF = (NB * SPACING) / 2;
+export const WORLD_HALF = 860;      // suburbs, villages and farms reach this far
 export const LOT_CELLS = 15;      // lot is 15x15 cells (45 m)
 export const GRAVITY = 18;
 

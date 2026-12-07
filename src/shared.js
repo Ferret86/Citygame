@@ -7,7 +7,19 @@ export const uniforms = {
   uSky: { value: new THREE.Color(0.6, 0.7, 0.8) },
   uSunCol: { value: new THREE.Color(1, 1, 1) },
   uAmb: { value: new THREE.Color(1, 1, 1) },
+  uSnow: { value: 0 },       // snow cover 0..1
+  uRain: { value: 0 },       // wet surfaces 0..1
 };
+
+/** adds snow cover on upward facing surfaces to a MeshStandardMaterial shader */
+export function withSnow(sh, mask = '1.0') {
+  sh.uniforms.uSnow = uniforms.uSnow;
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform float uSnow;')
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      { float upF = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.93, 0.97), uSnow * (${mask}) * smoothstep(0.45, 0.8, upF)); }`);
+}
 
 // Layer used for effects (excluded from the outline/normal pass)
 export const FX_LAYER = 1;

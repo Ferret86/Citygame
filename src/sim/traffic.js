@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { NB, L, LANE_OFF, STOP_DIST, BLOCK_Y, CITY_HALF } from '../config.js';
+import { NB, L, LANE_OFF, STOP_DIST, BLOCK_Y, CITY_HALF, WORLD_HALF } from '../config.js';
 import { PartBuilder, tintMaterial, instancedTint, DirtyRanges } from '../util/geometry.js';
 import { Body } from './physics.js';
 import { GlowPool } from '../world/props.js';
@@ -68,7 +68,7 @@ export class Traffic {
     this.buildGraph();
     this.cars = [];
     this.time = 0;
-    this.hash = new SpatialHash(CITY_HALF + 40, 8, 1024);
+    this.hash = new SpatialHash(WORLD_HALF, 8, 1024);
   }
 
   buildGraph() {
@@ -115,7 +115,7 @@ export class Traffic {
   }
 
   build(scene) {
-    const mat = tintMaterial({ roughness: 0.45, metalness: 0.15 });
+    const mat = tintMaterial({ roughness: 0.45, metalness: 0.15, snow: 0.35 });
     this.types = [
       { geo: carGeometry(), n: 300, len: 4.4, half: [0.9, 0.75, 2.1], off: 0.75, vmax: 13 },
       { geo: vanGeometry(), n: 50, len: 6.6, half: [1.05, 1.5, 3.2], off: 1.5, vmax: 10 },

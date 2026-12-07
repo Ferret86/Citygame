@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { uniforms, GLSL_NOISE } from '../shared.js';
+import { uniforms, GLSL_NOISE, withSnow } from '../shared.js';
 
 export const K = { GRASS: 0, ASPHALT: 1, SIDEWALK: 2, PLAZA: 3, MARK: 4, WATER: 5, SOIL: 6, PARKING: 7, CURB: 8, FIELD: 9, HEDGE: 10, PATH: 11, YMARK: 12, COURT: 13, SAND: 14 };
 
@@ -65,7 +65,8 @@ export class GroundBuilder {
 function makeGroundMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uTime: uniforms.uTime, uSky: uniforms.uSky, uNight: uniforms.uNight });
+    withSnow(sh, '(k == 1 || k == 7) ? 0.2 + 0.55 * fbm(p * 0.12) : k == 5 ? 0.55 : 1.0');
+    Object.assign(sh.uniforms, { uTime: uniforms.uTime, uSky: uniforms.uSky, uNight: uniforms.uNight, uRain: uniforms.uRain });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         attribute float aKind; varying float vKind; varying vec3 vW;`)
@@ -73,7 +74,7 @@ function makeGroundMaterial() {
         vKind = aKind; vW = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform float uTime; uniform vec3 uSky; uniform float uNight; varying float vKind; varying vec3 vW;
+        uniform float uTime; uniform vec3 uSky; uniform float uNight; uniform float uRain; varying float vKind; varying vec3 vW;
         ${GLSL_NOISE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         int k = int(vKind + 0.5);
@@ -117,6 +118,12 @@ function makeGroundMaterial() {
           rough = 0.7;
         } else if (k == 13) {
           diffuseColor.rgb *= 0.95 + 0.05 * vnoise(p * 6.0);
+        }
+        // rain: everything darker and glossier, puddles on the road
+        if (k != 5) {
+          float wet = uRain * (0.6 + 0.4 * smoothstep(0.45, 0.7, fbm(p * 0.15)));
+          diffuseColor.rgb *= 1.0 - 0.22 * wet;
+          rough = mix(rough, (k == 1 || k == 7) ? 0.12 : 0.45, wet);
         }
       `)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>

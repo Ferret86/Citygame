@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { NB, L, HALF_ROAD, SIDEWALK, BLOCK_Y, CELL, FLOOR_H, CITY_HALF, STOP_DIST } from '../config.js';
+import { NB, L, HALF_ROAD, SIDEWALK, BLOCK_Y, CELL, FLOOR_H, CITY_HALF, STOP_DIST, WORLD_HALF } from '../config.js';
 import { GroundBuilder, K } from './ground.js';
 import { mulberry32 } from '../util/rng.js';
 import { BOX } from '../util/geometry.js';
@@ -22,7 +22,7 @@ export function generateCity(game, seed = 7) {
   const nameOf = (kind) => `${pick(FIRST)} ${kind}`;
 
   // ---------------- tile map for building lookup
-  const TH = CITY_HALF + 10, TN = Math.ceil(TH * 2);
+  const TH = WORLD_HALF + 10, TN = Math.ceil(TH * 2);
   const tiles = new Int16Array(TN * TN);
   game.tileMap = (x, z) => {
     const i = Math.floor(x + TH), j = Math.floor(z + TH);
@@ -36,13 +36,35 @@ export function generateCity(game, seed = 7) {
     }
   };
 
+  // ---------------- outskirts layout (computed first so fields and woods keep clear)
+  const E0 = CITY_HALF + HALF_ROAD;
+  // eight country roads leave the ring: x = L(2|6) going north/south, z = L(2|6) going west/east
+  const ARMS = [];
+  for (const k of [2, 6]) for (const dir of [-1, 1]) { ARMS.push({ ax: 'z', c: L(k), dir }); ARMS.push({ ax: 'x', c: L(k), dir }); }
+  // point at distance s along arm a, offset o to its side (+ is towards +x / +z)
+  const armPt = (a, s, o) => (a.ax === 'z' ? { x: a.c + o, z: a.dir * s } : { x: a.dir * s, z: a.c + o });
+  const LAKE = { x: 440, z: 345, r: 100 };
+  const zones = [{ x: LAKE.x, z: LAKE.z, r: LAKE.r + 25 }];
+  const VILLAGES = [{ arm: 0, s: 640 }, { arm: 3, s: 650 }, { arm: 6, s: 620 }];
+  const FARMS = [{ arm: 1, s: 470, o: -70 }, { arm: 2, s: 520, o: -75 }, { arm: 4, s: 560, o: 80 }, { arm: 5, s: 430, o: -70 }, { arm: 7, s: 700, o: 75 }, { arm: 0, s: 480, o: 80 }];
+  const PRISON = { arm: 5, s: 600, o: 0 }; // placed by the west road on z = L(6)
+  for (const v of VILLAGES) { const p = armPt(ARMS[v.arm], v.s, 0); zones.push({ x: p.x, z: p.z, r: 90 }); }
+  for (const f of FARMS) { const p = armPt(ARMS[f.arm], f.s, f.o); zones.push({ x: p.x, z: p.z, r: 45 }); }
+  { const p = armPt(ARMS[PRISON.arm], PRISON.s, -60); zones.push({ x: p.x, z: p.z, r: 75 }); }
+  const inZone = (x, z, pad = 0) => zones.some((q) => Math.hypot(x - q.x, z - q.z) < q.r + pad);
+  const nearArm = (x, z, d) => ARMS.some((a) => (a.ax === 'z' ? Math.abs(x - a.c) < d && Math.sign(z) === a.dir && Math.abs(z) > E0 : Math.abs(z - a.c) < d && Math.sign(x) === a.dir && Math.abs(x) > E0));
+
   // ---------------- countryside
   gb.quad(-2500, -2500, 2500, 2500, -0.4, K.GRASS, 0x93ad68);
+  game.rubble.setBaseRect(-WORLD_HALF, -WORLD_HALF, WORLD_HALF, WORLD_HALF, -0.4);
+  game.rubble.setBaseRect(-E0, -E0, E0, E0, 0);
+  for (const a of ARMS) { const p0 = armPt(a, E0, -HALF_ROAD), p1 = armPt(a, WORLD_HALF, HALF_ROAD); game.rubble.setBaseRect(Math.min(p0.x, p1.x), Math.min(p0.z, p1.z), Math.max(p0.x, p1.x), Math.max(p0.z, p1.z), 0); }
   for (let n = 0; n < 70; n++) {
     const a = R() * Math.PI * 2, d = CITY_HALF + 60 + R() * 520;
     const cx = Math.cos(a) * d, cz = Math.sin(a) * d;
     if (Math.abs(cx) < CITY_HALF + 40 && Math.abs(cz) < CITY_HALF + 40) continue;
-    const w = 40 + R() * 90, h = 40 + R() * 90;
+    const w = 40 + R() * 90, h = 40 + R() * 90, rr = Math.hypot(w, h) / 2;
+    if (inZone(cx, cz, rr + 10) || nearArm(cx, cz, rr + 45)) continue;
     gb.rquad(cx, cz, w, h, R() * 0.5, -0.2, K.FIELD, pick([0xd6c070, 0xa7c46c, 0xb59a62, 0x9dbb5f, 0xc9b56a]));
   }
   // country roads extending from ring
@@ -68,7 +90,7 @@ export function generateCity(game, seed = 7) {
     if (Math.abs(x) < e + 12 && Math.abs(z) < e + 12) continue;
     let nearRoad = false;
     for (const k of [2, 6]) if (Math.abs(x - L(k)) < 10 || Math.abs(z - L(k)) < 10) nearRoad = true;
-    if (nearRoad) continue;
+    if (nearRoad || inZone(x, z, 10) || nearArm(x, z, 50)) continue;
     const cl = 1 + (R() * 5) | 0;
     for (let c = 0; c < cl; c++) {
       const tx = x + (R() - 0.5) * 18, tz = z + (R() - 0.5) * 18;
@@ -376,6 +398,165 @@ export function generateCity(game, seed = 7) {
       parking(lot, 0, 8, 15, 15, true);
       addB(lot, 12, 1, 3, 5, 3, S(FAC.terra, TRIM.white, 3, 'gable', { roofColor: ROOFS.slate, roofAxis: 'z' }), { kind: 'Pub', name: `The ${pick(FIRST)} Arms` });
     }
+  }
+
+  // ================= OUTSKIRTS =================
+  const ON = [], OL = [], ATT = []; // path nodes, links, nodes to tie into the city sidewalks
+  const node = (x, z) => { ON.push({ x, z }); return ON.length - 1; };
+  const link = (a, b) => OL.push([a, b]);
+  const PAD = 0x8eac63;
+  const pad = (x0, z0, x1, z1, col = PAD) => {
+    gb.box(x0, z0, x1, z1, -0.4, BLOCK_Y, K.GRASS, col, K.CURB, 0x7d8f58);
+    game.rubble.setBaseRect(x0, z0, x1, z1, BLOCK_Y);
+  };
+  // a building at world position with its front door facing (fx, fz)
+  const place = (x0, z0, nx, nz, floors, style, kind, name, door) => {
+    const b = addB({ x0, z0 }, 0, 0, nx, nz, floors, style, { kind, name });
+    b.doorHint = door; b.rural = true;
+    return b;
+  };
+  const houseStyle = () => {
+    const fac = pick([FAC.cream, FAC.white, FAC.pink, FAC.yellow, FAC.blue, FAC.brick, FAC.mint, FAC.sand, FAC.salmon, FAC.lav]);
+    return (axis) => S(fac, pick([TRIM.white, TRIM.green, TRIM.blue, TRIM.dgray]), 5, 'gable', { roofColor: pick([ROOFS.slate, ROOFS.red, ROOFS.terra, ROOFS.brown, ROOFS.blue, ROOFS.dark]), roofAxis: axis });
+  };
+  // a house on a plot beside an arm; side = -1/+1, plot starts at distance s along the road
+  const plotHouse = (a, s, side, len, depth, kind, chain) => {
+    const off0 = HALF_ROAD + 4, off1 = off0 + depth;
+    const p0 = armPt(a, s, side * off0), p1 = armPt(a, s + len, side * off1);
+    const x0 = Math.min(p0.x, p1.x), x1 = Math.max(p0.x, p1.x), z0 = Math.min(p0.z, p1.z), z1 = Math.max(p0.z, p1.z);
+    if (inZone((x0 + x1) / 2, (z0 + z1) / 2) && kind !== 'Village') return null;
+    pad(x0, z0, x1, z1);
+    // house footprint near the road
+    const along = a.ax === 'z' ? 'z' : 'x';
+    const w = 3 + (R() < 0.5 ? 1 : 0), d = 3;
+    const nx = along === 'x' ? w : d, nz = along === 'x' ? d : w;
+    const mid = armPt(a, s + len / 2, side * (off0 + 4 + d * CELL / 2));
+    const bx0 = Math.round((mid.x - (nx * CELL) / 2) * 2) / 2, bz0 = Math.round((mid.z - (nz * CELL) / 2) * 2) / 2;
+    const door = armPt(a, s + len / 2, side * (off0 + 3.6));
+    const b = place(bx0, bz0, nx, nz, R() < 0.6 ? 2 : 1, houseStyle()(along), kind === 'Village' ? 'House' : 'House', kind === 'Village' ? `${pick(FIRST)} Cottage` : `${pick(FIRST)} House`, door);
+    // garden: fence along the road, trees and a vegetable patch at the back
+    const f0 = armPt(a, s + 0.5, side * (off0 + 0.4)), f1 = armPt(a, s + len - 0.5, side * (off0 + 0.4));
+    if (R() < 0.6) fence(f0.x, f0.z, f1.x, f1.z); else hedge(Math.min(f0.x, f1.x), Math.min(f0.z, f1.z), Math.max(f0.x, f1.x) + (a.ax === 'z' ? 0.8 : 0), Math.max(f0.z, f1.z) + (a.ax === 'x' ? 0.8 : 0));
+    for (let k = 0; k < 2; k++) { const t = armPt(a, s + 3 + R() * (len - 6), side * (off1 - 3 - R() * 6)); tree(t.x, t.z, 0.8); }
+    if (R() < 0.35) { const q0 = armPt(a, s + 3, side * (off1 - 2)), q1 = armPt(a, s + len * 0.6, side * (off1 - 8)); gb.quad(Math.min(q0.x, q1.x), Math.min(q0.z, q1.z), Math.max(q0.x, q1.x), Math.max(q0.z, q1.z), BLOCK_Y + 0.04, K.SOIL, 0x7a5a3c); }
+    if (chain) { const dn = node(door.x, door.z); link(dn, chain(s + len / 2, side)); }
+    return b;
+  };
+
+  for (let ai = 0; ai < ARMS.length; ai++) {
+    const a = ARMS[ai];
+    // road-side paths: a chain of nodes on each shoulder, crossing every few nodes
+    const STEP = 28, chainIdx = { [-1]: [], [1]: [] }, sAt = [];
+    for (let s = E0 + 8; s < WORLD_HALF - 10; s += STEP) {
+      sAt.push(s);
+      for (const side of [-1, 1]) { const p = armPt(a, s, side * (HALF_ROAD - 1.2)); chainIdx[side].push(node(p.x, p.z)); }
+    }
+    for (const side of [-1, 1]) for (let k = 1; k < chainIdx[side].length; k++) link(chainIdx[side][k - 1], chainIdx[side][k]);
+    for (let k = 0; k < sAt.length; k += 3) link(chainIdx[-1][k], chainIdx[1][k]);
+    ATT.push(chainIdx[-1][0], chainIdx[1][0]);
+    const chain = (s, side) => chainIdx[side][Math.max(0, Math.min(sAt.length - 1, Math.round((s - E0 - 8) / STEP)))];
+    a.chain = chain;
+    // suburbs: detached houses on both sides close to the city
+    for (const side of [-1, 1]) for (let s = E0 + 14; s < E0 + 150; s += 27 + R() * 4) if (R() < 0.85) plotHouse(a, s, side, 26, 30, 'Suburb', chain);
+  }
+
+  // villages: a tight cluster of cottages, a church, a store, a pub
+  VILLAGES.forEach((v, vi) => {
+    const a = ARMS[v.arm];
+    for (const side of [-1, 1]) for (let s = v.s - 80; s < v.s + 80; s += 20) {
+      if (s + 19 > v.s - 13 && s < v.s + 13) continue;
+      plotHouse(a, s, side, 19, 24, 'Village', a.chain);
+    }
+    // centre: church on one side, store + pub on the other
+    const along = a.ax === 'z' ? 'z' : 'x';
+    const c0 = armPt(a, v.s - 9, -(HALF_ROAD + 5)), c1 = armPt(a, v.s + 9, -(HALF_ROAD + 30));
+    pad(Math.min(c0.x, c1.x), Math.min(c0.z, c1.z), Math.max(c0.x, c1.x), Math.max(c0.z, c1.z), 0xb9b29e);
+    const cm = armPt(a, v.s, -(HALF_ROAD + 17));
+    const cnx = along === 'x' ? 4 : 6, cnz = along === 'x' ? 6 : 4;
+    place(cm.x - cnx * 1.5, cm.z - cnz * 1.5, cnx, cnz, 3, S(FAC.gray, TRIM.white, 1, 'gable', { roofColor: ROOFS.slate, roofAxis: along === 'x' ? 'z' : 'x' }), 'Church', `St. ${pick(FIRST)}'s Church`, armPt(a, v.s, -(HALF_ROAD + 7)));
+    const t0 = armPt(a, v.s - 12, HALF_ROAD + 5), t1 = armPt(a, v.s + 12, HALF_ROAD + 26);
+    pad(Math.min(t0.x, t1.x), Math.min(t0.z, t1.z), Math.max(t0.x, t1.x), Math.max(t0.z, t1.z), 0xc9c4b9);
+    const sm = armPt(a, v.s - 4, HALF_ROAD + 13), pm = armPt(a, v.s + 6.5, HALF_ROAD + 13);
+    place(sm.x - 6, sm.z - 6, 4, 4, 1, S(FAC.cream, TRIM.red, 0, 'flat', { shop: true }), 'Grocery', `${pick(FIRST)} Village Store`, armPt(a, v.s - 4, HALF_ROAD + 6));
+    place(pm.x - 4.5, pm.z - 4.5, 3, 3, 2, S(FAC.terra, TRIM.white, 3, 'gable', { roofColor: ROOFS.slate, roofAxis: along }), vi === 1 ? 'Pharmacy' : 'Pub', vi === 1 ? `${pick(FIRST)} Chemist` : `The ${pick(FIRST)} Inn`, armPt(a, v.s + 6.5, HALF_ROAD + 6));
+    for (const d of [c0, t0]) { const n0 = node(d.x, d.z); link(n0, a.chain(v.s, d === c0 ? -1 : 1)); }
+    const cd = armPt(a, v.s, -(HALF_ROAD + 7)); link(node(cd.x, cd.z), a.chain(v.s, -1));
+    const sd = armPt(a, v.s - 4, HALF_ROAD + 6); link(node(sd.x, sd.z), a.chain(v.s, 1));
+  });
+
+  // farms: farmhouse, big red barn, fields, a track to the road
+  FARMS.forEach((f) => {
+    const a = ARMS[f.arm], side = Math.sign(f.o);
+    const yard = armPt(a, f.s, f.o);
+    pad(yard.x - 24, yard.z - 24, yard.x + 24, yard.z + 24, 0xa79a74);
+    const along = a.ax === 'z' ? 'z' : 'x';
+    const hs = houseStyle();
+    place(yard.x - 18, yard.z - 18, 4, 3, 2, hs(along), 'Farmhouse', `${pick(FIRST)} Farm`, { x: yard.x - 12, z: yard.z - 7.5 });
+    place(yard.x + 2, yard.z - 2, 6, 5, 2, S(0xa8362a, TRIM.white, 4, 'gable', { roofColor: ROOFS.dark, roofAxis: 'x' }), 'Barn', `${pick(FIRST)} Barn`, { x: yard.x + 11, z: yard.z - 2.5 });
+    // track
+    const t0 = armPt(a, f.s - 2, side * (HALF_ROAD)), t1 = armPt(a, f.s + 2, f.o - side * 24);
+    gb.quad(Math.min(t0.x, t1.x), Math.min(t0.z, t1.z), Math.max(t0.x, t1.x), Math.max(t0.z, t1.z), -0.3, K.PATH, 0xc9b48a);
+    // crops around the yard
+    for (let k = 0; k < 4; k++) {
+      const ang = k * Math.PI / 2 + 0.4, fx = yard.x + Math.cos(ang) * 62, fz = yard.z + Math.sin(ang) * 62;
+      if (!nearArm(fx, fz, 30)) gb.rquad(fx, fz, 55, 45, ang * 0.2, -0.2, K.FIELD, pick([0xd6c070, 0xa7c46c, 0xb59a62, 0x9dbb5f]));
+    }
+    const tn = node(t1.x, t1.z), hn = node(yard.x - 12, yard.z - 7.5), bn = node(yard.x + 11, yard.z - 2.5);
+    link(tn, a.chain(f.s, side)); link(tn, hn); link(tn, bn);
+    for (let k = 0; k < 5; k++) tree(yard.x - 22 + R() * 6, yard.z + 8 + R() * 14, 1);
+  });
+
+  // prison: walled compound with an armoury
+  {
+    const a = ARMS[PRISON.arm], c = armPt(a, PRISON.s, -62);
+    const x0 = c.x - 48, x1 = c.x + 48, z0 = c.z - 42, z1 = c.z + 42;
+    pad(x0, z0, x1, z1, 0xb4b0a6);
+    const wall = (ax0, az0, ax1, az1) => st.add(BOX, { color: 0x9c9a94, pos: [(ax0 + ax1) / 2, BLOCK_Y + 2.5, (az0 + az1) / 2], scale: [Math.max(0.6, ax1 - ax0), 5, Math.max(0.6, az1 - az0)] });
+    wall(x0, z0, x1, z0 + 0.6); wall(x0, z0, x0 + 0.6, z1); wall(x1 - 0.6, z0, x1, z1);
+    wall(x0, z1 - 0.6, c.x - 6, z1); wall(c.x + 6, z1 - 0.6, x1, z1); // gate facing the road (+z side)
+    for (const [tx, tz] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) st.add(BOX, { color: 0x85837e, pos: [tx, BLOCK_Y + 4.5, tz], scale: [3, 9, 3] });
+    const grey = S(FAC.gray, TRIM.dgray, 2, 'flat');
+    place(c.x - 40, c.z - 36, 12, 4, 3, grey, 'Prison Block', 'Cell Block A', { x: c.x - 22, z: c.z - 23.4 });
+    place(c.x + 4, c.z - 36, 12, 4, 3, grey, 'Prison Block', 'Cell Block B', { x: c.x + 22, z: c.z - 23.4 });
+    place(c.x - 9, c.z + 10, 6, 5, 2, S(FAC.sand, TRIM.navy, 2, 'flat'), 'Prison', `${pick(FIRST)} State Prison`, { x: c.x, z: c.z + 25.5 });
+    const gn = node(c.x, z1 + 2), yn = node(c.x, c.z + 26);
+    link(gn, a.chain(PRISON.s, -1)); link(gn, yn);
+    gb.quad(c.x - 5, z1 - 1, c.x + 5, a.c - HALF_ROAD, -0.3, K.PATH, 0xc9b48a);
+    for (const dx of [-22, 22]) link(node(c.x + dx, c.z - 22.5), yn);
+  }
+
+  // the lake: open water, a sandy shore, a boathouse with a jetty
+  {
+    const { x: lx, z: lz, r } = LAKE;
+    gb.disc(lx, lz, r + 9, -0.37, K.SAND, 0xd9c99a, 40);
+    gb.disc(lx + 30, lz + 40, r * 0.7 + 9, -0.37, K.SAND, 0xd9c99a, 32);
+    gb.disc(lx, lz, r, -0.33, K.WATER, 0x4f86ad, 40);
+    gb.disc(lx + 30, lz + 40, r * 0.7, -0.33, K.WATER, 0x4f86ad, 32);
+    const hx = lx, hz = lz - r - 16;
+    pad(hx - 10, hz - 8, hx + 10, hz + 8, 0xb9a77f);
+    place(hx - 6, hz - 4.5, 4, 3, 1, S(0x8a6a4a, TRIM.white, 4, 'gable', { roofColor: ROOFS.green, roofAxis: 'x' }), 'Boathouse', `${pick(FIRST)} Boathouse`, { x: hx, z: hz - 5 });
+    for (let k = 0; k < 14; k++) st.add(BOX, { color: 0x8a6a4a, pos: [hx + 7, -0.05, hz + 8 + k * 2.2], scale: [2.4, 0.2, 2] });
+    // track to the east road (z = L(6))
+    gb.quad(hx - 2, L(6) + HALF_ROAD, hx + 2, hz - 8, -0.3, K.PATH, 0xc9b48a);
+    const a = ARMS.find((q) => q.ax === 'x' && q.c === L(6) && q.dir === 1);
+    const b0 = node(hx, hz - 6), b1 = node(hx, L(6) + HALF_ROAD + 4);
+    link(b0, b1); link(b1, a.chain(hx, 1));
+    for (let k = 0; k < 60; k++) {
+      const ang = R() * Math.PI * 2, d = r + 14 + R() * 30;
+      const tx = lx + Math.cos(ang) * d, tz = lz + Math.sin(ang) * d;
+      if (Math.abs(tz - L(6)) > 14 && Math.abs(tx - hx) > 12) tree(tx, tz, 1, R() < 0.4 ? 'pine' : 'tree');
+    }
+  }
+  game.outskirts = { nodes: ON, links: OL, attach: ATT, lake: LAKE };
+
+  // ================= SPECIAL BUILDINGS IN TOWN =================
+  {
+    const city = bs.list.filter((b) => !b.rural);
+    const take = (filter, n) => { const out = []; const c = city.filter(filter); while (out.length < n && c.length) out.push(c.splice(Math.floor(R() * c.length), 1)[0]); return out; };
+    for (const b of take((b) => (b.type === 'Apartment Slab' || b.type === 'Office Tower') && b.ny >= 5, 1)) { b.type = 'Hospital'; b.name = `${pick(FIRST)} General Hospital`; }
+    for (const b of take((b) => b.type === 'Apartments' && b.ny >= 3 && b.ny <= 7, 1)) { b.type = 'Police Station'; b.name = `${pick(FIRST)} Police Station`; }
+    for (const b of take((b) => ['Shop', 'Shops', 'Café', 'Kiosk'].includes(b.type), 3)) { b.type = 'Pharmacy'; b.name = `${pick(FIRST)} Pharmacy`; }
+    for (const b of city) if (b.type === 'Shop' || b.type === 'Shops') b.type = 'Grocery';
   }
 
   game.blocks = blocks;
