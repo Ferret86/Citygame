@@ -34,6 +34,8 @@ function soldierGeometry() {
  * Trucks burn fuel from the camp's stock (or whatever a petrol station still holds);
  * soldiers carry a limited amount of ammunition and walk when the trucks are dry.
  */
+const COIL = new THREE.TorusGeometry(0.45, 0.018, 3, 14);
+
 export class Military {
   constructor(game) {
     this.game = game;
@@ -67,7 +69,7 @@ export class Military {
     for (const fx of [0.3, 0.7]) this.camp.posts.push({ x: C.x0 + (C.x1 - C.x0) * fx, z: C.z1 - 4, h: 0 }, { x: C.x0 + (C.x1 - C.x0) * fx, z: C.z0 + 4, h: Math.PI });
     for (const fz of [0.3, 0.7]) this.camp.posts.push({ x: C.x1 - 4, z: C.z0 + (C.z1 - C.z0) * fz, h: Math.PI / 2 });
     // the rest wait between the tent rows for a ride out
-    for (const dz of [36, 44, 66, 74, 105]) for (let k = 0; k < 8; k++) this.camp.posts.push({ x: C.x0 + 20 + k * 8.5, z: C.z0 + dz, h: rand() * 6.28, idle: true });
+    for (const z of [C.z0 + 19, C.gate - 4, C.gate + 4, C.z1 - 19]) for (let k = 0; k < 9; k++) this.camp.posts.push({ x: C.x0 + 26 + k * 4, z: z + (k % 2) * 1.2, h: rand() * 6.28, idle: true });
     this.blocks = [];
     for (const ax of ['z', 'x']) for (const d of [-1, 1]) for (const c of [-128, 128]) {
       const a = d * SITES.block, x = ax === 'x' ? a : c, z = ax === 'x' ? c : a;
@@ -330,7 +332,8 @@ export class Military {
     const cs = Math.cos(rot), sn = Math.sin(rot);
     pb.box(w, 1.6, d, x, GY + 0.8, z, { color: col, rot: [0, rot, 0] });
     for (const s of [-1, 1]) pb.box(w * 0.56, 0.12, d, x + cs * s * w * 0.24, GY + 2.15, z - sn * s * w * 0.24, { color: col, rot: [0, rot, s * -0.62] });
-    this.solid(x - Math.max(w, d) / 2, z - Math.max(w, d) / 2, x + Math.max(w, d) / 2, z + Math.max(w, d) / 2);
+    const hx = (Math.abs(cs) * w + Math.abs(sn) * d) / 2, hz = (Math.abs(sn) * w + Math.abs(cs) * d) / 2;
+    this.solid(x - hx, z - hz, x + hx, z + hz);
   }
   sandbags(pb, x, z, w, d) {
     for (const [bx, bz, bw, bd] of [[x, z - d / 2, w, 0.7], [x, z + d / 2, w, 0.7], [x - w / 2, z, 0.7, d], [x + w / 2, z, 0.7, d]]) pb.box(bw, 1.1, bd, bx, GY + 0.55, bz, { color: SAND });
@@ -364,19 +367,21 @@ export class Military {
       pb.box(0.2, 0.2, 12, x0 - 1, GY + 1.0, C.gate, { color: 0xd64a3a }); // boom gate
       for (const dz of [-5, 5]) pb.box(1.2, 0.8, 1.2, x0 - 9, GY + 0.4, C.gate + dz * 2.2, { color: CONCRETE });
     } else if (stage === 2) {
-      for (let r = 0; r < 3; r++) for (let k = 0; k < 4; k++) this.tent(pb, x0 + 24 + k * 15, z0 + 25 + r * 30, 6, 10, 0);
-      this.tent(pb, x1 - 14, z0 + 60, 10, 16, 0, 0x6b6f4a); // command tent
+      // two tight rows of tents along the south fence, the command tent by the fuel dump
+      for (let r = 0; r < 2; r++) for (let k = 0; k < 4; k++) this.tent(pb, x0 + 30 + k * 8.5, z0 + 12 + r * 14, 6, 10, 0);
+      this.tent(pb, x1 - 12, C.gate + 4, 10, 16, 0, 0x6b6f4a); // command tent
       pb.box(0.12, 9, 0.12, x0 + 12, GY + 4.5, C.gate, { color: 0xd8d8d8 });
       pb.box(0.05, 1.2, 1.9, x0 + 12, GY + 8.3, C.gate + 1, { color: 0x3a6a3a });
     } else if (stage === 3) {
       this.tower(pb, x0 + 4, z0 + 4); this.tower(pb, x1 - 4, z1 - 4);
-      for (let k = 0; k < 3; k++) pb.box(5, 1.2, 7, x1 - 10, GY + 0.6, z1 - 20 - k * 9, { color: 0x1d1e20 }); // fuel bladders
-      for (let k = 0; k < 6; k++) pb.box(1.4, 0.8 + (k % 2) * 0.8, 1, x0 + 20 + (k % 3) * 2, GY + 0.4 + (k % 2) * 0.4, z1 - 12 - Math.floor(k / 3) * 2, { color: 0x4a5233 }); // ammo crates
-      this.solid(x1 - 13, z1 - 42, x1 - 7, z1 - 16);
+      for (let k = 0; k < 3; k++) pb.box(5, 1.2, 7, x1 - 8, GY + 0.6, z1 - 10 - k * 8.5, { color: 0x1d1e20 }); // fuel bladders
+      for (let k = 0; k < 6; k++) pb.box(1.4, 0.8 + (k % 2) * 0.8, 1, x0 + 14 + (k % 3) * 2, GY + 0.4 + (k % 2) * 0.4, z1 - 8 - Math.floor(k / 3) * 2, { color: 0x4a5233 }); // ammo crates
+      this.solid(x1 - 11, z1 - 31, x1 - 5, z1 - 6);
     } else if (stage === 4) {
-      pb.box(18, 0.12, 18, x1 - 18, GY + 0.07, z0 + 18, { color: 0x6f6f6c });
-      pb.box(1.2, 0.13, 8, x1 - 21, GY + 0.08, z0 + 18, { color: 0xf3f1e8 }); pb.box(1.2, 0.13, 8, x1 - 15, GY + 0.08, z0 + 18, { color: 0xf3f1e8 }); pb.box(6, 0.13, 1.2, x1 - 18, GY + 0.08, z0 + 18, { color: 0xf3f1e8 });
-      for (let k = 0; k < 4; k++) this.tent(pb, x0 + 24 + k * 15, z0 + 95, 6, 10, 0);
+      const hx = x1 - 11, hz = z0 + 13;
+      pb.box(16, 0.12, 16, hx, GY + 0.07, hz, { color: 0x6f6f6c });
+      pb.box(1.2, 0.13, 7, hx - 2.6, GY + 0.08, hz, { color: 0xf3f1e8 }); pb.box(1.2, 0.13, 7, hx + 2.6, GY + 0.08, hz, { color: 0xf3f1e8 }); pb.box(5, 0.13, 1.2, hx, GY + 0.08, hz, { color: 0xf3f1e8 });
+      for (let r = 0; r < 2; r++) for (let k = 0; k < 4; k++) this.tent(pb, x0 + 30 + k * 8.5, z1 - 26 + r * 14, 6, 10, 0);
     }
     this.add(pb);
   }
@@ -394,7 +399,11 @@ export class Military {
       // sandbag nests either side, coils of wire out across the fields
       for (const v of [-11, 11]) { const p = L(-7, v); this.sandbags(pb, p.x, p.z, 4, 4); }
       for (const s of [-1, 1]) {
-        for (let v = 9; v < 46; v += 2.2) { const p = L(1.5, s * v); pb.add(new THREE.TorusGeometry(0.5, 0.05, 4, 10), { color: WIRE, pos: [p.x, GY + 0.5, p.z], rot: [0, b.ax === 'x' ? 0 : Math.PI / 2, 0], scale: [1, 1, 3.5] }); }
+        // concertina wire: overlapping coils of razor wire, each slightly tilted so they cross
+        for (let v = 9, k = 0; v < 46; v += 0.42, k++) {
+          const p = L(1.5, s * v);
+          pb.add(COIL, { color: WIRE, pos: [p.x, GY + 0.46, p.z], rot: [0, (b.ax === 'x' ? 0 : Math.PI / 2) + (k % 2 ? 0.3 : -0.3), 0] });
+        }
         const a = L(1, s * 9), c = L(2, s * 46); this.solid(a.x, a.z, c.x, c.z);
       }
       const t = L(-16, b.side === 'left' ? 16 : -16); this.tent(pb, t.x, t.z, 6, 8, b.ax === 'x' ? Math.PI / 2 : 0);

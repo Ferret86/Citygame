@@ -1,7 +1,7 @@
 import { ICONS } from './icons.js';
 import { TOOLS } from '../game.js';
 
-const TOOL_ICON = { inspect: 'inspect', charge: 'charge', missile: 'missile', meteor: 'meteor', laser: 'laser', demolish: 'demolish', quake: 'quake', zombie: 'zombie', rebuild: 'rebuild' };
+const TOOL_ICON = { inspect: 'inspect', charge: 'charge', missile: 'missile', meteor: 'meteor', laser: 'laser', fire: 'fire', demolish: 'demolish', quake: 'quake', zombie: 'zombie', rebuild: 'rebuild' };
 
 function money(v) {
   if (v >= 1e9) return '$' + (v / 1e9).toFixed(2) + 'B';
@@ -128,10 +128,10 @@ export class UI {
     // toolbar
     this.toolbar = this.el(`<div class="panel toolbar"></div>`);
     TOOLS.forEach((t, i) => {
-      const b = this.el(`<button class="tool ${t.action ? 'action' : ''}" data-tool="${t.id}" title="${t.name} (${i + 1})">
-        <span class="ico">${ICONS[TOOL_ICON[t.id]]}</span><span class="lbl">${t.name}</span><kbd>${i + 1}</kbd></button>`);
+      const b = this.el(`<button class="tool ${t.action ? 'action' : ''}" data-tool="${t.id}" title="${t.name} (${(i + 1) % 10})">
+        <span class="ico">${ICONS[TOOL_ICON[t.id]]}</span><span class="lbl">${t.name}</span><kbd>${(i + 1) % 10}</kbd></button>`);
       b.onclick = () => { this.g.audio.init(); this.g.audio.ui(); this.selectTool(t.id); };
-      if (i === 5 || i === 6 || i === 7) this.toolbar.appendChild(this.el('<div class="tsep"></div>'));
+      if (i === 6 || i === 7 || i === 8) this.toolbar.appendChild(this.el('<div class="tsep"></div>'));
       this.toolbar.appendChild(b);
     });
     r.appendChild(this.toolbar);

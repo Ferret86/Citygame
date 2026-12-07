@@ -50,7 +50,7 @@ export const SITES = {
     { a: 440, ax: 'x', c: -128, side: -1 }, { a: 447, ax: 'z', c: 128, side: 1 },
     { a: -450, ax: 'x', c: 128, side: -1 }, { a: -428, ax: 'z', c: -128, side: 1 },
   ],
-  camp: { x0: -116, z0: 430, x1: -16, z1: 540, road: -128, gate: 470 },
+  camp: { x0: -116, z0: 432, x1: -36, z1: 516, road: -128, gate: 470 },
   block: 845, // the army closes every road out of the region this far out
 };
 
@@ -541,18 +541,15 @@ export function buildOutskirts(ctx) {
     const grey = S(0xb9bcc0, TRIM.dgray, 2, 'flat'), red = S(FAC.dbrick, TRIM.dgray, 2, 'flat');
     build({ ax: 'x', front: z1 - 24, sgn: -1 }, -712, 20, 0, 9, 5, grey, 'Power Plant', `${pick(FIRST)} Power Station`, true);
     build({ ax: 'x', front: z1 - 54, sgn: -1 }, -712, 12, 0, 12, 9, red, 'Boiler House', 'Boiler House', true);
-    // chimney
+    // chimney and cooling towers are built from panels and can be brought down (world/structures.js)
     const [cx, cz] = P.chimney;
-    st.add(new THREE.CylinderGeometry(2.3, 3.8, 92, 18), { color: 0xb8b2a8, pos: [cx, BLOCK_Y + 46, cz] });
-    for (const y of [80, 86]) st.add(new THREE.CylinderGeometry(2.45, 2.5, 2.4, 18), { color: 0xc2463b, pos: [cx, BLOCK_Y + y, cz] });
-    // cooling towers (hyperboloid shells, open at the top)
-    const prof = []; for (let k = 0; k <= 12; k++) { const y = (k / 12) * 52; prof.push(new THREE.Vector2(11 * Math.sqrt(1 + ((y - 37) / 20) ** 2) * (y > 37 ? 0.96 : 1), y)); }
-    const shell = new THREE.LatheGeometry(prof, 32);
-    for (const [tx, tz] of P.towers) {
-      st.add(shell, { color: 0xcfcbc2, pos: [tx, GY, tz] });
-      st.add(shell, { color: 0x8f8b84, pos: [tx, GY, tz], scale: [-0.97, 0.995, 0.97] }); // inner face
-      st.add(new THREE.CylinderGeometry(22, 22, 0.4, 32), { color: 0x5b6a70, pos: [tx, GY + 2, tz] }); // basin
-    }
+    game.structs.chimney(cx, cz, 'power station chimney');
+    st.add(new THREE.CylinderGeometry(4.6, 4.9, 1.2, 18), { color: 0x9c978e, pos: [cx, BLOCK_Y + 0.6, cz] }); // plinth
+    P.towers.forEach(([tx, tz], i) => {
+      game.structs.coolingTower(tx, tz, `${i ? 'north' : 'south'} cooling tower`);
+      st.add(new THREE.CylinderGeometry(21.6, 21.6, 1.3, 40, 1, true), { color: 0xa6a299, pos: [tx, GY + 0.6, tz] }); // basin wall
+      st.add(new THREE.CylinderGeometry(21.5, 21.5, 0.3, 40), { color: 0x4f6168, pos: [tx, GY + 0.9, tz] });      // pond
+    });
     // pipes from the halls to the towers, storage tanks, switchyard
     box(-614, BLOCK_Y + 2, -374, 40, 1.4, 1.4, 0x8a8f94); box(-594, BLOCK_Y + 2, -374, 1.4, 1.4, 68, 0x8a8f94);
     for (const [tx, tz] of [[-730, -320], [-730, -340]]) st.add(new THREE.CylinderGeometry(7, 7, 10, 20), { color: 0xd8d6d0, pos: [tx, BLOCK_Y + 5, tz] });

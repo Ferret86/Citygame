@@ -16,14 +16,14 @@ export function makeBlockMaterial() {
     Object.assign(sh.uniforms, { uNight: uniforms.uNight, uLit: uniforms.uLit, uSky: uniforms.uSky, uTime: uniforms.uTime });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-        attribute vec3 aColor; attribute vec3 aColor2; attribute vec4 aStyle; attribute vec4 aFrag; attribute float aDmg; attribute vec2 aLife;
-        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; varying vec4 vStyle; varying float vDmg; varying vec2 vLife;`)
+        attribute vec3 aColor; attribute vec3 aColor2; attribute vec4 aStyle; attribute vec4 aFrag; attribute float aDmg; attribute vec3 aLife;
+        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; varying vec4 vStyle; varying float vDmg; varying vec3 vLife;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vLocal = position * aFrag.w + aFrag.xyz; vONormal = normal; vC1 = aColor; vC2 = aColor2; vStyle = aStyle; vDmg = aDmg; vLife = aLife;`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform float uNight; uniform float uLit; uniform vec3 uSky; uniform float uTime;
-        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; varying vec4 vStyle; varying float vDmg; varying vec2 vLife;
+        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; varying vec4 vStyle; varying float vDmg; varying vec3 vLife;
         ${GLSL_NOISE}`)
       .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `
         vec4 diffuseColor = vec4( diffuse, opacity );
@@ -137,6 +137,9 @@ export function makeBlockMaterial() {
           glass = win;
           // broken windows when damaged
           col = mix(col, vec3(0.05), win * step(0.45, vDmg));
+          // fire raging inside: flames behind the (broken) windows
+          float fz = vLife.z * (0.65 + 0.25 * sin(uTime * 11.0 + seed * 7.0 + uv.x * 5.0) + 0.1 * sin(uTime * 27.0 + seed));
+          emis += win * fz * mix(vec3(1.0, 0.32, 0.05), vec3(1.0, 0.75, 0.3), smoothstep(-0.3, 0.3, -uv.y)) * 3.2;
         } else if (ext && bit == 2) {
           // ---------- flat roof ----------
           col = vec3(0.6, 0.59, 0.56) * (0.86 + 0.14 * vnoise(uv * 40.0 + seed)) ;
@@ -165,6 +168,7 @@ export function makeBlockMaterial() {
         // soot & damage
         float soot = smoothstep(0.35, 0.75, fbm(vLocal.xy * 2.3 + vLocal.zx * 1.7 + seed * 3.0) + vDmg * 0.55 - 0.3) * vDmg;
         col = mix(col, vec3(0.07, 0.06, 0.055), clamp(soot * 1.3, 0.0, 0.92));
+        emis += vLife.z * vec3(0.9, 0.25, 0.04) * 0.12 * (0.7 + 0.3 * sin(uTime * 6.0 + seed * 3.0)) * (1.0 - glass);
         diffuseColor.rgb = col;
       `)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>

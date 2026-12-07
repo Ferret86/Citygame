@@ -555,6 +555,24 @@ export class Pedestrians {
     this.kvx[i] = kx; this.kvz[i] = kz; this.kvy[i] = ky;
   }
 
+  /** fire at (x, z): the dead burn, the living run from it (and some don't make it) */
+  burn(x, z, r, dt) {
+    let n = 0;
+    this.hash.query(x, z, r + 6, (j) => {
+      if (this.zom[j] === DEAD || this.state[j] === HIDE) return false;
+      const dx = this.x[j] - x, dz = this.z[j] - z, d = Math.hypot(dx, dz);
+      if (d > r + 6) return false;
+      if (this.zom[j] === ZOMBIE || this.zom[j] === LURK) {
+        if (d < r && rand() < dt * 0.35) { this.kill(j, 0, 0, 1); n++; }
+      } else if (this.zom[j] === HUMAN) {
+        if (d < r * 0.7 && rand() < dt * 0.08) { this.kill(j, 0, 0, 1); n++; }
+        else { this.panic[j] = Math.max(this.panic[j], 6); this.fx[j] = x; this.fz[j] = z; if (this.state[j] === WAIT) this.state[j] = WALK; this.turnAway(j, x, z); }
+      }
+      return false;
+    });
+    return n;
+  }
+
   scare(center, radius, knockR) {
     for (let i = 0; i < this.count; i++) {
       const dx = this.x[i] - center.x, dz = this.z[i] - center.z;

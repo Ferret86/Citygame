@@ -115,8 +115,8 @@ export class Buildings {
     const geo = new THREE.BoxGeometry(1, 1, 1);
     const mk = (n, s) => new THREE.InstancedBufferAttribute(new Float32Array(n * s), s);
     this.aColor = mk(nB, 3); this.aColor2 = mk(nB, 3); this.aStyle = mk(nB, 4); this.aFrag = mk(nB, 4); this.aDmg = mk(nB, 1);
-    this.aLife = mk(nB, 2); // x: has power, y: survivors inside
-    for (let i = 0; i < nB; i++) this.aLife.setXY(i, 1, 0);
+    this.aLife = mk(nB, 3); // x: has power, y: survivors inside, z: on fire
+    for (let i = 0; i < nB; i++) this.aLife.setXYZ(i, 1, 0, 0);
     for (const [k, a] of Object.entries({ aColor: this.aColor, aColor2: this.aColor2, aStyle: this.aStyle, aFrag: this.aFrag, aDmg: this.aDmg, aLife: this.aLife })) geo.setAttribute(k, a);
     this.blockMesh = new THREE.InstancedMesh(geo, makeBlockMaterial(), nB);
     this.blockMesh.frustumCulled = false;
@@ -158,14 +158,16 @@ export class Buildings {
         this.aStyle.setXYZW(p.inst, ...p.style);
         this.aFrag.setXYZW(p.inst, 0, 0, 0, 1);
         this.aDmg.setX(p.inst, 0);
+        if (this.aLife) this.aLife.setZ(p.inst, 0);
       }
+      p.fire = 0;
     }
     for (const b of this.list) { b.intact = b.total; b.collapsed = false; b.dirty = false; b.inQueue = false; }
     this.fragOwner = new Array(FRAG_POOL).fill(null);
     this.fragCursor = 0;
     this.dirtyQueue.length = 0;
     this.stats.destroyed = 0;
-    for (const a of [this.aColor, this.aColor2, this.aStyle, this.aFrag, this.aDmg, this.rColor, this.rColor2, this.rDmg, this.rSeed, this.blockMesh.instanceMatrix, this.roofMesh.instanceMatrix]) {
+    for (const a of [this.aColor, this.aColor2, this.aStyle, this.aFrag, this.aDmg, this.aLife, this.rColor, this.rColor2, this.rDmg, this.rSeed, this.blockMesh.instanceMatrix, this.roofMesh.instanceMatrix]) {
       a.clearUpdateRanges(); a.needsUpdate = true;
     }
   }

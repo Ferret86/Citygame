@@ -216,7 +216,8 @@ export class Survival {
     const g = this.game, pl = this.plant;
     if (!pl.parts) pl.parts = g.buildings.list.filter((b) => b.type === 'Power Plant' || b.type === 'Boiler House');
     if (!pl.on) return;
-    const wrecked = pl.parts.some((b) => b.collapsed || b.intact < b.total * 0.55);
+    const towers = g.structs.groups.slice(1);
+    const wrecked = pl.parts.some((b) => b.collapsed || b.intact < b.total * 0.55) || (towers.length && towers.every((t) => g.structs.integrity(t) < 0.5));
     if (wrecked || this.time > pl.downAt) {
       pl.on = false;
       g.ui.toast(wrecked ? 'The power station is wrecked: blackout across the region' : 'The power station shuts down: nobody is left to run it', 'boom');
@@ -229,8 +230,9 @@ export class Survival {
     const cam = g.rig.target;
     if (pl.steamT <= 0 && Math.hypot(cam.x - SITES.plant.chimney[0], cam.z - SITES.plant.chimney[1]) < 900) {
       pl.steamT = 0.2;
-      for (const [x, z] of SITES.plant.towers) g.fx.steam(x, 50, z, 11, 2);
-      g.fx.steam(SITES.plant.chimney[0], 93, SITES.plant.chimney[1], 3, 1, 0.75);
+      const sg = g.structs.groups;
+      SITES.plant.towers.forEach(([x, z], i) => { const t = sg[i + 1]; if (!t || g.structs.integrity(t) > 0.75) g.fx.steam(x, 56, z, 11, 2); });
+      if (!sg[0] || !sg[0].down) g.fx.steam(SITES.plant.chimney[0], 93, SITES.plant.chimney[1], 3, 1, 0.75);
     }
   }
 

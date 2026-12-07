@@ -1,3 +1,4 @@
+import { SCAR_GLSL } from './scars.js';
 import * as THREE from 'three';
 import { uniforms, GLSL_NOISE, withSnow } from '../shared.js';
 
@@ -91,7 +92,7 @@ function makeGroundMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
   m.onBeforeCompile = (sh) => {
     withSnow(sh, '(k == 1 || k == 7) ? 0.2 + 0.55 * fbm(p * 0.12) : k == 5 ? 0.55 : 1.0');
-    Object.assign(sh.uniforms, { uTime: uniforms.uTime, uSky: uniforms.uSky, uNight: uniforms.uNight, uRain: uniforms.uRain });
+    Object.assign(sh.uniforms, { uTime: uniforms.uTime, uSky: uniforms.uSky, uNight: uniforms.uNight, uRain: uniforms.uRain, uScar: uniforms.uScar, uScarHalf: uniforms.uScarHalf });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         attribute float aKind; varying float vKind; varying vec3 vW;`)
@@ -99,7 +100,7 @@ function makeGroundMaterial() {
         vKind = aKind; vW = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform float uTime; uniform vec3 uSky; uniform float uNight; uniform float uRain; varying float vKind; varying vec3 vW;
+        uniform float uTime; uniform vec3 uSky; uniform float uNight; uniform float uRain; uniform sampler2D uScar; uniform float uScarHalf; varying float vKind; varying vec3 vW;
         ${GLSL_NOISE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         int k = int(vKind + 0.5);
@@ -144,6 +145,7 @@ function makeGroundMaterial() {
         } else if (k == 13) {
           diffuseColor.rgb *= 0.95 + 0.05 * vnoise(p * 6.0);
         }
+        if (k != 5) ${SCAR_GLSL}
         // rain: everything darker and glossier, puddles on the road
         if (k != 5) {
           float wet = uRain * (0.6 + 0.4 * smoothstep(0.45, 0.7, fbm(p * 0.15)));
@@ -152,7 +154,9 @@ function makeGroundMaterial() {
         }
       `)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = rough;`);
+        roughnessFactor = rough;`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += em;`);
   };
   m.customProgramCacheKey = () => 'groundmat';
   return m;

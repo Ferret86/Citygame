@@ -541,12 +541,12 @@ export class Traffic {
   scan(c, look, tunnel = false) {
     const P = this._p || (this._p = { x: 0, z: 0, h: 0 });
     const hx = Math.sin(c.heading), hz = Math.cos(c.heading);
-    const H = this.hash, cars = this.cars, peds = this.game.peds, rub = this.game.rubble;
+    const H = this.hash, cars = this.cars, peds = this.game.peds, rub = this.game.rubble, G = this.game;
     c.blocker = null; c.blockKind = 0;
     for (let d = 1.2; d <= look; d += 1.2) {
       this.pathPoint(c, d, P);
       const fx = P.x + Math.sin(P.h) * c.hl, fz = P.z + Math.cos(P.h) * c.hl;
-      if (rub.pile(fx, fz) > 0.5) { c.blockKind = 1; return d; }
+      if (rub.pile(fx, fz) > 0.5 || G.scars.craterAt(fx, fz) > 0.3) { c.blockKind = 1; return d; }
       const pk = peds.anyNear(fx, fz, c.hw + 0.55, c.panic > 0 || c.mil);
       if (pk && !(c.mil && pk === 1)) { c.blockKind = pk === 1 ? 1 : 2; return d; } // army trucks roll over the bodies // a body in the road blocks it like debris
       let hit = null;
@@ -985,6 +985,7 @@ export class Traffic {
     if (T) { const c = Math.floor((x + T.half) / T.res) + Math.floor((z + T.half) / T.res) * T.n; if (T.kind[c] === K.WATER || T.solid[c]) return false; }
     const b = this.game.tileMap(x, z); if (b && !b.collapsed) return false;
     if (this.game.rubble.pile(x, z) > 0.7) return false;
+    if (this.game.scars && this.game.scars.craterAt(x, z) > 0.3) return false;
     let tree = false;
     this.game.props.query(x, z, 1.6, (p) => { if (p.kind === 'tree' || p.kind === 'pine') tree = true; });
     return !tree;
@@ -1224,6 +1225,7 @@ export class Traffic {
     this.wrecks.push(c);
     this.game.physics.add(body);
     this.game.onCarWrecked(c);
+    if (this.game.fire && rand() < 0.75) this.game.fire.onWreck(c, body);
   }
 
   blast(center, radius, power) {

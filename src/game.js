@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { Buildings } from './world/buildings.js';
 import { Props } from './world/props.js';
 import { Rubble } from './world/rubble.js';
+import { Structures } from './world/structures.js';
+import { Scars } from './world/scars.js';
+import { Fire } from './sim/fire.js';
 import { generateCity } from './world/city.js';
 import { Traffic } from './sim/traffic.js';
 import { Pedestrians } from './sim/pedestrians.js';
@@ -26,6 +29,7 @@ export const TOOLS = [
   { id: 'missile', name: 'Missile', radius: 9, hint: 'Click to call in a missile strike.' },
   { id: 'meteor', name: 'Meteor', radius: 17, hint: 'Click to summon a meteor. Best enjoyed from a distance.' },
   { id: 'laser', name: 'Laser', radius: 3, hint: 'Hold and drag to carve through the city with an orbital laser.', touch: 'Touch and drag to carve with the laser. Two fingers to move the camera.' },
+  { id: 'fire', name: 'Fire', radius: 6, hint: 'Click to start a fire. It spreads through buildings, gardens and dry fields; fuel tanks and petrol stations explode.' },
   { id: 'demolish', name: 'Demolish', radius: 0, hint: 'Click a building to bring it down with a controlled demolition.' },
   { id: 'quake', name: 'Quake', radius: 130, hint: 'Click to trigger an earthquake. Tall buildings suffer most.' },
   { id: 'zombie', name: 'Zombie', radius: 1.6, hint: 'Click to release a zombie. Anyone it bites turns a few seconds later. Explosions attract them.', touch: 'Tap to release a zombie. Anyone it bites turns a few seconds later.' },
@@ -50,10 +54,12 @@ export class Game {
     this.camera.layers.enableAll();
 
     this.rubble = new Rubble();
+    this.scars = new Scars();
     this.audio = new Audio();
     this.physics = new Physics((x, y, z) => this.support(x, y, z));
     this.buildings = new Buildings(this);
     this.props = new Props(this);
+    this.structs = new Structures(this);
     this.traffic = new Traffic(this);
     this.fx = new FX(this, this.scene);
     this.env = new Environment(this.scene, this.renderer);
@@ -63,6 +69,7 @@ export class Game {
     this.scene.add(ground);
     this.buildings.build(this.scene);
     this.props.build(this.scene);
+    this.structs.build(this.scene);
     this.incidents = [];
     this.traffic.build(this.scene);
     this.peds = new Pedestrians(this, Math.min(30000, +(new URLSearchParams(location.search).get('peds')) || 1100));
@@ -71,6 +78,7 @@ export class Game {
     this.weather = new Weather(this.scene);
     this.military = new Military(this);
     this.military.build(this.scene);
+    this.fire = new Fire(this);
     this.survival = new Survival(this);
     this.survival.reset();
     this.post = new Post(this.renderer, this.scene, this.camera);
@@ -158,6 +166,7 @@ export class Game {
     this.fx.dust(p, 1.2, 1);
     this.fx.smokeAt(p, 30, 0.6);
     if (rel > 13 && rand() < 0.5) this.fx.fireAt(new THREE.Vector3(x, 0.6, z), 20 + rand() * 20, 0.5);
+    if (rel > 15 && rand() < 0.3) this.fire.igniteCar(rand() < 0.5 ? a : b);
     this.audio.crash(rel, this.camDist(p));
     const now = performance.now();
     if (!this.lastCrashToast || now - this.lastCrashToast > 4000) {
@@ -277,6 +286,11 @@ export class Game {
   explode(point, radius, power, opts = {}) {
     const b = this.buildings.explode(point, radius, power, opts);
     this.props.blast(point, radius * 1.7, power);
+    this.structs.explode(point, radius, power);
+    // a blast at ground level leaves a crater (also in the road) and sets things alight
+    const gy = this.rubble.get(point.x, point.z);
+    if (point.y - gy < radius * 0.6 && !opts.noCrater) this.scars.crater(point.x, point.z, Math.min(radius * 0.8, 1.2 + radius * 0.5) * (opts.quiet ? 0.6 : 1));
+    if (opts.fire !== false && this.fire) this.fire.onExplosion(point, radius, power);
     this.traffic.blast(point, radius * 1.35, power);
     this.peds.scare(point, radius * 6, radius * 1.5);
     // danger zone that people and drivers perceive and flee from
@@ -302,6 +316,7 @@ export class Game {
       if (pick.building) this.demolish(pick.building);
       else this.ui.toast('Click on a building to demolish it', 'warn');
     } else if (t === 'quake') this.startQuake(p);
+    else if (t === 'fire') this.fire.incendiary(p);
     else if (t === 'zombie') this.releaseZombie(p);
   }
 
@@ -398,6 +413,12 @@ export class Game {
       this.rig.shake = Math.max(this.rig.shake, 0.9 + env * 1.4);
       this.audio.rumble(env);
       this.buildings.quake(q.pos, 130, env * 1.2, dt);
+      this.structs.quake(q.pos, 130, env * 1.2, dt);
+      // broken gas lines catch fire
+      if (rand() < dt * 0.9 * env) {
+        const a = rand() * 6.28, r = rand() * 110, b = this.buildings.buildingAt(q.pos.x + Math.cos(a) * r, q.pos.z + Math.sin(a) * r);
+        if (b && b.intact) { const ps = b.pieces.filter((p) => p.state === 0 && p.kind === 0 && p.iy === 0); if (ps.length) this.fire.ignitePiece(ps[(rand() * ps.length) | 0], 0.4); }
+      }
       if (rand() < dt * 6 * env) {
         const a = rand() * 6.28, r = rand() * 110;
         const pt = new THREE.Vector3(q.pos.x + Math.cos(a) * r, 0, q.pos.z + Math.sin(a) * r);
@@ -437,6 +458,8 @@ export class Game {
     this.rubble.reset();
     this.buildings.resetInstances();
     this.props.reset();
+    this.structs.reset();
+    this.fire.reset();
     this.traffic.reset();
     this.peds.reset();
     this.military.reset();
@@ -452,7 +475,9 @@ export class Game {
     const rect = this.canvas.getBoundingClientRect();
     const ndc = new THREE.Vector2(((cx - rect.left) / rect.width) * 2 - 1, -((cy - rect.top) / rect.height) * 2 + 1);
     const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, this.camera);
-    const hit = this.buildings.raycast(ray.ray);
+    let hit = this.buildings.raycast(ray.ray);
+    const sh = this.structs.raycast(ray.ray);
+    if (sh && (!hit || sh.t < hit.t)) hit = { t: sh.t, point: sh.point, building: null, piece: null };
     // ground (march to rubble height field)
     const o = ray.ray.origin, d = ray.ray.direction;
     let gp = null;
@@ -529,7 +554,8 @@ export class Game {
     c.addEventListener('wheel', (e) => { e.preventDefault(); this.rig.zoom(Math.exp(e.deltaY * 0.0012)); }, { passive: false });
     addEventListener('keydown', (e) => {
       if (e.repeat) return;
-      const n = parseInt(e.key, 10);
+      let n = parseInt(e.key, 10);
+      if (n === 0) n = 10;
       if (n >= 1 && n <= TOOLS.length) this.ui.selectTool(TOOLS[n - 1].id);
       if (e.code === 'Space') { e.preventDefault(); this.ui.setSpeed(this.speed === 0 ? 1 : 0); }
       if (e.code === 'KeyN') this.env.hour = (this.env.hour + 3) % 24;
@@ -588,11 +614,13 @@ export class Game {
       this.peds.update(dt);
       this.survival.update(dt);
       this.military.update(dt);
+      this.fire.update(dt);
       this.fx.update(dt);
       this.updateLaser(dt);
     } else { this.audio.laser(false); this.beam.visible = false; }
     this.buildings.update(dt);
     this.props.update();
+    this.structs.update(dt);
     this.audio.update(rdt);
 
     // hover / reticle
