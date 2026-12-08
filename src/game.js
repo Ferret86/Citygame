@@ -8,6 +8,7 @@ import { Fire } from './sim/fire.js';
 import { Flood } from './sim/flood.js';
 import { Services } from './sim/services.js';
 import { Armor } from './sim/armor.js';
+import { Groups } from './sim/groups.js';
 import { NightLights } from './fx/lights.js';
 import { generateCity } from './world/city.js';
 import { Traffic } from './sim/traffic.js';
@@ -98,6 +99,8 @@ export class Game {
     this.survival.reset();
     this.services = new Services(this);
     this.services.build(this.scene);
+    this.groups = new Groups(this);
+    this.groups.build(this.scene);
     this.armor = new Armor(this);
     this.armor.build(this.scene);
     this.post = new Post(this.renderer, this.scene, this.camera);
@@ -332,6 +335,7 @@ export class Game {
     if (opts.fire !== false && this.fire) this.fire.onExplosion(point, radius, power);
     this.traffic.blast(point, radius * 1.35, power);
     if (this.armor) this.armor.blast(point, radius, power);
+    if (this.groups) this.groups.blast(point, radius, power);
     this.peds.scare(point, radius * 6, radius * 1.5);
     // danger zone that people and drivers perceive and flee from
     this.addIncident(point.x, point.z, radius * 7 + 20, Math.min(2, 0.5 + radius / 9), opts.quiet ? 6 : 25);
@@ -507,6 +511,7 @@ export class Game {
     this.survival.reset();
     this.services.reset();
     this.armor.reset();
+    this.groups.reset();
     this.fx.clear();
     for (const p of this.projectiles) this.scene.remove(p.mesh);
     this.projectiles.length = 0; this.timers.length = 0; this.quakes.length = 0; this.incidents.length = 0; this.endToast = false;
@@ -710,6 +715,7 @@ export class Game {
       this.traffic.update(dt);
       this.peds.update(dt);
       this.survival.update(dt);
+      this.groups.update(dt);
       this.military.update(dt);
       this.fire.update(dt);
       this.flood.update(dt);

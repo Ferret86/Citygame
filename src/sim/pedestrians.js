@@ -16,7 +16,7 @@ const HUNT_QUIET = 9;    // ...but only notice calm, quiet people up close
 const WAKE_R = 4.5;      // a lurker rises when someone walks this close
 const HORDE_R = 16;      // a hunting zombie draws in idle zombies this close
 // survivor tasks
-const T_NONE = 0, T_SHELTER = 1, T_LOOT = 2, T_LOOTING = 3, T_RETURN = 4, T_CHOP = 5;
+const T_NONE = 0, T_SHELTER = 1, T_LOOT = 2, T_LOOTING = 3, T_RETURN = 4, T_CHOP = 5, T_SALV = 6, T_BUILD = 7; // salvage material, build the wall
 const BAND = HALF_ROAD + 3.3; // streets + sidewalks; the lots behind are off limits
 const PERSONAL = 0.75;   // personal space radius (m)
 
@@ -125,7 +125,7 @@ export class Pedestrians {
       x: F(), z: F(), y: F(), vx: F(), vz: F(), hd: F(), spd: F(), lat: F(), ph: F(), panic: F(), alarm: F(),
       knock: F(), kvx: F(), kvy: F(), kvz: F(), fx: F(), fz: F(), sc: F(),
       fall: F(), zt: F(), stam: F(), doorX: F(), doorZ: F(), hideT: F(), hb: new Int32Array(n),
-      task: new Uint8Array(n), home: new Int32Array(n), dest: new Int32Array(n), taskT: F(), skill: F(), gun: F(), gcd: F(), carryF: F(), carryW: F(), carryA: F(), carryU: F(), carryM: F(), carryWd: F(), carryR: F(), chopT: F(), chop: new Array(n),
+      task: new Uint8Array(n), home: new Int32Array(n), dest: new Int32Array(n), taskT: F(), skill: F(), gun: F(), gcd: F(), carryF: F(), carryW: F(), carryA: F(), carryU: F(), carryM: F(), carryWd: F(), carryR: F(), carryMt: F(), carryK: new Uint8Array(n), chopT: F(), chop: new Array(n),
       state: new Uint8Array(n), zom: new Uint8Array(n), tgt: new Int32Array(n), link: new Array(n),
     });
     this.hash = new SpatialHash(WORLD_HALF, 2, n);
@@ -148,7 +148,7 @@ export class Pedestrians {
       this.vx[i] = 0; this.vz[i] = 0;
       this.hd[i] = Math.atan2(dx, dz);
       this.spd[i] = 1.15 + rand() * 0.5;
-      this.zom[i] = HUMAN; this.tgt[i] = -1; this.zt[i] = 0; this.zomAttr.array[i] = 0; this.fall[i] = 0; this.stam[i] = 1; this.hb[i] = -1; this.hideT[i] = 0; this.task[i] = T_NONE; this.home[i] = -1; this.dest[i] = -1; this.carryF[i] = this.carryW[i] = this.carryA[i] = this.carryU[i] = this.carryM[i] = this.carryWd[i] = this.carryR[i] = 0; this.chop[i] = null;
+      this.zom[i] = HUMAN; this.tgt[i] = -1; this.zt[i] = 0; this.zomAttr.array[i] = 0; this.fall[i] = 0; this.stam[i] = 1; this.hb[i] = -1; this.hideT[i] = 0; this.task[i] = T_NONE; this.home[i] = -1; this.dest[i] = -1; this.carryF[i] = this.carryW[i] = this.carryA[i] = this.carryU[i] = this.carryM[i] = this.carryWd[i] = this.carryR[i] = this.carryMt[i] = 0; this.chop[i] = null;
       // most people have never fired a gun; a few have (hunters, veterans, police)
       this.skill[i] = rand() < 0.08 ? 0.6 + rand() * 0.35 : rand() * 0.3; this.gun[i] = 0; this.gcd[i] = 0;
       this.ph[i] = rand() * 10; this.panic[i] = 0; this.alarm[i] = 0; this.knock[i] = 0; this.state[i] = WALK;
@@ -332,7 +332,7 @@ export class Pedestrians {
   }
 
   travelDoor(i) {
-    if (this.task[i] === T_CHOP && this.chop[i]) return this.chop[i];
+    if ((this.task[i] === T_CHOP || this.task[i] === T_SALV || this.task[i] === T_BUILD) && this.chop[i]) return this.chop[i];
     const B = this.game.buildings.list, b = this.task[i] === T_RETURN ? this.home[i] : this.dest[i];
     return B[b].sv.door;
   }
@@ -360,6 +360,32 @@ export class Pedestrians {
       h = nx;
     }
     if (sent) this.game.onChopParty(b, p, sent);
+  }
+
+  /**
+   * send up to n residents of b out on group work (task T_SALV or T_BUILD);
+   * target() gives each their own job ({x, z, ...}). One of them takes a gun as lookout.
+   */
+  sendWork(b, task, target, n) {
+    let h = this.headH[b.id], sent = 0;
+    while (h >= 0 && sent < n) {
+      const nx = this.nextH[h];
+      if (this.zom[h] === HUMAN && this.task[h] === T_NONE && this.home[h] === b.id && this.state[h] === HIDE) {
+        this.task[h] = task; this.dest[h] = b.id; this.chop[h] = target(); this.chopT[h] = 0;
+        if (sent === 0 && b.sv.ammo >= 6) { const r = Math.min(6, Math.floor(b.sv.ammo / 3)); this.gun[h] = r; b.sv.ammo -= r; }
+        this.leave(h, false); this.panic[h] = 0; this.alarm[h] = 0;
+        sent++;
+      }
+      h = nx;
+    }
+    return sent;
+  }
+
+  /** person i (inside, carrying their share) sets off to live in building t */
+  moveTo(i, t) {
+    this.home[i] = -1;
+    this.leave(i, false); this.panic[i] = 0; this.alarm[i] = 0;
+    this.task[i] = T_SHELTER; this.dest[i] = t.id;
   }
 
   /** a resident of b dies of illness - and, like every dead body now, gets up again */
@@ -449,6 +475,28 @@ export class Pedestrians {
     this.makeNoise(-1, this.x[h], this.z[h], 70, true);
     if (hit) this.shoot(z, this.x[h], this.z[h]);
     return hit;
+  }
+
+  /**
+   * zombie z is on person h: someone from h's group close by steps in with a
+   * crowbar, an axe or a gun. Lone people have nobody to save them.
+   */
+  rescue(h, z) {
+    if (this.home[h] < 0) return false;
+    let mate = -1;
+    this.hash.query(this.x[h], this.z[h], 3.5, (j) => {
+      if (j === h || this.zom[j] !== HUMAN || this.home[j] !== this.home[h] || this.state[j] === DOWN || this.state[j] === HIDE) return false;
+      mate = j; return true;
+    });
+    if (mate < 0) return false;
+    if (this.gun[mate] > 0 && this.gcd[mate] <= 0) return this.fireAt(mate, z, true);
+    if (rand() < 0.45 + this.skill[mate] * 0.3) {
+      this.kill(z, (this.x[z] - this.x[mate]) * 0.8, (this.z[z] - this.z[mate]) * 0.8, 0.5);
+      this.game.stats.melee++; this.game.stats.rescues = (this.game.stats.rescues || 0) + 1;
+      this.panic[h] = Math.max(this.panic[h], 3); this.fx[h] = this.x[z]; this.fz[h] = this.z[z];
+      return true;
+    }
+    return false;
   }
 
   /** a lurker gets up */
@@ -667,7 +715,7 @@ export class Pedestrians {
       const st = this.state[i];
       if (zs === HUMAN && this.home[i] >= 0) {
         const tk = this.task[i];
-        if (tk === T_LOOT || tk === T_LOOTING || tk === T_RETURN || tk === T_CHOP) outH[this.home[i]]++;
+        if (tk === T_LOOT || tk === T_LOOTING || tk === T_RETURN || tk === T_CHOP || tk === T_SALV || tk === T_BUILD) outH[this.home[i]]++;
         else if (st === HIDE && this.hb[i] === this.home[i]) { resH[this.home[i]]++; if (this.skill[i] > bestSkill[this.home[i]]) bestSkill[this.home[i]] = this.skill[i]; }
       }
       if (st === HIDE || st === ENTER) {
@@ -680,7 +728,7 @@ export class Pedestrians {
     }
     this.zombies = zombies + lurking; this.dead = dead; this.lurking = lurking; this.hiding = hiding;
     this.humans = n - zombies - dead - bitten - lurking;
-    const S = this.game.survival, alert = S && S.alert;
+    const S = this.game.survival, alert = S && S.alert, GW = this.game.groups;
     let panicking = 0;
     const cars = tr.cars, CH = tr.hash;
     const blend = Math.min(1, dt * 5);
@@ -725,6 +773,11 @@ export class Pedestrians {
             this.taskT[i] -= dt;
             if (rand() < dt * 0.004) this.makeNoise(b, this.doorX[i], this.doorZ[i], 22); // knocked something over
             if (this.taskT[i] <= 0) { S.take(i, bl); this.task[i] = T_RETURN; this.leave(i, false); this.write(i, false); continue; }
+          } else if (tk === T_SALV && this.chop[i] && this.chop[i].b && b === this.chop[i].b.id) {
+            // tearing out doors, shelving, floorboards
+            this.taskT[i] -= dt;
+            if (rand() < dt * 0.05) this.makeNoise(b, this.doorX[i], this.doorZ[i], 24, true);
+            if (this.taskT[i] <= 0) { this.game.groups.salvaged(i, this.chop[i]); this.task[i] = T_RETURN; this.chop[i] = null; this.leave(i, false); this.write(i, false); continue; }
           } else if (tk !== T_NONE && b !== this.travelTarget(i)) {
             // took cover on the way; carry on once it's quiet
             if (this.hideT[i] > 12 && (i & 15) === (this.frame & 15) && !this.zombieNear(this.doorX[i], this.doorZ[i], 20)) {
@@ -816,7 +869,12 @@ export class Pedestrians {
         else if (t >= 0 && zom[t] === HUMAN) {
           ex = x[t] - x[i]; ez = z[t] - z[i]; dist = Math.hypot(ex, ez) || 1;
           want = this.spd[i];
-          if (dist < 0.95) { if (!(this.gun[t] > 0 && this.fireAt(t, i, true))) this.bite(i, t); want = 0; }
+          if (dist < 0.95) {
+            if (this.gun[t] > 0 && this.fireAt(t, i, true)) { /* shot it */ }
+            else if (this.rescue(t, i)) { this.write(i, true); continue; }
+            else this.bite(i, t);
+            want = 0;
+          }
         } else if (this.alarm[i] > 0) {     // heard something: go and look
           ex = this.fx[i] - x[i]; ez = this.fz[i] - z[i]; dist = Math.hypot(ex, ez) || 1;
           want = this.spd[i] * (this.hb[i] >= 0 ? 0.8 : 0.65);
@@ -901,6 +959,31 @@ export class Pedestrians {
             }
           }
         }
+      } else if ((tk === T_SALV || tk === T_BUILD) && this.state[i] !== ENTER && this.panic[i] <= 0) {
+        // group work: fetch material, or work on the wall
+        const t = this.chop[i], GR = this.game.groups;
+        if (!t) { this.task[i] = T_RETURN; }
+        else {
+          const cx = t.x - x[i], cz = t.z - z[i], dd = Math.hypot(cx, cz);
+          want = this.spd[i] * 1.2;
+          if (dd < 30) { ex = cx; ez = cz; dist = dd || 1; }
+          if (tk === T_SALV && t.b && dd < 30) {
+            // stripping a building: go in through the door like a looter
+            if (t.b.collapsed && !t.b.sv.stoneInit) { this.task[i] = T_RETURN; this.chop[i] = null; }
+            else if (!t.b.collapsed) { this.state[i] = ENTER; this.hb[i] = t.b.id; this.doorX[i] = t.x; this.doorZ[i] = t.z; occH[t.b.id]++; }
+          }
+          if (this.state[i] !== ENTER && dd < (tk === T_BUILD ? 1.3 : 1.6)) {
+            want = 0;
+            if (tk === T_BUILD) {
+              { const s = t.comp.city && !t.comp.yard ? 1 : -1; this.hd[i] = Math.atan2(-t.seg.nx * s, -t.seg.nz * s); }
+              if (!GR.workAt(i, t, dt)) { this.task[i] = T_RETURN; this.chop[i] = null; }
+            } else {
+              this.chopT[i] += dt;
+              GR.salvaging(i, t, dt);
+              if (this.chopT[i] > t.work) { GR.salvaged(i, t); this.task[i] = T_RETURN; this.chop[i] = null; }
+            }
+          }
+        }
       } else if (tk && tk !== T_LOOTING && this.state[i] !== ENTER && this.panic[i] <= 0) {
         // errand: brisk and quiet; last stretch straight to the door
         want = this.spd[i] * 1.25;
@@ -959,8 +1042,14 @@ export class Pedestrians {
       const sp = Math.hypot(vx[i], vz[i]);
       const maxs = want + 1.2;
       if (sp > maxs) { vx[i] *= maxs / sp; vz[i] *= maxs / sp; }
+      const px = x[i], pz = z[i];
       x[i] += vx[i] * dt; z[i] += vz[i] * dt;
-      if (this.zombies && this.state[i] !== ENTER && !(isZ && this.hb[i] >= 0 && this.alarm[i] > 0)) this.confine(i, false);
+      // the dead can't walk through a compound wall: they pound on it
+      if (isZ && GW && GW.comps.length) {
+        const seg = GW.blockZ(i, px, pz, x[i], z[i], dt);
+        if (seg) { x[i] = px; z[i] = pz; vx[i] *= -0.2; vz[i] *= -0.2; GW.pound(seg, i, dt); }
+      }
+      if (this.zombies && this.state[i] !== ENTER && !(isZ && this.hb[i] >= 0 && this.alarm[i] > 0) && !(this.task[i] === T_BUILD && this.chop[i] && this.chop[i].yard)) this.confine(i, false);
       // ---- facing: walk direction, or towards the road while waiting
       const th = sp > 0.2 ? Math.atan2(vx[i], vz[i]) : (this.state[i] === WAIT ? Math.atan2(dx, dz) : this.hd[i]);
       let dh = th - this.hd[i];
@@ -1001,7 +1090,9 @@ export class Pedestrians {
     if (tk === T_LOOT && b === this.dest[i]) { this.task[i] = T_LOOTING; this.taskT[i] = bl.type === 'Boathouse' ? 30 + rand() * 25 : 8 + rand() * 10; } // fishing takes patience
     else if (tk === T_CHOP && b === this.home[i]) { S.deposit(i, bl); this.task[i] = T_NONE; this.chop[i] = null; }
     else if (tk === T_RETURN && b === this.home[i]) { S.deposit(i, bl); this.task[i] = T_NONE; }
-    else if (tk === T_SHELTER && b === this.dest[i]) { this.task[i] = T_NONE; this.home[i] = b; }
+    else if (tk === T_SHELTER && b === this.dest[i]) { this.task[i] = T_NONE; this.home[i] = b; S.deposit(i, bl); }
+    else if ((tk === T_SALV || tk === T_BUILD) && b === this.home[i]) { S.deposit(i, bl); this.task[i] = T_NONE; this.chop[i] = null; }
+    else if (tk === T_SALV && this.chop[i] && this.chop[i].b && b === this.chop[i].b.id) this.taskT[i] = this.chop[i].work;
     else if (tk === T_NONE && S && S.alert && this.home[i] < 0) this.home[i] = b;
   }
 

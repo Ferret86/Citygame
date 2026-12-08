@@ -67,6 +67,22 @@ function initialStock(b) {
       if (b.rural) s.wood += 10; // a log pile by the shed
   }
   if (shop && !['Supermarket', 'Grocery', 'Shops', 'Shop', 'Kiosk', 'Café', 'Pub', 'Pharmacy'].includes(b.type)) { s.food += 25; s.water += 20; }
+  // building material for barricades and walls (loads of ~30 kg): furniture, doors and shelving
+  // ('junk'), timber (beams, planks, pallets), stone (rubble - only once a building is wrecked)
+  s.junk = 0; s.timber = 0; s.stone = 0;
+  switch (b.type) {
+    case 'Barn': s.timber = 45; s.junk = 12; break;                       // stacked planks, old machinery
+    case 'Farmhouse': s.timber = 14; s.junk = 10; break;
+    case 'Supermarket': s.junk = 30; s.timber = 16; break;                // shelving, pallets
+    case 'Grocery': case 'Shops': case 'Shop': case 'Kiosk': case 'Café': case 'Pub': s.junk = 10 + vol * 0.1; s.timber = 4; break;
+    case 'Church': s.timber = 12; s.junk = 4; break;                      // pews
+    case 'Boathouse': s.timber = 10; s.junk = 4; break;
+    case 'Prison': case 'Prison Block': s.junk = 20; break;
+    case 'Office Tower': case 'Skyscraper': s.junk = Math.min(60, vol * 0.05); break; // desks, partitions
+    case 'Petrol Station': s.junk = 8; break;
+    case 'Hospital': s.junk = 30; break;
+    default: s.junk = Math.min(40, vol * 0.12); s.timber = b.rural ? 6 : 1.5; // furniture, doors, a woodshed
+  }
   return s;
 }
 
@@ -229,7 +245,9 @@ export class Survival {
       if (P.occH[b.id] >= b.sv.cap) continue;
       if (P.occZ[b.id] > 0) continue;
       const sup = Math.min(b.sv.food, b.sv.water * 1.5);
-      const s = (b.sv.camp ? 120 : 0) + Math.min(40, sup) - d * 0.6 + b.sv.barricade * 30;
+      // safety in numbers: an organised group, better still one behind a wall
+      const gr = b.sv.grp, gs = gr ? Math.min(30, (b.sv.res + b.sv.out) * 2) + (gr.comp ? 25 + gr.comp.stage * 15 : 0) : 0;
+      const s = (b.sv.camp ? 120 : 0) + Math.min(40, sup) - d * 0.6 + b.sv.barricade * 30 + gs;
       if (s > bs) { bs = s; best = b; }
     }
     return best;
@@ -271,6 +289,7 @@ export class Survival {
     const P = this.game.peds, s = b.sv;
     s.food += P.carryF[i]; s.water += P.carryW[i]; s.ammo += P.carryA[i]; s.fuel += P.carryU[i];
     s.meds += P.carryM[i]; s.wood += P.carryWd[i]; s.raw += P.carryR[i];
+    if (P.carryMt[i] > 0) { const k = ['junk', 'timber', 'stone'][P.carryK[i]]; s[k] = (s[k] || 0) + P.carryMt[i]; P.carryMt[i] = 0; }
     if (P.carryF[i] + P.carryW[i] + P.carryM[i] + P.carryWd[i] + P.carryR[i] > 0.5) this.game.stats.loots++;
     s.ammo += P.gun[i]; P.gun[i] = 0; // hand the sidearm back
     P.carryF[i] = P.carryW[i] = P.carryA[i] = P.carryU[i] = P.carryM[i] = P.carryWd[i] = P.carryR[i] = 0;
@@ -621,6 +640,7 @@ export class Survival {
     let who = s.res ? `${s.res} survivor${s.res > 1 ? 's' : ''} · barricade ${Math.round(s.barricade * 100)}%` : '';
     if (s.res && s.ammo >= 1) who += ` · ${this.rank(b)} shooters`;
     if (this.game.peds.occZ[b.id]) who = `${this.game.peds.occZ[b.id]} zombie${this.game.peds.occZ[b.id] > 1 ? 's' : ''} inside`;
-    return { line: parts.join(' · '), who, camp: s.camp ? (s.overrun ? 'Camp (overrun)' : 'Survivor camp') : '' };
+    const grp = this.game.groups ? this.game.groups.describe(b) : '';
+    return { line: parts.join(' · '), who, grp, camp: s.camp ? (s.overrun ? 'Camp (overrun)' : 'Survivor camp') : '' };
   }
 }

@@ -155,7 +155,7 @@ export class UI {
     this.toasts = this.el(`<div class="toasts"></div>`);
     r.appendChild(this.toasts);
     // tooltip
-    this.tip = this.el(`<div class="tooltip hidden"><b></b><small></small><div class="bar"><span></span></div><em></em><p class="tip-sv"></p><p class="tip-who"></p></div>`);
+    this.tip = this.el(`<div class="tooltip hidden"><b></b><small></small><div class="bar"><span></span></div><em></em><p class="tip-sv"></p><p class="tip-who"></p><p class="tip-grp"></p></div>`);
     r.appendChild(this.tip);
 
     // title / help
@@ -249,6 +249,7 @@ export class UI {
         const sv = g.survival.describe(b);
         this.tip.querySelector('.tip-sv').textContent = (sv.camp ? sv.camp + ' · ' : '') + sv.line;
         const who = this.tip.querySelector('.tip-who'); who.textContent = sv.who; who.style.display = sv.who ? '' : 'none';
+        const grp = this.tip.querySelector('.tip-grp'); grp.textContent = sv.grp; grp.style.display = sv.grp ? '' : 'none';
       }
     } else this.tip.classList.add('hidden');
 
