@@ -773,7 +773,7 @@ export class Pedestrians {
     for (let b = 0; b < this.noiseT.length; b++) if (this.noiseT[b] > -30) this.noiseT[b] -= dt;
     for (let i = 0; i < n; i++) {
       const zs = zom[i];
-      if (zs === DEAD) { if (this.x[i] < 9e4) dead++; continue; } // x 1e5: left the region alive
+      if (zs === DEAD) { if (this.x[i] < 9e4 || this.x[i] > 1.5e5) dead++; continue; } // x 1e5: left the region alive; 2e5: buried or burned
       if (zs === ZOMBIE) zombies++; else if (zs === BITTEN) bitten++; else if (zs === LURK) lurking++;
       const st = this.state[i];
       if (zs === HUMAN && this.home[i] >= 0) {

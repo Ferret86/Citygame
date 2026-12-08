@@ -126,6 +126,7 @@ export class Refuge {
     this.pop = 0; this.peak = 0; this.arrived = 0; this.byBus = 0; this.byCar = 0; this.onFoot = 0;
     this.quarantined = 0; this.slipped = 0; this.deaths = 0; this.froze = 0; this.starved = 0; this.outbreaks = 0; this.left = 0; this.turned = 0;
     this.food = 0; this.water = 0; this.fuel = 0; this.hunger = 0; this.cold = 0;
+    this.sick = 0; this.meds = 0; this.filth = 0; this.latrines = 0; this.latT = 0; this.diseased = 0; this.epi = false; this.what = '';
     this.built = 0; this.buildT = 0; this.hidden = []; this.rises = [];
     this.buses = []; this.busT = 30; this.thinkT = 0; this.guardT = 0; this.convoys = 0;
     this.unit = { id: 'refuge', name: 'refugee camp', soldiers: 0, ammo: 0, posts: [
@@ -160,7 +161,7 @@ export class Refuge {
     if (M.idleCamp().length < 4) return;
     this.open = true; this.state = 'open'; this.openT = this.time;
     this.group.visible = true;
-    this.food = 300; this.water = 400; this.fuel = 200; this.unit.ammo = 800;
+    this.food = 300; this.meds = 60; this.water = 400; this.fuel = 200; this.unit.ammo = 800;
     this.radio('The army has opened a refugee camp on the farmland south of town, across the road from its base. Survivors should make their way there or wait for a truck', true, 'ok');
     G.ui.radio('news', 'Refugee camp opened south of the quarantined city: food, shelter and medical checks for survivors');
     this.manGuards();
@@ -331,7 +332,7 @@ export class Refuge {
   lose(n, why) {
     n = Math.min(this.pop, n); if (n <= 0) return 0;
     this.pop -= n; this.deaths += n;
-    if (why === 'cold') this.froze += n; else if (why === 'hunger') this.starved += n;
+    if (why === 'cold') this.froze += n; else if (why === 'hunger') this.starved += n; else if (why === 'disease') this.diseased += n;
     // the dead are mostly dealt with; the odd one is missed
     for (let k = 0; k < n; k++) if (rand() < 0.12) { const p = this.spot(); this.rises.push({ x: p.x, z: p.z, t: this.time + 10 + rand() * 40 }); }
     return n;
@@ -388,10 +389,11 @@ export class Refuge {
       this.radio('The refugee camp has been overrun. Those who could ran into the fields', true, 'bad');
       G.ui.radio('news', 'Contact lost with the refugee camp outside the quarantined city');
     }
+    this.health(dt);
     // the mood in the tents
     const fd = this.foodDays();
     const fearT = 0.2 + (zin ? 0.4 : 0) + Math.min(0.3, this.outbreaks * 0.1) + (this.guards < 3 ? 0.15 : 0) + (O && O.ended ? 0.15 : 0);
-    const hopeT = 0.55 - (fd < 1 ? 0.25 : 0) - (this.cold > 0.2 ? 0.2 : 0) - (O && O.ended ? 0.3 : 0) - Math.min(0.2, this.deaths / Math.max(20, this.peak) * 0.5) + (O && O.aid > 0.5 ? 0.1 : 0);
+    const hopeT = 0.55 - (fd < 1 ? 0.25 : 0) - (this.cold > 0.2 ? 0.2 : 0) - (n ? Math.min(0.3, this.sick / n) : 0) - (this.epi ? 0.1 : 0) - (O && O.ended ? 0.3 : 0) - Math.min(0.2, this.deaths / Math.max(20, this.peak) * 0.5) + (O && O.aid > 0.5 ? 0.1 : 0);
     const k = Math.min(1, dt / 30);
     this.mood.fear += (Math.max(0, Math.min(1, fearT)) - this.mood.fear) * k;
     this.mood.hope += (Math.max(0, Math.min(1, hopeT)) - this.mood.hope) * k;
@@ -402,11 +404,51 @@ export class Refuge {
     if (this.built < want && (this.buildT -= dt) <= 0) { this.buildT = 5; this.built++; }
   }
 
+  /**
+   * Disease in the tents. Latrines are dug as people arrive, but when more
+   * come than they can dig for, or the water runs short, the camp fouls and
+   * dysentery and cholera spread from tent to tent. The medical tent treats
+   * with what the convoys bring. The dead are burned at the edge of the camp.
+   */
+  health(dt) {
+    const n = this.pop, days = dt / DAY, G = this.game;
+    if (!n) { this.sick = 0; return; }
+    if (this.latrines < Math.ceil(n / 25) + 1 && (this.latT -= dt) <= 0) { this.latT = 25; this.latrines++; }
+    const over = Math.max(0, n - this.latrines * 25) / n;
+    const dry = this.water <= 0 ? 0.5 : this.water < n * 0.5 ? 0.2 : 0;
+    const packed = n > this.cap ? Math.min(0.4, (n - this.cap) / Math.max(8, this.cap)) : 0;
+    const ft = Math.min(1, 0.08 + over * 1.2 + dry + packed);
+    this.filth += (ft - this.filth) * Math.min(1, days / (ft > this.filth ? 0.4 : 0.6));
+    // new cases: dirt, and the ill passing it on (crowding makes it worse)
+    const crowd = Math.max(0.6, n / Math.max(8, this.cap));
+    const ex = n * days * (0.004 + this.filth * 0.12 + (this.sick / n) * (0.25 + crowd * 0.5) * (0.5 + this.filth));
+    this.sick = Math.min(n, this.sick + Math.floor(ex) + (rand() < ex % 1 ? 1 : 0));
+    // the medical tent
+    const sd = this.sick * days;
+    let cured = 0, died = 0;
+    if (this.meds > 0) { this.meds = Math.max(0, this.meds - sd * 0.8); cured = sd * 2; died = sd * 0.03; }
+    else { cured = sd * 0.35; died = sd * 0.14; }
+    const c = Math.floor(cured) + (rand() < cured % 1 ? 1 : 0);
+    this.sick = Math.max(0, this.sick - c);
+    const d = Math.floor(died) + (rand() < died % 1 ? 1 : 0);
+    if (d > 0) {
+      this.sick = Math.max(0, this.sick - d); this.lose(d, 'disease');
+      if (G.hygiene) G.hygiene.burnAt(C.x0 + 8, C.z1 - 8, 50);
+    }
+    // an epidemic in the camp is news
+    if (!this.epi && this.sick >= Math.max(8, n * 0.15)) {
+      this.epi = true;
+      this.what = dry ? 'Cholera' : 'Dysentery';
+      this.radio(`${this.what} in the refugee camp: ${this.sick} people are ill${this.meds > 0 ? '' : ', and the medical tent has run out of medicine'}`, true, 'warn');
+      if (G.hygiene) G.hygiene.stats.epidemics++;
+    } else if (this.epi && this.sick < n * 0.04) { this.epi = false; this.radio(`The ${this.what.toLowerCase()} in the refugee camp is over`, false, 'ok'); }
+  }
+
   /** a supply convoy from outside got through (outside calls this with the relief level) */
   convoy(a) {
     if (this.state !== 'open') return;
     const n = Math.max(40, this.pop);
-    this.food += n * 0.32 * a + 25 * a; this.water += n * 0.45 * a + 30 * a; this.fuel += n * 0.05 * a + 20 * a; this.unit.ammo += Math.round(200 * a);
+    this.food += n * 0.32 * a + 25 * a; this.water += n * 0.45 * a + 30 * a; this.fuel += n * 0.05 * a + 20 * a; this.unit.ammo += Math.round(200 * a); this.meds += n * 0.03 * a + 6 * a;
     this.convoys++;
   }
 
@@ -470,7 +512,7 @@ export class Refuge {
       state: this.state, open: this.open, pop: this.pop, peak: this.peak, cap: this.cap, tents: this.built, guards: this.guards,
       arrived: this.arrived, byBus: this.byBus, byCar: this.byCar, onFoot: this.onFoot,
       quarantined: this.quarantined, slipped: this.slipped, deaths: this.deaths, froze: this.froze, starved: this.starved, outbreaks: this.outbreaks, left: this.left,
-      foodDays: this.foodDays(), waterDays: this.pop ? this.water / (this.pop * 1.5) : 99, fuel: this.fuel, cold: this.cold > 0.2, hunger: this.hunger > 0.5,
+      foodDays: this.foodDays(), sick: this.sick, diseased: this.diseased, epi: this.epi ? this.what : '', latrines: this.latrines, filth: this.filth, meds: this.meds, waterDays: this.pop ? this.water / (this.pop * 1.5) : 99, fuel: this.fuel, cold: this.cold > 0.2, hunger: this.hunger > 0.5,
       fear: this.mood.fear, hope: this.mood.hope, buses: this.buses.length, convoys: this.convoys, zin: this.zin || 0,
     };
   }

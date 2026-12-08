@@ -813,6 +813,7 @@ export class Groups {
     if (t.crate) return this.game.outside.unpack(i, t);
     if (t.refuge) return this.game.refuge.walkedIn(i);
     if (t.bus) return this.game.refuge.boarded(i, t);
+    if (t.bodies) return this.game.hygiene.finished(i, t);
     const P = this.P, G = this.game;
     const hg0 = P.home[i] >= 0 && G.buildings.list[P.home[i]].sv.grp;
     let amt = CARRY[t.kind] * (1 + 0.4 * this.soc.lvl(hg0, 'scrounger'));
@@ -829,6 +830,7 @@ export class Groups {
 
   /** sounds of the work, called while the party member is at it */
   salvaging(i, t, dt) {
+    if (t.bodies) return this.game.hygiene.working(i, t, dt);
     if (t.evac || t.crate || t.refuge || t.bus) return;
     const P = this.P, G = this.game;
     if (rand() < dt * (t.kind === 'junk' ? 0.12 : 0.3)) P.makeNoise(-1, P.x[i], P.z[i], t.tree ? 34 : 24, true);
@@ -1087,7 +1089,8 @@ export class Groups {
       fearW: fearWord(m.fear), contentW: contentWord(m.content), hopeW: hopeWord(m.hope),
       grit: g.grit > 1.08 ? 'hardy' : g.grit < 0.92 ? 'fragile' : 'steady',
       reasons: g.reasons, eff: Math.round((g.eff || 1) * 100),
-      people: n, inside: s.res, out: s.out, sick: s.sick, peak: g.peak || n, cap: s.cap,
+      people: n, inside: s.res, out: s.out, sick: s.sick, epi: !!s.epi,
+      hyg: { filth: s.filth || 0, latrine: !!s.latrine, rats: s.rats || 0, bodies: s.bodies || 0, job: g.bodyJob ? g.bodyJob.method : '' }, peak: g.peak || n, cap: s.cap,
       age: age >= 1 ? `${age.toFixed(1)} days` : `${Math.max(1, Math.round(age * 24))} h`,
       losses: g.losses, joined: g.joined, left: g.left, kills: g.kills, saves: g.saves, hauls: g.hauls,
       crew: g.crew || 0, salv: g.salv || 0,

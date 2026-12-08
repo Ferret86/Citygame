@@ -398,8 +398,10 @@ export class Survival {
       if (s.garden) this.tendGarden(b, s, step, C);
       // sickness: dirty water, cold, crowding. Medicine cures it; without it, some die - and get up again.
       if (res) {
-        const risk = (s.drinkRaw ? 0.35 : 0) + (s.cold ? 0.12 + Math.max(0, -temp) * 0.01 : 0) + (res > 20 ? 0.02 : 0.004);
-        if (rand() < pd * risk) s.sick = Math.min(res, s.sick + 1);
+        // filth, rot and rats, and in a crowded house the ill pass it on (hygiene.js)
+        const risk = (s.drinkRaw ? 0.35 : 0) + (s.cold ? 0.12 + Math.max(0, -temp) * 0.01 : 0) + (res > 20 ? 0.02 : 0.004) + (g.hygiene ? g.hygiene.risk(s, res) : 0);
+        const ex = pd * risk;
+        s.sick = Math.min(res, s.sick + Math.floor(ex) + (rand() < ex % 1 ? 1 : 0));
         if (s.sick > 0) {
           s.sick = Math.min(s.sick, res);
           const sd = s.sick * step / DAY;
@@ -649,6 +651,7 @@ export class Survival {
     if (s.garden) gear.push(s.ghp < 0.45 ? 'garden withering' : `garden ${Math.round(s.grow * 100)}%`);
     if (s.burning) gear.push('fire lit');
     if (s.sick) gear.push(`${s.sick} sick`);
+    if (this.game.hygiene && s.res) gear.push(...this.game.hygiene.describe(s));
     if (gear.length) parts.push(gear.join(', '));
     let who = s.res ? `${s.res} survivor${s.res > 1 ? 's' : ''} · barricade ${Math.round(s.barricade * 100)}%` : '';
     if (s.res && s.ammo >= 1) who += ` · ${this.rank(b)} shooters`;

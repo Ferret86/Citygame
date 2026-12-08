@@ -82,6 +82,7 @@ export class NightLights {
       for (const s of cells.values()) spots.push({ x: s.x / s.n, y: 2.5, z: s.z / s.n, w: Math.min(1.2, s.n / 8) });
       for (const e of F.cars) { const p = e.body ? e.body.pos : e.c; spots.push({ x: p.x, y: 2.5, z: p.z, w: 0.6 }); }
       for (const p of F.trees) spots.push({ x: p.x, y: 6, z: p.z, w: 0.45 });
+      if (this.game.hygiene) for (const p of this.game.hygiene.pyres) spots.push({ x: p.x, y: p.y + 2, z: p.z, w: 0.8 });
     }
     // ground glow for every spot near the camera
     let g = 0;

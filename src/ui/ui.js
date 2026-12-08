@@ -225,7 +225,7 @@ export class UI {
       <ul class="gp-why">${why}</ul>
       ${this.socPeople(d)}
       <h4>Numbers</h4>
-      <div class="gp-grid">${row('Members', `${d.people} · ${d.out} out`)}${row('Sick', d.sick, d.sick > 0)}
+      <div class="gp-grid">${row('Members', `${d.people} · ${d.out} out`)}${row('Sick', d.sick + (d.epi ? ' (epidemic)' : ''), d.sick > 0)}
         ${row('Together for', d.age)}${row('Temperament', d.grit)}
         ${row('Lost', d.losses, d.losses > 0)}${row('Joined / left', `${d.joined} / ${d.left}`)}
         ${row('Dead put down', d.kills)}${row('Saved from bites', d.saves)}
@@ -236,7 +236,9 @@ export class UI {
         ${row('Medicine', d.meds, d.sick > 0 && d.meds < 1)}${row('Ammunition', d.ammo, d.ammo < d.people * 0.5)}
         ${row('Fuel cans', d.fuel)}${row('Firewood', d.wood)}
         ${row('Power', d.power)}${row('Water source', d.collector ? 'rain barrels' : d.water === 'own well' ? 'well' : '—')}
-        ${row('Gardens', d.garden ? 'growing' : 'none')}${row('Building material', `${d.junk} junk · ${d.timber} timber · ${d.stone} stone`, false, true)}</div>
+        ${row('Gardens', d.garden ? 'growing' : 'none')}${row('Hygiene', d.hyg.filth > 0.6 ? 'filthy' : d.hyg.filth > 0.3 ? 'dirty' : 'clean', d.hyg.filth > 0.6)}
+        ${row('Latrine', d.hyg.latrine ? 'dug' : 'none')}${row('Rats', d.hyg.rats > 0.5 ? 'plague' : d.hyg.rats > 0.2 ? 'some' : 'none', d.hyg.rats > 0.3)}
+        ${row('Bodies nearby', d.hyg.bodies + (d.hyg.job ? (d.hyg.job === 'burn' ? ' · burning them' : ' · burying them') : ''), d.hyg.bodies >= 5)}${row('Building material', `${d.junk} junk · ${d.timber} timber · ${d.stone} stone`, false, true)}</div>
       <h4>Defences</h4>
       <div class="gp-grid">${row('Perimeter', d.wall)}${row('Wall condition', d.wallHp == null ? '—' : d.wallHp + '%', d.wallHp != null && d.wallHp < 50)}
         ${row('Barricade', d.barricade + '%')}${row('Towers', d.towers)}${row('Dead nearby', d.threat, d.threat >= 5)}
@@ -298,7 +300,9 @@ export class UI {
         <div class="wide"><span>Arrived</span><b>${r.arrived} (${r.byBus} by truck · ${r.byCar} by car · ${r.onFoot} on foot)</b></div>
         ${row('Bites caught', r.quarantined)}${row('Bites missed', r.slipped, r.slipped > 0)}
         ${row('Outbreaks', r.outbreaks, r.outbreaks > 0)}${row('Dead', r.deaths + (r.froze ? ` (${r.froze} froze)` : '') + (r.starved ? ` (${r.starved} starved)` : ''), r.deaths > 0)}
-        ${row('Walked out', r.left)}${row('Heating fuel', Math.round(r.fuel) + ' l', r.cold)}</div>`;
+        ${row('Walked out', r.left)}${row('Heating fuel', Math.round(r.fuel) + ' l', r.cold)}
+        ${row('Sick', r.sick + (r.epi ? ` (${r.epi.toLowerCase()})` : ''), r.epi)}${row('Died of disease', r.diseased, r.diseased > 0)}
+        ${row('Latrines', r.latrines + (r.filth > 0.5 ? ' · filthy' : r.filth > 0.25 ? ' · dirty' : ''), r.filth > 0.5)}${row('Medicine', Math.round(r.meds), r.meds < 1)}</div>`;
   }
   carHtml(d) {
     if (!d.cars || !d.cars.length) return '';
