@@ -126,7 +126,7 @@ export class Pedestrians {
       knock: F(), kvx: F(), kvy: F(), kvz: F(), fx: F(), fz: F(), sc: F(),
       fall: F(), expo: F(), zt: F(), stam: F(), doorX: F(), doorZ: F(), hideT: F(), hb: new Int32Array(n),
       task: new Uint8Array(n), home: new Int32Array(n), dest: new Int32Array(n), taskT: F(), skill: F(), gun: F(), gcd: F(), carryF: F(), carryW: F(), carryA: F(), carryU: F(), carryM: F(), carryWd: F(), carryR: F(), carryMt: F(), carryK: new Uint8Array(n), chopT: F(), chop: new Array(n), ride: new Array(n),
-      state: new Uint8Array(n), zom: new Uint8Array(n), tgt: new Int32Array(n), link: new Array(n),
+      state: new Uint8Array(n), zom: new Uint8Array(n), tgt: new Int32Array(n), link: new Array(n), ill: new Uint8Array(n),
     });
     this.hash = new SpatialHash(WORLD_HALF, 2, n);
     this.reset();
@@ -148,7 +148,7 @@ export class Pedestrians {
       this.vx[i] = 0; this.vz[i] = 0;
       this.hd[i] = Math.atan2(dx, dz);
       this.spd[i] = 1.15 + rand() * 0.5;
-      this.zom[i] = HUMAN; this.tgt[i] = -1; this.zt[i] = 0; this.zomAttr.array[i] = 0; this.fall[i] = 0; this.stam[i] = 1; this.hb[i] = -1; this.hideT[i] = 0; this.task[i] = T_NONE; this.home[i] = -1; this.dest[i] = -1; this.carryF[i] = this.carryW[i] = this.carryA[i] = this.carryU[i] = this.carryM[i] = this.carryWd[i] = this.carryR[i] = this.carryMt[i] = 0; this.chop[i] = null;
+      this.zom[i] = HUMAN; this.ill[i] = 0; this.tgt[i] = -1; this.zt[i] = 0; this.zomAttr.array[i] = 0; this.fall[i] = 0; this.stam[i] = 1; this.hb[i] = -1; this.hideT[i] = 0; this.task[i] = T_NONE; this.home[i] = -1; this.dest[i] = -1; this.carryF[i] = this.carryW[i] = this.carryA[i] = this.carryU[i] = this.carryM[i] = this.carryWd[i] = this.carryR[i] = this.carryMt[i] = 0; this.chop[i] = null;
       // most people have never fired a gun; a few have (hunters, veterans, police)
       this.skill[i] = rand() < 0.08 ? 0.6 + rand() * 0.35 : rand() * 0.3; this.gun[i] = 0; this.gcd[i] = 0;
       this.ph[i] = rand() * 10; this.panic[i] = 0; this.alarm[i] = 0; this.knock[i] = 0; this.state[i] = WALK;
@@ -382,6 +382,28 @@ export class Pedestrians {
     return sent;
   }
 
+  /** saved by the knife: human again, laid up for a while */
+  amputate(i, bl) {
+    const G = this.game;
+    this.zom[i] = HUMAN; this.knock[i] = 0;
+    const a = this.zomAttr.array; a[i] = 0; this.zomAttr.needsUpdate = true;
+    bl.sv.sick = Math.min(Math.max(1, bl.sv.res), bl.sv.sick + 1);
+    G.stats.amputations = (G.stats.amputations || 0) + 1;
+    const g = bl.sv.grp, SO = G.society, who = SO && SO.byPed.get(i), doc = g && g.roles && g.roles.medic;
+    if (g && doc) {
+      SO.ev(g, `${doc.name} amputated ${who ? who.name + "'s" : 'a bitten'} ${rand() < 0.5 ? 'arm' : 'leg'} in time`);
+      G.groups.say(g, 'amp', `${doc.name}, the ${g.name} group's doctor, saved a bitten survivor by amputating the limb`, false, 'ok');
+    }
+  }
+
+  /** send one particular resident of b out on a job */
+  sendOne(i, b, task, t) {
+    if (this.zom[i] !== HUMAN || this.task[i] !== T_NONE || this.home[i] !== b.id || this.state[i] !== HIDE) return false;
+    this.task[i] = task; this.dest[i] = b.id; this.chop[i] = t; this.chopT[i] = 0;
+    this.leave(i, false); this.panic[i] = 0; this.alarm[i] = 0;
+    return true;
+  }
+
   /** person i (inside, carrying their share) sets off to live in building t */
   moveTo(i, t) {
     this.home[i] = -1;
@@ -394,7 +416,7 @@ export class Pedestrians {
     let h = this.headH[b.id];
     while (h >= 0 && !(this.zom[h] === HUMAN && this.home[h] === b.id && this.state[h] === HIDE)) h = this.nextH[h];
     if (h < 0) return false;
-    this.zom[h] = BITTEN; this.knock[h] = 20 + rand() * 30; this.infected++;
+    this.zom[h] = BITTEN; this.knock[h] = 20 + rand() * 30; this.infected++; this.ill[h] = 1;
     if (this.game.groups) this.game.groups.loss(b.id, false);
     return true;
   }
@@ -432,7 +454,7 @@ export class Pedestrians {
         }
         // some last much longer than others: no cohort dies on the same tick
         if (this.expo[i] < 150 + ((i * 0.6180339) % 1) * 200) continue;
-        this.expo[i] = 0;
+        this.expo[i] = 0; this.ill[i] = 1;
         this.zom[i] = BITTEN; this.state[i] = DOWN; this.fall[i] = 0; this.knock[i] = 30 + rand() * 40; this.infected++;
         G.stats.froze = (G.stats.froze || 0) + 1;
         if (this.home[i] >= 0 && G.groups) G.groups.loss(this.home[i], false);
@@ -824,6 +846,9 @@ export class Pedestrians {
           this.knock[i] -= dt;
           // the others notice the bite and deal with it before it turns (camps are drilled for this)
           if (resH[b] > 1 && rand() < dt * (bl.sv.camp ? 0.3 : 0.1)) {
+            // a doctor can take the arm or leg off before it spreads: sometimes it works
+            const SO = this.game.society;
+            if (!this.ill[i] && SO && SO.doctorB(bl) && rand() < 0.4) { this.amputate(i, bl); continue; }
             this.state[i] = DOWN; this.zom[i] = DEAD; this.hb[i] = -1; this.fall[i] = 1; this.kvx[i] = this.kvz[i] = this.kvy[i] = 0;
             this.x[i] = this.doorX[i]; this.z[i] = this.doorZ[i]; this.confine(i);
             this.y[i] = this.game.rubble.get(this.x[i], this.z[i]);

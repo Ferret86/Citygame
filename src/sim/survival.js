@@ -383,6 +383,18 @@ export class Survival {
         if (s.water > 0) s.water = Math.max(0, s.water - pd);
         else if (s.raw > 0) { s.raw = Math.max(0, s.raw - pd); s.drinkRaw = true; } // unboiled
       }
+      // a sand-and-charcoal filter (a builder or a mechanic knows how): rain and lake water made safe without boiling
+      const SO = g.society;
+      if (!s.filter && !dist.water && !s.well && res >= 1 && (s.collector || s.raw > 0) && SO && (SO.lvlB(b, 'builder') > 0 || SO.lvlB(b, 'mechanic') > 0)
+        && ((s.junk || 0) >= 2 || s.wood >= 2) && rand() < step / (DAY * 0.25)) {
+        s.filter = true; if ((s.junk || 0) >= 2) s.junk -= 2; else s.wood -= 2;
+        this.gearDirty = true; g.stats.filters = (g.stats.filters || 0) + 1;
+        if (s.grp) g.groups.say(s.grp, 'filter', `The ${s.grp.name} group has built a water filter: rainwater without boiling`, false, 'ok');
+      }
+      if (s.filter && s.raw > 0 && s.water < res * 2) {
+        const k = Math.min(s.raw, res * 4 * step / DAY + 0.02);
+        s.raw -= k; s.water += k;
+      }
       // boil rain or lake water when there's wood for it
       if (s.raw > 0 && s.water < res * 2 && (grid || s.wood > 0.05)) {
         const k = Math.min(s.raw, res * 3 * step / DAY + 0.02);
@@ -399,14 +411,15 @@ export class Survival {
       // sickness: dirty water, cold, crowding. Medicine cures it; without it, some die - and get up again.
       if (res) {
         // filth, rot and rats, and in a crowded house the ill pass it on (hygiene.js)
-        const risk = (s.drinkRaw ? 0.35 : 0) + (s.cold ? 0.12 + Math.max(0, -temp) * 0.01 : 0) + (res > 20 ? 0.02 : 0.004) + (g.hygiene ? g.hygiene.risk(s, res) : 0);
+        const risk = (s.drinkRaw ? 0.35 : 0) + (s.cold ? 0.12 + Math.max(0, -temp) * 0.01 : 0) + (res > 20 ? 0.02 : 0.004) + (g.hygiene ? g.hygiene.risk(s, res, b) : 0);
         const ex = pd * risk;
         s.sick = Math.min(res, s.sick + Math.floor(ex) + (rand() < ex % 1 ? 1 : 0));
         if (s.sick > 0) {
           s.sick = Math.min(s.sick, res);
           const sd = s.sick * step / DAY;
           const doc = g.society ? g.society.lvlB(b, 'medic') : 0; // someone who knows what they're doing
-          const ward = (b.type === 'Hospital' && powered ? 2.5 : 1) * (1 + doc * 1.5); // a working ward cures far more
+          const top = g.society && g.society.doctorB(b); // a real doctor: fewer deaths, less medicine wasted
+          const ward = (b.type === 'Hospital' && powered ? 2.5 : 1) * (1 + doc * 1.5) * (top ? 1.5 : 1); // a working ward cures far more
           if (s.meds > 0) { s.meds = Math.max(0, s.meds - sd * 2 / ward); if (rand() < sd * 1.6 * ward) s.sick--; }
           else if (rand() < sd * (0.3 + doc * 0.4)) s.sick--;
           else if (rand() < sd * 0.35 * (1 - doc * 0.6)) { s.sick--; if (P.sicken(b)) g.stats.sickDeaths++; }
@@ -447,7 +460,13 @@ export class Survival {
           else { const z = P.nearestZombie(door.x, door.z, 3.2); if (z >= 0) { P.kill(z, 0, 0, 0); g.stats.melee++; } }
         }
         // guns only when it's really bad: a horde outside, or the barricade is giving way
-        const bad = around >= 6 || (atDoor > 0 && s.barricade < s.maxBar * 0.35);
+        // a bow first: an arrow through the window makes no noise
+        const hu = g.society ? g.society.lvlB(b, 'hunter') : 0;
+        if (hu && around > 0 && rand() < step * 0.25 * (0.5 + hu) * (night && !powered ? 0.5 : 1)) {
+          const z = P.nearestZombie(door.x, door.z, 30);
+          if (z >= 0 && rand() < 0.5 + hu * 0.4) { P.kill(z, 0, 0, 0); g.stats.arrows = (g.stats.arrows || 0) + 1; }
+        }
+        const bad = around >= (hu ? 10 : 6) || (atDoor > 0 && s.barricade < s.maxBar * 0.35);
         s.firing = bad && s.ammo > 0;
         if (s.firing) {
           const sk = this.skill(b);
@@ -516,16 +535,17 @@ export class Survival {
       };
       this.gear = {
         barrel: mk(new THREE.CylinderGeometry(0.45, 0.45, 1.1, 10).translate(0, 0.55, 0), 0x3f78b8, 1200),
+        filt: mk(new THREE.CylinderGeometry(0.4, 0.4, 1.5, 10).translate(0, 0.75, 0), 0xcfc6ae, 400),
         bed: mk(new THREE.BoxGeometry(1, 0.3, 1).translate(0, 0.15, 0), 0x6b4a2e, 1200),
         plant: mk(new THREE.BoxGeometry(0.75, 0.6, 0.85).translate(0, 0.3, 0), 0x5fae3a, 1200),
         genset: mk(gensetGeometry(), 0x5b6450, 64),
       };
     }
-    const { barrel, bed, plant } = this.gear, m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), c = new THREE.Color();
-    let nb = 0, ng = 0;
+    const { barrel, bed, plant, filt } = this.gear, m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), c = new THREE.Color();
+    let nb = 0, ng = 0, nf = 0;
     for (const b of g.buildings.list) {
       const s = b.sv;
-      if ((!s.collector && !s.garden) || !this.intact(b)) continue;
+      if ((!s.collector && !s.garden && !s.filter) || !this.intact(b)) continue;
       const cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2;
       // flat roofs get the gear on top; houses with pitched roofs put it in the yard behind
       let ox = cx, oz = cz, y = b.max.y, ax = 1, az = 0;
@@ -540,6 +560,11 @@ export class Survival {
           v.set(ox + ax * (j - k / 2) * 1.1 + (s.flat ? 1.5 : 0), y, oz + az * (j - k / 2) * 1.1 - (s.flat ? 1.5 : 0));
           m.compose(v, q, sc.set(1, 1, 1)); barrel.setMatrixAt(nb, m); barrel.setColorAt(nb, barrel.userData.base); nb++;
         }
+      }
+      if (s.filter && nf < 400) {
+        // a tall drum of sand and charcoal beside the barrels
+        v.set(ox - ax * 2.6 + (s.flat ? 1.5 : 0), y, oz - az * 2.6 - (s.flat ? 1.5 : 0));
+        m.compose(v, q, sc.set(1, 1, 1)); filt.setMatrixAt(nf, m); filt.setColorAt(nf, filt.userData.base); nf++;
       }
       if (s.garden) {
         c.copy(plant.userData.base); if (s.ghp < 0.45) c.setHex(0xa08a48); // withering
@@ -578,7 +603,7 @@ export class Survival {
     }
     q.identity();
     genset.count = nG; genset.instanceMatrix.needsUpdate = true; if (genset.instanceColor) genset.instanceColor.needsUpdate = true;
-    barrel.count = nb; bed.count = ng; plant.count = ng;
+    barrel.count = nb; bed.count = ng; plant.count = ng; filt.count = nf; filt.instanceMatrix.needsUpdate = true; if (filt.instanceColor) filt.instanceColor.needsUpdate = true;
     barrel.instanceMatrix.needsUpdate = true; bed.instanceMatrix.needsUpdate = true; plant.instanceMatrix.needsUpdate = true;
     if (plant.instanceColor) plant.instanceColor.needsUpdate = true;
     if (barrel.instanceColor) barrel.instanceColor.needsUpdate = true;
@@ -648,6 +673,7 @@ export class Survival {
     if (this.outbreakT >= 0 && !s.well) parts.push(dist.water ? 'Taps on' : 'Taps dry');
     const gear = [];
     if (s.collector) gear.push('rain barrels');
+    if (s.filter) gear.push('water filter');
     if (s.garden) gear.push(s.ghp < 0.45 ? 'garden withering' : `garden ${Math.round(s.grow * 100)}%`);
     if (s.burning) gear.push('fire lit');
     if (s.sick) gear.push(`${s.sick} sick`);

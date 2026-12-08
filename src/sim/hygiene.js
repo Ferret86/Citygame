@@ -147,10 +147,12 @@ export class Hygiene {
   }
 
   /** how likely it is that one of them falls ill per person-day: filth, rot and rats, and the ill passing it on */
-  risk(s, res) {
+  risk(s, res, b) {
     const crowd = (res + (s.out || 0)) / Math.max(3, s.cap);
     const germ = s.germ || 0;
-    return germ * 0.3 + (s.sick / Math.max(1, res)) * (0.25 + crowd * 0.8) * (0.5 + germ);
+    // a doctor isolates the sick and sees that hands are washed: it spreads far less
+    const SO = this.game.society, doc = SO && b ? (SO.doctorB(b) ? 0.6 : SO.lvlB(b, 'medic') * 0.3) : 0;
+    return germ * 0.3 + (s.sick / Math.max(1, res)) * (0.25 + crowd * 0.8) * (0.5 + germ) * (1 - doc);
   }
 
   // ------------------------------------------------------------------ dealing with the dead

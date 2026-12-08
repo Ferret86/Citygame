@@ -29,7 +29,8 @@ const TRAITS = ['brave', 'anxious', 'kind', 'selfish', 'stubborn', 'calm', 'hot-
 const ROLES = {
   medic: { p: 0.05, label: 'Medic', jobs: ['nurse', 'paramedic', 'doctor', 'vet', 'pharmacist', 'care worker'] },
   mechanic: { p: 0.06, label: 'Mechanic', jobs: ['car mechanic', 'electrician', 'plumber', 'engineer', 'caretaker'] },
-  marksman: { p: 0.05, label: 'Marksman', jobs: ['hunter', 'police officer', 'ex-soldier', 'sport shooter', 'security guard'] },
+  marksman: { p: 0.05, label: 'Marksman', jobs: ['police officer', 'ex-soldier', 'sport shooter', 'security guard', 'firearms dealer'] },
+  hunter: { p: 0.04, label: 'Hunter', jobs: ['bowhunter', 'gamekeeper', 'archery coach', 'deer stalker', 'poacher'] },
   builder: { p: 0.07, label: 'Builder', jobs: ['carpenter', 'bricklayer', 'roofer', 'site foreman', 'scaffolder'] },
   farmer: { p: 0.05, label: 'Grower', jobs: ['farmer', 'gardener', 'cook', 'allotment keeper', 'baker'] },
   scrounger: { p: 0.06, label: 'Scrounger', jobs: ['delivery driver', 'locksmith', 'scrap dealer', 'courier', 'bin man'] },
@@ -161,7 +162,13 @@ export class Society {
       if (p.role === 'leader') g.lead0 = p;
       else if (p.role && (!g.roles[p.role] || g.roles[p.role].lvl < p.lvl)) g.roles[p.role] = p;
     }
-    for (const g of this.GR.list) if (g.soc) g.leader = g.lead0;
+    for (const g of this.GR.list) {
+      if (g.soc) g.leader = g.lead0;
+      // a builder knows how to board a place up properly
+      const s = g.home.sv;
+      if (s.barBase === undefined) s.barBase = s.maxBar;
+      s.maxBar = s.barBase + 0.25 * this.lvl(g, 'builder');
+    }
   }
 
   /** a group of three or more wants someone to speak for it */
@@ -195,6 +202,49 @@ export class Society {
     const msg = after ? `${p.name} has taken over the ${g.name} group` : `${p.name} (${p.job}) speaks for the ${g.name} group`;
     this.ev(g, msg);
     if (n >= 6) this.GR.say(g, 'lead' + p.id, msg);
+  }
+
+  label(p) {
+    if (p.role === 'leader') return 'Leader';
+    if (p.role === 'medic' && this.doctorP(p)) return 'Doctor';
+    return ROLES[p.role] ? ROLES[p.role].label : '';
+  }
+  doctorP(p) { return p.role === 'medic' && (p.lvl >= 0.9 || (p.job === 'doctor' && p.lvl >= 0.6)); }
+  /** a real doctor in the group: can take off a bitten limb before the infection spreads */
+  doctor(g) { const p = g && g.roles && g.roles.medic; return !!p && this.doctorP(p); }
+  doctorB(b) { return !!(b && b.sv && b.sv.grp) && this.doctor(b.sv.grp); }
+  /** the group's hunter (the person record), if any */
+  hunter(g) { return g && g.roles && g.roles.hunter; }
+
+  /**
+   * Specialists get better with practice, and pass on what they know: with
+   * someone to learn from, a member who has no trade slowly becomes an
+   * apprentice and then a specialist in their own right - so a group does
+   * not lose a skill for good when its only doctor or builder dies.
+   */
+  teach(g, dt) {
+    if (!g.soc || !g.roles) return;
+    const P = this.P, n = this.GR.size(g);
+    for (const [role, p] of Object.entries(g.roles)) {
+      if (!p || !p.alive) continue;
+      p.lvl = Math.min(1, p.lvl + dt / (DAY * 30)); // practice
+      if (n < 4 || p.lvl < 0.45) continue;
+      const others = this.persons.filter((q) => q.alive && q.g === g && q.role === role);
+      if (others.length >= 2 + (n >= 16 ? 1 : 0)) continue; // enough of them already
+      g.teach = g.teach || {};
+      const t = g.teach[role] = (g.teach[role] || 0) + dt * p.lvl / (DAY * 1.1);
+      if (t < 1) continue;
+      g.teach[role] = 0;
+      // someone without a trade: untracked members first
+      let h = P.headH[g.home.id], pick = -1;
+      while (h >= 0) { if (P.zom[h] === HUMAN && P.home[h] === g.home.id && !this.byPed.has(h)) { pick = h; break; } h = P.nextH[h]; }
+      if (pick < 0) continue;
+      const q = this.person(g, pick, role, `${p.job.split(' ').pop()}'s apprentice`);
+      q.lvl = 0.2 + rand() * 0.15; q.pupil = p.name;
+      if (role === 'marksman') P.skill[pick] = Math.max(P.skill[pick], 0.4 + q.lvl * 0.4);
+      this.ev(g, `${q.name} has learned the ${ROLES[role].label.toLowerCase()}'s trade from ${p.name}`);
+      this.GR.game.stats.taught = (this.GR.game.stats.taught || 0) + 1;
+    }
   }
 
   /** a role's skill in g, 0 if nobody has it */
@@ -297,6 +347,7 @@ export class Society {
     for (const g of list) { this.init(g); this.roll(g); }
     this.refresh();
     for (const g of list) this.elect(g);
+    for (const g of list) this.teach(g, 2);
     // cohesion: time together, a good leader and success knit a group; misery and strangers unravel it
     for (const g of list) {
       const m = g.mood, L = g.leader;
@@ -609,7 +660,7 @@ export class Society {
     if (!g.soc) return null;
     const P = this.P, people = this.persons.filter((p) => p.alive && p.g === g);
     const desc = (p) => ({
-      name: p.name, role: p.role === 'leader' ? 'Leader' : ROLES[p.role] ? ROLES[p.role].label : '', job: p.job, trait: p.trait,
+      name: p.name, role: this.label(p), job: p.job + (p.pupil && p.lvl < 0.45 ? ', still learning' : ''), trait: p.trait,
       lvl: p.role === 'leader' ? p.lead : p.lvl, kin: p.kin ? `${p.kinRel} of ${p.kin.name.split(' ')[0]}${p.kin.alive ? '' : ' †'}` : '',
       out: P.state[p.i] !== HIDE, grieving: p.grieving && this.GR.time - p.grieving < DAY,
     });
@@ -622,7 +673,7 @@ export class Society {
     }
     rels.sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
     return {
-      leader: g.leader ? desc(g.leader) : null, members: people.filter((p) => p !== g.leader).map(desc), fallen: g.fallen.map((p) => ({ name: p.name, role: p.role === 'leader' ? 'Leader' : ROLES[p.role] ? ROLES[p.role].label : '', cause: p.cause })),
+      leader: g.leader ? desc(g.leader) : null, members: people.filter((p) => p !== g.leader).map(desc), fallen: g.fallen.map((p) => ({ name: p.name, role: this.label(p), cause: p.cause })),
       coh: g.coh, rels: rels.slice(0, 6), events: g.events.slice(0, 6).map((e) => ({ ago: this.ago(e.t), txt: e.txt })), raider: g.raider, trades: g.trades, raids: g.raids, raided: g.raided,
     };
   }

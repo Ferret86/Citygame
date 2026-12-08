@@ -235,7 +235,7 @@ export class UI {
       <div class="gp-grid">${row('Food', d.food, d.foodLow)}${row('Water', d.water, d.waterLow)}
         ${row('Medicine', d.meds, d.sick > 0 && d.meds < 1)}${row('Ammunition', d.ammo, d.ammo < d.people * 0.5)}
         ${row('Fuel cans', d.fuel)}${row('Firewood', d.wood)}
-        ${row('Power', d.power)}${row('Water source', d.collector ? 'rain barrels' : d.water === 'own well' ? 'well' : '—')}
+        ${row('Power', d.power)}${row('Water source', (d.collector ? 'rain barrels' : d.water === 'own well' ? 'well' : '—') + (d.filter ? ' + filter' : ''))}
         ${row('Gardens', d.garden ? 'growing' : 'none')}${row('Hygiene', d.hyg.filth > 0.6 ? 'filthy' : d.hyg.filth > 0.3 ? 'dirty' : 'clean', d.hyg.filth > 0.6)}
         ${row('Latrine', d.hyg.latrine ? 'dug' : 'none')}${row('Rats', d.hyg.rats > 0.5 ? 'plague' : d.hyg.rats > 0.2 ? 'some' : 'none', d.hyg.rats > 0.3)}
         ${row('Bodies nearby', d.hyg.bodies + (d.hyg.job ? (d.hyg.job === 'burn' ? ' · burning them' : ' · burying them') : ''), d.hyg.bodies >= 5)}${row('Building material', `${d.junk} junk · ${d.timber} timber · ${d.stone} stone`, false, true)}</div>

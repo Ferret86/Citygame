@@ -57,6 +57,8 @@ export const SITES = {
   // a concrete gravity dam holds back an embanked reservoir upstream of the town
   dam: { x: -800, z0: -606, z1: -486, H: 9, level: 7.5, res: [[-800, -606], [-1450, -790], [-1450, -300], [-800, -486]] },
 };
+/** woods and pastures where a hunter can find game (filled when the countryside is built) */
+export const GROUNDS = [];
 /** the water courses, for the flood model */
 export const WATER = { RIVER, OUTLET, RW, LAKES, lakeR };
 /** point in polygon */
@@ -668,6 +670,7 @@ export function buildOutskirts(ctx) {
       t += seg;
     }
   };
+  GROUNDS.length = 0;
   for (let i = 0; i < CX.length; i++) for (let j = 0; j < CZ.length; j++) {
     const cx = CX[i], cz = CZ[j];
     if (cx.corr || cz.corr) continue;
@@ -705,6 +708,7 @@ export function buildOutskirts(ctx) {
         gb.quad(tx0, tz0, tx1, tz1, kind === 'wetfield' ? -0.035 : -0.045, kind === 'wetfield' ? K.FIELD : K.GRASS, col);
       }
     } else if (kind === 'pasture') {
+      if (near) GROUNDS.push({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, kind });
       if (!res) gb.quad(x0, z0, x1, z1, -0.045, K.GRASS, pick([0x9cba68, 0xa2bd6c, 0x8fb25e]));
       if (near) for (let k = 0; k < 3; k++) { const x = rnd(x0 + 5, x1 - 5), z = rnd(z0 + 5, z1 - 5); if (!inRes(x, z, 4)) tree(x, z, GY, rnd(1.1, 1.7), 'tree'); }
       // grazing animals
@@ -713,6 +717,7 @@ export function buildOutskirts(ctx) {
       gb.quad(x0, z0, x1, z1, -0.045, K.GRASS, 0x94b462);
       for (let x = x0 + 4; x < x1 - 3; x += 7) for (let z = z0 + 4; z < z1 - 3; z += 7) tree(x + (R() - 0.5), z + (R() - 0.5), GY, 0.7, 'tree');
     } else if (kind === 'forest') {
+      GROUNDS.push({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, kind });
       gb.quad(x0, z0, x1, z1, -0.045, K.GRASS, 0x6f8c4c);
       const pinew = R();
       for (let x = x0 + 3; x < x1 - 2; x += 8) for (let z = z0 + 3; z < z1 - 2; z += 8) {
