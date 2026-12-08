@@ -58,7 +58,8 @@ export class Climate {
       const p = this.day < this.droughtUntil ? 0.02 : RAIN_P[s];
       const r = rand();
       this.front = r < p * 0.25 ? 'storm' : r < p ? 'rain' : r < p + 0.25 ? 'cloudy' : 'clear';
-      this.tOff = (rand() - 0.5) * 6;
+      // winter brings cold snaps: a few nights well below the season's mean
+      this.tOff = s === 3 ? (rand() - 0.62) * 13 : (rand() - 0.5) * 6;
       const G = this.game;
       if (G.started && G.ui && this.front !== this.lastFront) {
         const cold = this.temp < 1;

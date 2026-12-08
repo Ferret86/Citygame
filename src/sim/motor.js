@@ -382,6 +382,13 @@ export class Motor {
           this.unloadAll(v, d.x, d.z);
           this.park(v); v.back = this.GR.time; v.homeId = v.g.home.id;
         } else if (v.arrive === 'loot') { v.mode = 'loot'; v.stop = 0; }
+        else if (v.arrive === 'refuge') {
+          // the car is left by the camp gate: those in it go in
+          for (const i of this.crewAlive(v)) { P.ride[i] = null; G.refuge.fromCar(i); }
+          v.crew = [];
+          this.park(v, true); this.drop(v);
+          if (v.g.soc && this.GR.list.includes(v.g)) this.GR.soc.ev(v.g, `The ${v.name} reached the refugee camp`);
+        }
       } else if (v.mode === 'loot') {
         const t = v.target, crew = this.crewAlive(v);
         v.stop += dt;

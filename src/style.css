@@ -304,3 +304,6 @@ body.night .camp-label { background: rgba(38,36,48,.92); color: #eee; } body.nig
 body.night .op-first { background: rgba(168,50,30,.25); color: #f3c2b4; } body.night .op-first.ok { background: rgba(63,127,71,.25); color: #cde6c8; }
 .stats-panel.tight { padding: 6px 4px; } .stats-panel.tight .stat { padding: 4px 7px; column-gap: 5px; }
 .stats-panel.tighter .stat small { display: none; }
+.op-bad { color: var(--red); }
+.op-camp { font-style: normal; font-weight: 700; color: var(--ink); }
+.out-panel .gp-grid div:has(> span + b) { min-width: 0; }

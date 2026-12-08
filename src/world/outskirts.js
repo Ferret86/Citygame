@@ -51,6 +51,8 @@ export const SITES = {
     { a: -450, ax: 'x', c: 128, side: -1 }, { a: -428, ax: 'z', c: -128, side: 1 },
   ],
   camp: { x0: -116, z0: 432, x1: -36, z1: 516, road: -128, gate: 470 },
+  // the refugee camp the army opens later: open farmland across the south road, a little further out
+  refuge: { x0: -258, z0: 604, x1: -146, z1: 724, road: -128, gate: 664 },
   block: 845, // the army closes every road out of the region this far out
   // a concrete gravity dam holds back an embanked reservoir upstream of the town
   dam: { x: -800, z0: -606, z1: -486, H: 9, level: 7.5, res: [[-800, -606], [-1450, -790], [-1450, -300], [-800, -486]] },
@@ -138,6 +140,7 @@ export function buildOutskirts(ctx) {
   const stRect = (S) => { const o = S.side * HALF_ROAD, d = S.side * 30; return S.ax === 'x' ? [S.a - 22, S.c + o, S.a + 22, S.c + d] : [S.c + o, S.a - 22, S.c + d, S.a + 22]; };
   for (const S of SITES.stations) { const r = stRect(S); reserve(r[0], r[1], r[2], r[3]); }
   { const C = SITES.camp; reserve(C.x0 - 4, C.z0 - 4, C.x1 + 4, C.z1 + 4); }
+  { const C = SITES.refuge; reserve(C.x0 - 10, C.z0 - 10, C.x1 + 10, C.z1 + 10); reserve(C.x1, C.gate - 8, C.road, C.gate + 8); }
   reserve(-1460, -800, SITES.dam.x + 14, -290); // reservoir, dam and embankments
   for (const c of [-128, 128]) for (const d of [-1, 1]) { const a = d * SITES.block; reserve(a - 22, c - 34, a + 22, c + 34); reserve(c - 34, a - 22, c + 34, a + 22); }
   const BH = { x: 612, z: 0 };

@@ -363,6 +363,16 @@ export class Survival {
       if (!grid && res) {
         const want = pd * (0.18 + (temp < 12 ? (12 - temp) * 0.045 : 0));
         if (s.wood >= want) { s.wood -= want; s.burning = true; } else { s.wood = 0; s.cold = temp < 6; }
+        // a fire in a makeshift stove, an oil drum or the fireplace of a flat that never had one: in the cold, now and then the house goes up
+        if (s.burning && temp < 4 && b.pieces && rand() < (step / DAY) * 0.025 * (1 + Math.max(0, -temp) * 0.06)) {
+          const ps = b.pieces.filter((q) => q.state === 0 && !q.fire && q.kind !== 2);
+          if (ps.length) {
+            const q = ps[(rand() * ps.length) | 0];
+            g.fire.ignitePiece(q, 0.5); g.stats.stoveFires = (g.stats.stoveFires || 0) + 1;
+            const grp = s.grp;
+            g.ui.radio('fire', `${grp ? `The ${grp.name} group's` : 'A'} makeshift stove has set ${b.name} on fire`, true, 'warn');
+          }
+        }
       }
       // eat; cold raw food goes less far
       s.food = Math.max(0, s.food - pd * (!grid && !s.burning ? 1.25 : 1));
@@ -380,7 +390,7 @@ export class Survival {
       }
       // rooftop rain barrels: built once the taps run dry
       if (!s.collector && !dist.water && !s.well && res >= 1 && this.intact(b) && rand() < step / (DAY * 0.12)) { s.collector = 10 + Math.min(40, res * 3); this.gearDirty = true; }
-      if (s.collector && rain > 0.05) s.raw = Math.min(s.collector + 40, s.raw + rain * step * s.collector / (DAY * 0.22));
+      if (s.collector && rain > 0.05 && (temp > 0 || s.burning)) s.raw = Math.min(s.collector + 40, s.raw + rain * step * s.collector / (DAY * 0.22));
       // gardens: on the roof or in the back yard, once people know they're in for the long haul
       if (!s.garden && this.alert && res >= 2 && C.growing && !C.drought && this.time - this.outbreakT > DAY * 0.8 && rand() < step / (DAY * 0.4)) {
         s.garden = Math.min(4, 1 + (res >> 2)); s.grow = 0; s.ghp = 1; this.gearDirty = true;

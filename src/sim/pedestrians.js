@@ -124,7 +124,7 @@ export class Pedestrians {
     Object.assign(this, {
       x: F(), z: F(), y: F(), vx: F(), vz: F(), hd: F(), spd: F(), lat: F(), ph: F(), panic: F(), alarm: F(),
       knock: F(), kvx: F(), kvy: F(), kvz: F(), fx: F(), fz: F(), sc: F(),
-      fall: F(), zt: F(), stam: F(), doorX: F(), doorZ: F(), hideT: F(), hb: new Int32Array(n),
+      fall: F(), expo: F(), zt: F(), stam: F(), doorX: F(), doorZ: F(), hideT: F(), hb: new Int32Array(n),
       task: new Uint8Array(n), home: new Int32Array(n), dest: new Int32Array(n), taskT: F(), skill: F(), gun: F(), gcd: F(), carryF: F(), carryW: F(), carryA: F(), carryU: F(), carryM: F(), carryWd: F(), carryR: F(), carryMt: F(), carryK: new Uint8Array(n), chopT: F(), chop: new Array(n), ride: new Array(n),
       state: new Uint8Array(n), zom: new Uint8Array(n), tgt: new Int32Array(n), link: new Array(n),
     });
@@ -397,6 +397,51 @@ export class Pedestrians {
     this.zom[h] = BITTEN; this.knock[h] = 20 + rand() * 30; this.infected++;
     if (this.game.groups) this.game.groups.loss(b.id, false);
     return true;
+  }
+  /**
+   * Frost and snow. The dead are bodies with nothing to keep them warm: as
+   * the air drops below freezing they stiffen and slow, and after some hours
+   * of hard frost (below about -8 °C) the ones out in the open freeze solid
+   * where they stand. They are not dead for good: they move again in the
+   * thaw. Those indoors are spared. Deep snow makes everyone wade.
+   */
+  weather(dt) {
+    const C = this.game.climate; if (!C) { this.zCold = 1; this.snowF = 1; return; }
+    const t = C.temp;
+    this.chill = Math.max(0, Math.min(2, (this.chill || 0) + (t < -8 ? dt / 160 : t > -3 ? -dt / 90 : 0)));
+    const was = this.frozen;
+    this.frozen = this.chill > 1 || (was && this.chill > 0.3);
+    this.zCold = this.frozen ? 0 : t >= 4 ? 1 : Math.max(0.3, 0.3 + 0.7 * (t + 10) / 14);
+    this.snowF = 1 - 0.3 * Math.max(0, C.cover - 0.3);
+    if ((this.exposeT = (this.exposeT || 0) - dt) <= 0) {
+      this.exposeT = 2;
+      const G = this.game, night = G.env.state.night > 0.5;
+      // hypothermia takes hours: exposure builds up outdoors in the frost (faster at night) and wears off indoors.
+      // before the outbreak nobody is out in it for long
+      const rate = t < -2 && G.survival && G.survival.alert ? ((-t - 2) / 12) * (night ? 1.4 : 1) : -1;
+      for (let i = 0; i < this.count; i++) {
+        if (this.zom[i] !== HUMAN) continue;
+        const st = this.state[i], out = st === WALK || st === WAIT || st === DOWN;
+        if (!out || rate < 0) { if (this.expo[i] > 0) this.expo[i] = Math.max(0, this.expo[i] - 2 * 3); continue; }
+        this.expo[i] += 2 * rate * (this.home[i] >= 0 ? 0.6 : 1); // those with a home are dressed for it and go in to warm up
+        // getting cold: anyone without somewhere to be looks for a way in
+        const tk = this.task[i];
+        if (this.expo[i] > 40 && st !== DOWN && G.survival && rand() < 0.3 && (tk === 0 || (this.expo[i] > 90 && this.home[i] < 0 && tk !== 1))) {
+          const tb = G.survival.pickShelter(this.x[i], this.z[i]);
+          if (tb) { this.task[i] = 1; this.dest[i] = tb.id; } else this.seekShelter(i);
+        }
+        // some last much longer than others: no cohort dies on the same tick
+        if (this.expo[i] < 150 + ((i * 0.6180339) % 1) * 200) continue;
+        this.expo[i] = 0;
+        this.zom[i] = BITTEN; this.state[i] = DOWN; this.fall[i] = 0; this.knock[i] = 30 + rand() * 40; this.infected++;
+        G.stats.froze = (G.stats.froze || 0) + 1;
+        if (this.home[i] >= 0 && G.groups) G.groups.loss(this.home[i], false);
+        if (G.isVisible(this.x[i], this.z[i]) && this.frame - (this.frozeMsg || -1e9) > 1800) { this.frozeMsg = this.frame; G.ui.toast('Someone has frozen to death out in the open', 'warn'); }
+      }
+    }
+    if (was !== this.frozen && this.game.started && this.zombies > 0) {
+      this.game.ui.radio('weather', this.frozen ? 'Hard frost: the dead out in the open have frozen stiff where they stood' : 'Thaw: the frozen dead are starting to move again', true, this.frozen ? 'ok' : 'warn');
+    }
   }
   travelTarget(i) { return this.task[i] === T_RETURN ? this.home[i] : this.dest[i]; }
 
@@ -715,6 +760,7 @@ export class Pedestrians {
   }
 
   update(dt) {
+    this.weather(dt);
     const tr = this.game.traffic, rub = this.game.rubble, H = this.hash;
     const { x, z, vx, vz } = this;
     const n = this.count;
@@ -894,7 +940,7 @@ export class Pedestrians {
         else if (t >= 0 && zom[t] === HUMAN) {
           ex = x[t] - x[i]; ez = z[t] - z[i]; dist = Math.hypot(ex, ez) || 1;
           want = this.spd[i];
-          if (dist < 0.95) {
+          if (dist < 0.95 && !this.frozen) {
             if (this.gun[t] > 0 && this.fireAt(t, i, true)) { /* shot it */ }
             else if (this.rescue(t, i)) { this.write(i, true); continue; }
             else this.bite(i, t);
@@ -903,7 +949,7 @@ export class Pedestrians {
         } else if (this.alarm[i] > 0) {     // heard something: go and look
           ex = this.fx[i] - x[i]; ez = this.fz[i] - z[i]; dist = Math.hypot(ex, ez) || 1;
           want = this.spd[i] * (this.hb[i] >= 0 ? 0.8 : 0.65);
-          if (dist < (this.hb[i] >= 0 ? 2.6 : 1.2)) {
+          if (dist < (this.hb[i] >= 0 ? 2.6 : 1.2) && !this.frozen) {
             const b = this.hb[i];
             // someone is in there and they're making noise: break in
             if (b >= 0 && occH[b] > 0 && this.noiseT[b] > -6 && !B[b].collapsed && B[b].sv.barricade > 0.01) {
@@ -1032,6 +1078,7 @@ export class Pedestrians {
       }
       }
       const pan = this.panic[i] > 0;
+      want *= isZ ? this.zCold : this.snowF; // the cold stiffens the dead; snow slows the living
       let dsx = (ex / dist) * want, dsz = (ez / dist) * want;
       // ---- personal space (separation) and slowing behind slower walkers
       let sx = 0, sz = 0, crowd = 0;

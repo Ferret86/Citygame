@@ -122,6 +122,8 @@ export function assess(GR, g, dt) {
   // ---- the people, and the neighbours
   const so = GR.soc ? GR.soc.moodFactors(g, why) : { fear: 0, content: 0, hope: 0 };
   if (GR.game.outside) { const o = GR.game.outside.moodFor(g, why); so.hope += o.hope; so.fear += o.fear; }
+  if (G.peds.frozen) { so.fear -= 0.12; so.hope += 0.05; why('The dead outside are frozen stiff', 0.35); }
+  else if (C.temp < 0 && G.peds.zombies > 0) { so.fear -= 0.04; why('The cold slows the dead', 0.1); }
   // ---- where they are heading
   const m = g.mood, grit = g.grit;
   const threat = inside ? 1 : clamp(zNear / (5 + sec * 25)) * (1 - sec * 0.4);

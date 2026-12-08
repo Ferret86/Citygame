@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { WORLD_HALF, CELL } from '../config.js';
+import { WORLD_HALF, CELL, FLOOR_H } from '../config.js';
 import { rand } from '../util/rng.js';
 
 const DAY = 480, HOUR = DAY / 24;
 const HUMAN = 0, BITTEN = 1, DEAD = 3, DOWN = 2, HIDE = 4, RIDE = 5;
 const T_SALV = 6;
 const N_REGION = 262000, N_NATION = 38500000;
-const SEATS = 11, N_CRATES = 12;
+const N_CRATES = 12;
 // the country beyond the map: the towns nearest first
 const TOWNS = [
   { name: 'Ashby Cross', km: 14, pop: 6800 }, { name: 'Hollin', km: 19, pop: 3100 }, { name: 'Market Wenlow', km: 23, pop: 12400 },
@@ -32,10 +32,10 @@ const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vect
  * then explosive, then saturated.
  *
  * The help the region gets depends on all this. After the alarm it takes a
- * few hours to organise; then rescue helicopters fly survivor groups out
- * (eleven seats; bites are only half caught at the landing zone),
- * helicopters land pallets of food, water, medicine and ammunition at
- * groups' doors, and supply convoys keep the army camp going. The worse it
+ * few hours to organise; then helicopters hover over survivor groups and
+ * drop pallets of food, water, medicine and ammunition on parachutes (they
+ * never land: a landing in the zone is too great a risk), and supply
+ * convoys keep the army camp and the refugee camp going. The worse it
  * gets outside the rarer the flights, until the country has its own dead to
  * deal with and the relief stops for good.
  */
@@ -46,6 +46,11 @@ export class Outside {
     const geo = new THREE.BoxGeometry(1.3, 0.9, 1.3).translate(0, 0.45, 0);
     this.crateMesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0x6f6a48, roughness: 0.9 }), N_CRATES);
     this.crateMesh.castShadow = true; this.crateMesh.frustumCulled = false;
+    // the canopy: half a dome on its lines
+    const can = new THREE.SphereGeometry(2.6, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.55, 1).translate(0, 4.2, 0);
+    this.chute = new THREE.InstancedMesh(can, new THREE.MeshStandardMaterial({ color: 0xd8d2bf, roughness: 0.9, side: THREE.DoubleSide }), N_CRATES);
+    this.chute.frustumCulled = false; this.chute.castShadow = true;
+    scene.add(this.chute);
     scene.add(this.crateMesh);
     this.reset();
   }
@@ -61,7 +66,7 @@ export class Outside {
     this.flights = []; this.crates = [];
     this.evacuated = 0; this.flown = 0; this.drops = 0; this.lostFlights = 0; this.supplies = 0;
     this.hist = [];
-    if (this.crateMesh) { for (let i = 0; i < N_CRATES; i++) this.crateMesh.setMatrixAt(i, _m.makeScale(0, 0, 0)); this.crateMesh.instanceMatrix.needsUpdate = true; }
+    if (this.crateMesh) { for (let i = 0; i < N_CRATES; i++) { this.crateMesh.setMatrixAt(i, _m.makeScale(0, 0, 0)); this.chute.setMatrixAt(i, _m); } this.crateMesh.instanceMatrix.needsUpdate = true; this.chute.instanceMatrix.needsUpdate = true; }
   }
 
   get G() { return this.game; }
@@ -87,9 +92,8 @@ export class Outside {
   }
   /** one person out of the region: bitten (known), or maybe hiding a bite */
   person(kind, bitten, x, z) {
-    const hidden = kind === 'evac' ? 0.012 : 0.03;
-    const p = bitten ? (kind === 'evac' ? 0.5 : 1) : hidden * Math.min(1, this.carrierOdds() * 20 + 0.1);
-    if (rand() < p) this.leak(kind === 'evac' ? 'on a rescue flight' : 'with survivors who drove out', x, z);
+    const p = bitten ? 1 : 0.03 * Math.min(1, this.carrierOdds() * 20 + 0.1);
+    if (rand() < p) this.leak('with survivors who drove out', x, z);
   }
   leak(how, x, z) {
     this.carriers++;
@@ -146,7 +150,7 @@ export class Outside {
     const was = this.aid;
     this.aid = this.ended ? 0 : started * strain;
     this.peak = Math.max(this.peak, this.aid);
-    if (this.peak > 0.3 && this.aid < 0.4 && was >= 0.4) this.radio('news', 'Rescue flights into the quarantine zone are being cut back: the helicopters are needed elsewhere', true, 'warn');
+    if (this.peak > 0.3 && this.aid < 0.4 && was >= 0.4) this.radio('news', 'Relief flights and convoys into the quarantine zone are being cut back: they are needed elsewhere', true, 'warn');
     if (!this.ended && this.peak > 0.3 && strain < 0.03) {
       this.ended = true; this.aid = 0; this.endT = this.time;
       this.radio('army', 'All relief flights and supply convoys have been called off. You are on your own', true, 'bad');
@@ -190,7 +194,7 @@ export class Outside {
     tries.push({ x: d.x + (ax / al) * 18, z: d.z + (az / al) * 18 });
     for (const p of tries) {
       if (T.cars.some((c) => Math.abs(c.x - p.x) < 7 && Math.abs(c.z - p.z) < 7) || T.parked.some((c) => Math.abs(c.x - p.x) < 6 && Math.abs(c.z - p.z) < 6)) continue;
-      if (G.buildings.list.some((o) => !o.collapsed && p.x > o.x0 - 4 && p.x < o.x0 + o.nx * CELL + 4 && p.z > o.z0 - 4 && p.z < o.z0 + o.nz * CELL + 4)) continue;
+      if (G.buildings.list.some((o) => !o.collapsed && p.x > o.x0 - 3 && p.x < o.x0 + o.nx * CELL + 3 && p.z > o.z0 - 3 && p.z < o.z0 + o.nz * CELL + 3)) continue;
       if (P.countZombies(p.x, p.z, 30) > 4) continue;
       return p;
     }
@@ -203,41 +207,45 @@ export class Outside {
     return { x: p.x * 0.5, z: Math.sign(p.z || 1) * H };
   }
 
-  pickGroup(kind) {
+  pickGroup() {
     const GR = this.game.groups;
     let best = null, bs = 0;
     for (const g of GR.list) {
-      const n = GR.size(g), s = g.home.sv, m = g.mood || { fear: 0.4, hope: 0.4 };
-      if (n < 2 || s.overrun || this.flights.some((f) => f.g === g)) continue;
-      let sc;
-      if (kind === 'rescue') sc = (m.fear + (1 - m.hope)) * Math.min(n, SEATS) + (s.sick || 0) * 3 + (g.foodD < 2 ? 4 : 0);
-      else {
-        if (this.crates.some((c) => c.g === g)) continue;
-        sc = Math.min(n, 20) * ((g.foodD < 3 ? 2 : 0.5) + (g.waterD < 3 ? 1.5 : 0.3) + (s.sick ? 1 : 0));
-      }
-      sc *= 0.6 + rand() * 0.8;
+      const n = GR.size(g), s = g.home.sv;
+      if (n < 2 || s.overrun || this.flights.some((f) => f.g === g) || this.crates.some((c) => c.g === g)) continue;
+      const sc = Math.min(n, 20) * ((g.foodD < 3 ? 2 : 0.5) + (g.waterD < 3 ? 1.5 : 0.3) + (s.sick ? 1 : 0)) * (0.6 + rand() * 0.8);
       if (sc > bs) { bs = sc; best = g; }
     }
     return best;
   }
+  /** hover well clear of the roofs around the drop point */
+  hoverAt(p) {
+    let top = 0;
+    for (const o of this.game.buildings.list) {
+      if (o.collapsed) continue;
+      const x1 = o.x0 + o.nx * CELL, z1 = o.z0 + o.nz * CELL;
+      const dx = Math.max(o.x0 - p.x, 0, p.x - x1), dz = Math.max(o.z0 - p.z, 0, p.z - z1);
+      if (Math.hypot(dx, dz) < 16) top = Math.max(top, o.ny * FLOOR_H);
+    }
+    return Math.max(24, top + 12);
+  }
 
-  flyIn(kind) {
+  /** a relief helicopter: it hovers over the drop point and lowers a pallet on a parachute; it never lands */
+  flyIn() {
     const G = this.game, A = G.armor;
-    const g = this.pickGroup(kind); if (!g) return false;
+    const g = this.pickGroup(); if (!g) return false;
     const p = this.lz(g); if (!p) return false;
     const e = this.entry(p);
-    const rescue = kind === 'rescue';
     const n = this.flown + 1;
-    const h = A.allocHeli(rescue ? [0.86, 0.36, 0.16] : [0.42, 0.47, 0.5], rescue ? `Rescue ${n}` : `Relief ${n}`, e.x, e.z);
+    const h = A.allocHeli([0.42, 0.47, 0.5], `Relief ${n}`, e.x, e.z);
     if (!h) return false;
     this.flown++;
-    h.tgt = { x: p.x, z: p.z, land: true, fast: 55 };
-    const f = { h, kind, g, p, st: 'in', since: this.time, folk: [], riders: [], exit: e };
+    const hover = this.hoverAt(p);
+    h.tgt = { x: p.x, z: p.z, land: false, fast: 55, hover };
+    const f = { h, g, p, st: 'in', since: this.time, exit: e, hover };
     h.flight = f; this.flights.push(f);
-    const GR = G.groups;
-    if (rescue) GR.say(g, 'evac' + n, `Rescue flight on its way to the ${g.name} group at ${g.home.name}: eleven seats`, true, 'ok');
-    else GR.say(g, 'drop' + n, `A relief helicopter is bringing supplies to the ${g.name} group at ${g.home.name}`, false, 'ok');
-    if (g.soc) GR.soc.ev(g, rescue ? 'Got through to a rescue flight on the radio' : 'A helicopter is bringing supplies');
+    G.groups.say(g, 'drop' + n, `A relief helicopter is bringing supplies to the ${g.name} group at ${g.home.name}`, false, 'ok');
+    if (g.soc) G.groups.soc.ev(g, 'A helicopter is bringing supplies');
     return true;
   }
 
@@ -247,100 +255,37 @@ export class Outside {
     h.t += dt;
     h.rpm += (1 - h.rpm) * Math.min(1, dt * 0.5); h.rot += dt * 28 * h.rpm;
     if (!f) { A.freeHeli(h); return; }
-    const gone = () => { A.freeHeli(h); this.flights.splice(this.flights.indexOf(f), 1); };
-    if (f.st === 'in') {
-      // too many of the dead around the landing zone: wave off
-      if (Math.hypot(h.x - f.p.x, h.z - f.p.z) < 90 && P.countZombies(f.p.x, f.p.z, 25) > 7) {
-        f.st = 'out'; h.tgt = { x: f.exit.x, z: f.exit.z, land: false, fast: 60 };
-        G.groups.say(f.g, 'wave' + h.i, `${h.call} waved off: too many of the dead at the landing zone`, true, 'warn');
-        return;
-      }
-      if (A.fly(h, dt)) { f.st = 'ground'; f.since = this.time; this.onGround(f); }
-      else A.gunner(h, dt);
-      return;
-    }
-    if (f.st === 'ground') {
-      A.wash(h, A.ground(h.x, h.z));
-      const z = P.countZombies(h.x, h.z, 20);
-      if (f.kind === 'drop') { if (this.time - f.since > 9) this.liftOff(f); return; }
-      // boarding: those who made it get in; leave when full, when nobody else is coming, or when the dead close in
-      f.folk = f.folk.filter((i) => P.zom[i] === HUMAN && P.state[i] !== RIDE && P.task[i] === T_SALV);
-      const wait = this.time - f.since;
-      if (f.riders.length >= SEATS || z > 6 || (wait > 12 && !f.folk.length) || wait > 55) this.liftOff(f, z > 6);
-      return;
-    }
-    // leaving: fly off the map
     A.fly(h, dt); A.gunner(h, dt);
-    if (Math.abs(h.x) > WORLD_HALF - 20 || Math.abs(h.z) > WORLD_HALF - 20 || this.time - f.since > 120) {
-      for (const i of f.riders) {
-        if (P.state[i] !== RIDE || P.ride[i] !== h) continue;
-        const bit = P.zom[i] === BITTEN;
-        P.ride[i] = null; P.zom[i] = DEAD; P.state[i] = DOWN; P.x[i] = P.z[i] = 1e5; P.home[i] = -1; P.task[i] = 0;
-        this.evacuated++; G.stats.evacuated = this.evacuated;
-        this.person('evac', bit, h.x, h.z);
-      }
-      if (f.riders.length) G.groups.say(f.g, 'out' + h.i, `${h.call} is out of the zone with ${f.riders.length} survivors of the ${f.g.name} group`, false, 'ok');
-      gone();
-    }
-  }
-  onGround(f) {
-    const G = this.game, GR = G.groups, P = G.peds, g = f.g;
-    if (f.kind === 'drop') {
-      const c = this.crate(f.p.x + 4, f.p.z + 3, g);
-      if (c) { this.drops++; GR.say(g, 'dropped' + f.h.i, `${f.h.call} has landed supplies at the ${g.name} group: food, water, medicine and rounds`, false, 'ok'); if (g.soc) GR.soc.ev(g, 'A helicopter landed a pallet of supplies'); }
+    if (f.st === 'in') {
+      const d = Math.hypot(h.x - f.p.x, h.z - f.p.z), gy = A.ground(h.x, h.z);
+      if (d < 3 && Math.hypot(h.vx, h.vz) < 2.5 && h.y < gy + f.hover + 2) {
+        const c = this.crate(f.p.x, f.p.z, f.g, h.y - 2.5);
+        if (c) { this.drops++; if (f.g.soc) G.groups.soc.ev(f.g, 'A pallet of supplies came down on a parachute'); }
+        this.liftOff(f);
+      } else if (this.time - f.since > 150) this.liftOff(f);
       return;
     }
-    if (!GR.list.includes(g)) return;
-    // not everyone wants to go: some won't leave family, some trust the walls more than the sky
-    const m = g.mood || { fear: 0.5, hope: 0.4 }, n = GR.size(g);
-    const want = Math.max(0.3, Math.min(1, 0.45 + m.fear * 0.5 - m.hope * 0.25 + (g.coh || 0.5) * -0.15));
-    const k = Math.min(SEATS, Math.max(1, Math.round(n * want)));
-    const out = [];
-    P.sendWork(g.home, T_SALV, () => ({ kind: 'evac', evac: true, flight: f, x: f.p.x + (rand() - 0.5) * 3, z: f.p.z + (rand() - 0.5) * 3, work: 0.6 }), k, out);
-    for (const i of out) if (P.gun[i] > 0) { g.home.sv.ammo += P.gun[i]; P.gun[i] = 0; } // the guns stay with those who stay
-    f.folk = out;
-    if (!out.length) this.liftOff(f);
+    if (Math.abs(h.x) > WORLD_HALF - 20 || Math.abs(h.z) > WORLD_HALF - 20 || this.time - f.since > 120) { A.freeHeli(h); this.flights.splice(this.flights.indexOf(f), 1); }
   }
-  /** someone reached the helicopter and gets in (groups.salvaged calls this) */
-  boarded(i, t) {
-    const P = this.game.peds, f = t.flight, GR = this.game.groups;
-    if (!f || f.st !== 'ground' || f.riders.length >= SEATS) return false;
-    const g = f.g;
-    P.board(i, f.h); f.riders.push(i);
-    if (P.home[i] >= 0) P.home[i] = -1;
-    if (GR.soc) GR.soc.left(i, 'was flown out');
-    if (f.riders.length === 1 && g.soc) GR.soc.ev(g, `${f.h.call} landed: people are getting on`);
-    return true;
-  }
-  liftOff(f, hot = false) {
-    const G = this.game, h = f.h, GR = G.groups;
+  liftOff(f) {
     f.st = 'out'; f.since = this.time;
-    h.tgt = { x: f.exit.x, z: f.exit.z, land: false, fast: 60 };
-    // anyone still on the way turns back home
-    for (const i of f.folk) if (G.peds.state[i] !== RIDE && G.peds.task[i] === T_SALV) { G.peds.task[i] = 4; G.peds.chop[i] = null; }
-    if (f.kind === 'rescue') {
-      const n = f.riders.length;
-      if (GR.list.includes(f.g) && f.g.soc) GR.soc.ev(f.g, n ? `${n} were flown out${hot ? ' with the dead closing in' : ''}` : 'The helicopter left empty');
-      if (n && GR.list.includes(f.g)) { f.g.success = (f.g.success || 0) + 0.1; f.g.lastEvac = this.time; }
-    }
+    f.h.tgt = { x: f.exit.x, z: f.exit.z, land: false, fast: 60, hover: f.hover };
   }
   /** a blast or empty tank brought one down */
   downed(h) {
-    const P = this.game.peds, f = h.flight;
+    const f = h.flight;
     this.lostFlights++;
-    if (!f) return;
-    for (const i of f.riders) if (P.state[i] === RIDE && P.ride[i] === h) { P.ride[i] = null; P.state[i] = DOWN; P.zom[i] = DEAD; P.x[i] = h.x; P.z[i] = h.z; }
-    const k = this.flights.indexOf(f); if (k >= 0) this.flights.splice(k, 1);
+    if (f) { const k = this.flights.indexOf(f); if (k >= 0) this.flights.splice(k, 1); }
     h.flight = null; h.outside = false; // the wreck stays where it fell
     this.radio('army', `${h.call} has gone down inside the quarantine zone`, true, 'bad');
   }
 
   // ------------------------------------------------------------ pallets
-  crate(x, z, g) {
+  crate(x, z, g, y = 0) {
     if (this.crates.length >= N_CRATES) this.crates.shift();
     const used = new Set(this.crates.map((c) => c.i));
     let i = 0; while (used.has(i)) i++;
-    const c = { i, x, z, g, food: 40, water: 50, meds: 8, ammo: 120, t: this.time, out: 0, rot: rand() * 3 };
+    const c = { i, x, z, y, g, food: 40, water: 50, meds: 8, ammo: 120, t: this.time, out: 0, rot: rand() * 3, fall: y > 0 };
     this.crates.push(c);
     return c;
   }
@@ -350,7 +295,7 @@ export class Outside {
     for (const c of [...this.crates]) {
       if (this.left(c) < 1 || this.time - c.t > DAY * 2) { this.crates.splice(this.crates.indexOf(c), 1); continue; }
       const g = c.g;
-      if (!GR.list.includes(g) || c.out > 0 || GR.night()) continue;
+      if (!GR.list.includes(g) || c.out > 0 || c.fall || GR.night()) continue;
       if (P.countZombies(c.x, c.z, 20) > 2 || !GR.soc.free(g, 2)) continue;
       const out = [];
       P.sendWork(g.home, T_SALV, () => ({ kind: 'crate', crate: c, x: c.x + (rand() - 0.5) * 2, z: c.z + (rand() - 0.5) * 2, work: 2.5 }), 3, out);
@@ -383,14 +328,20 @@ export class Outside {
     const a = this.aid;
     if (a > 0.05) {
       const night = G.env.state.night > 0.5 ? 1.8 : 1;
-      if ((this.rescueT -= dt) <= 0) { this.rescueT = ((55 + rand() * 45) / a) * night; this.flyIn('rescue'); }
-      if ((this.dropT -= dt) <= 0) { this.dropT = ((70 + rand() * 60) / a) * night; this.flyIn('drop'); }
+      if ((this.dropT -= dt) <= 0) { this.dropT = ((80 + rand() * 60) / a) * night; this.flyIn(); }
       if (M.active && M.camp.stage >= 1 && (this.supplyT -= dt) <= 0) {
         this.supplyT = DAY * 0.25;
         M.camp.ammo += Math.round(1500 * a); M.camp.fuel += Math.round(600 * a); this.supplies++;
+        if (G.refuge) G.refuge.convoy(a);
         G.ui.radio('army', `A supply convoy reached the camp: ${Math.round(1500 * a)} rounds, ${Math.round(600 * a)} l of diesel`);
       }
-    } else { this.rescueT = Math.max(this.rescueT, 20); this.dropT = Math.max(this.dropT, 30); }
+    } else this.dropT = Math.max(this.dropT, 30);
+    // pallets coming down: about 5 m/s under the canopy, drifting a little
+    for (const c of this.crates) if (c.fall) {
+      c.y -= dt * 5; c.x += dt * 0.6; c.rot += dt * 0.2;
+      const gy = G.rubble.get(c.x, c.z) || 0;
+      if (c.y <= gy) { c.y = gy; c.fall = false; }
+    }
     this.fetch();
     if (((this.time / 5) | 0) !== this.lastH) { this.lastH = (this.time / 5) | 0; this.hist.push([this.Ir, this.In, this.aid]); if (this.hist.length > 240) this.hist.splice(0, 2); }
     this.draw();
@@ -403,8 +354,9 @@ export class Outside {
     const fr = this.Ir / N_REGION, fn = this.In / N_NATION;
     if (this.ended) { out.hope -= 0.22; why('The radio says no one is coming', -0.7); }
     else if (this.aid > 0.4) {
-      out.hope += 0.06 + (g.lastEvac && this.time - g.lastEvac < DAY ? 0.06 : 0);
-      why(this.evacuated ? `Rescue flights are getting people out (${this.evacuated})` : 'The radio promises rescue flights', 0.3);
+      const R = this.game.refuge;
+      out.hope += 0.05 + (R && R.state === 'open' ? 0.04 : 0);
+      why(R && R.state === 'open' ? `The army runs a refugee camp (${R.pop} there)` : 'The radio says help is being organised', 0.3);
     }
     if (fn > 0.005) { out.hope -= 0.1; out.fear += 0.04; why('It is everywhere now, the radio says', -0.45); }
     else if (fr > 0.02) { out.hope -= 0.05; why('It has spread outside the city', -0.25); }
@@ -413,14 +365,15 @@ export class Outside {
 
   draw() {
     const M = this.crateMesh; if (!M) return;
-    for (let i = 0; i < N_CRATES; i++) M.setMatrixAt(i, _m.makeScale(0, 0, 0));
+    for (let i = 0; i < N_CRATES; i++) { M.setMatrixAt(i, _m.makeScale(0, 0, 0)); this.chute.setMatrixAt(i, _m); }
     for (const c of this.crates) {
-      const y = this.game.rubble.get(c.x, c.z) || 0;
+      const gy = this.game.rubble.get(c.x, c.z) || 0;
       const k = Math.max(0.35, Math.min(1, this.left(c) / 60));
       _q.setFromAxisAngle(_v.set(0, 1, 0), c.rot);
-      M.setMatrixAt(c.i, _m.compose(_v.set(c.x, y, c.z), _q, _s.set(1, k, 1)));
+      M.setMatrixAt(c.i, _m.compose(_v.set(c.x, c.fall ? c.y : gy, c.z), _q, _s.set(1, k, 1)));
+      if (c.fall) this.chute.setMatrixAt(c.i, _m.compose(_v.set(c.x, c.y, c.z), _q, _s.set(1, 1, 1)));
     }
-    M.instanceMatrix.needsUpdate = true;
+    M.instanceMatrix.needsUpdate = true; this.chute.instanceMatrix.needsUpdate = true;
   }
 
   /** the numbers for the panel */

@@ -48,7 +48,10 @@ export class Environment {
   }
 
   update(dt, focus) {
-    const h = this.hour;
+    // the light follows the sun, not the clock: long summer evenings, short winter days.
+    // the keyframes describe a 12.5-hour day; stretch or squeeze it about noon
+    const D = this.dayLen || 12.5;
+    const h = Math.max(0, Math.min(23.99, 12 + (this.hour - 12) * (12.5 / D)));
     const { a, b, t } = this.sample(h);
     const lerp = (k) => a[k] + (b[k] - a[k]) * t;
     lerpC(a.sun, b.sun, t, this._sunCol); lerpC(a.sky, b.sky, t, this._sky); lerpC(a.gnd, b.gnd, t, this._gnd); lerpC(a.bg, b.bg, t, this._bg);

@@ -1011,6 +1011,7 @@ export class Traffic {
     if (c.mil) this.game.military.onTruckDry(c);
     if (c.svc) this.game.services.onVehicleLost(c);
     if (c.motor && this.game.groups) this.game.groups.motor.abandoned(c);
+    if (c.bus && this.game.refuge) this.game.refuge.busLost(c);
   }
 
   // ------------------------------------------------------------ off-road

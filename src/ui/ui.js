@@ -105,6 +105,8 @@ export class UI {
       <label class="tog"><input type="checkbox" id="o-ink" checked><span></span>Ink outlines</label>
       <label class="tog"><input type="checkbox" id="o-ao" checked><span></span>Ambient occlusion</label>
       <label class="tog"><input type="checkbox" id="o-bloom" checked><span></span>Bloom</label>
+      <h4>Season</h4>
+      <div class="seg" id="season-seg"><button data-season="0">Spring</button><button data-season="1">Summer</button><button data-season="2">Autumn</button><button data-season="3">Winter</button></div>
       <h4>Time of day</h4>
       <input type="range" id="o-hour" min="0" max="24" step="0.1">
     </div>`);
@@ -113,6 +115,15 @@ export class UI {
       this.g.setQuality(b.dataset.q);
     });
     for (const k of ['ink', 'ao', 'bloom']) this.settings.querySelector('#o-' + k).onchange = (e) => { this.g.post.enabled[k] = e.target.checked; };
+    // jump the calendar to the start of a season (the weather follows over the next hours)
+    this.settings.querySelectorAll('[data-season]').forEach((b) => b.onclick = () => {
+      const C = this.g.climate, want = +b.dataset.season;
+      const yd = (C.yearDay % 20), target = want * 5;
+      C.startDay += ((target - yd) % 20 + 20) % 20 || 0;
+      if (want === 3) { C.tOff = -3; }
+      this.radio('weather', `${['Spring', 'Summer', 'Autumn', 'Winter'][want]} has come`);
+      this.settings.querySelectorAll('[data-season]').forEach((x) => x.classList.toggle('on', x === b));
+    });
     this.hourSlider = this.settings.querySelector('#o-hour');
     this.hourSlider.oninput = (e) => { this.g.env.hour = +e.target.value; };
 
@@ -268,8 +279,26 @@ export class UI {
       ${chart}
       <h4>Relief from outside</h4>
       <div class="gp-mood h"><span>Help</span><i><b style="width:${Math.round(d.aid * 100)}%"></b></i><em>${aidW}</em></div>
-      <div class="gp-grid">${row('Flown out', d.evacuated)}${row('Flights', d.flown)}${row('Supply drops', d.drops)}${row('Aircraft lost', d.lost, d.lost > 0)}${row('Army convoys', d.supplies)}</div>
+      <div class="gp-grid">${row('Supply drops', d.drops)}${row('Relief flights', d.flown)}${row('Aircraft lost', d.lost, d.lost > 0)}${row('Army convoys', d.supplies)}</div>
+      ${this.refugeHtml()}
       ${news ? `<h4>News</h4><ul class="gp-ev">${news}</ul>` : ''}`;
+  }
+  refugeHtml() {
+    const R = this.g.refuge; if (!R) return '';
+    const r = R.info();
+    const row = (k, v, bad) => `<div class="${bad ? 'bad' : ''}"><span>${k}</span><b>${v}</b></div>`;
+    if (!r.open) return `<h4>Refugee camp</h4><p class="gp-note">${this.g.military.active ? 'The army may open a camp for survivors once its base is up.' : 'No camp yet.'}</p>`;
+    const st = r.state === 'overrun' ? '<b class="op-bad">Overrun</b>' : r.zin ? `<b class="op-bad">The dead are inside the wire (${r.zin})</b>` : r.guards ? 'Open, guarded' : '<b class="op-bad">Open, unguarded</b>';
+    const fd = (v) => (v > 50 ? '—' : v < 0.1 ? 'none' : v.toFixed(1) + ' days');
+    const mood = r.fear > 0.6 ? 'terrified' : r.hope < 0.25 ? 'despairing' : r.fear > 0.4 ? 'tense' : r.hope > 0.5 ? 'hopeful' : 'waiting';
+    return `<h4>Refugee camp</h4><p class="gp-note op-camp">${st} · the people there are ${mood}</p>
+      <div class="gp-grid">${row('People', `${r.pop} / ${r.cap}`, r.pop > r.cap)}${row('Tents', r.tents)}
+        ${row('Guards', r.guards, r.guards < 3)}${row('Trucks out', r.buses)}
+        ${row('Food', fd(r.foodDays), r.foodDays < 1)}${row('Water', fd(r.waterDays), r.waterDays < 1)}
+        <div class="wide"><span>Arrived</span><b>${r.arrived} (${r.byBus} by truck · ${r.byCar} by car · ${r.onFoot} on foot)</b></div>
+        ${row('Bites caught', r.quarantined)}${row('Bites missed', r.slipped, r.slipped > 0)}
+        ${row('Outbreaks', r.outbreaks, r.outbreaks > 0)}${row('Dead', r.deaths + (r.froze ? ` (${r.froze} froze)` : '') + (r.starved ? ` (${r.starved} starved)` : ''), r.deaths > 0)}
+        ${row('Walked out', r.left)}${row('Heating fuel', Math.round(r.fuel) + ' l', r.cold)}</div>`;
   }
   carHtml(d) {
     if (!d.cars || !d.cars.length) return '';
@@ -383,7 +412,7 @@ export class UI {
     const hr = g.env.hour, hh = Math.floor(hr), mm = Math.floor((hr - hh) * 60);
     this.clockEl.textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
     const cl = g.climate, w = cl.weather;
-    this.periodEl.textContent = `Day ${cl.day + 1} · ${cl.seasonName}${w === 'clear' ? '' : ' · ' + w}`;
+    this.periodEl.textContent = `Day ${cl.day + 1} · ${cl.seasonName.toLowerCase()} · ${Math.round(cl.temp)}°C${w === 'clear' ? '' : ' · ' + w}`;
     this.periodEl.title = `${g.env.label}, ${Math.round(cl.temp)}°C`;
     const night = g.env.state.night > 0.5;
     if (night !== this.wasNight) { this.wasNight = night; this.dnBtn.innerHTML = night ? ICONS.sun : ICONS.moon; document.body.classList.toggle('night', night); }

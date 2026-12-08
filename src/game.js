@@ -10,6 +10,7 @@ import { Services } from './sim/services.js';
 import { Armor } from './sim/armor.js';
 import { Groups } from './sim/groups.js';
 import { Outside } from './sim/outside.js';
+import { Refuge } from './sim/refuge.js';
 import { NightLights } from './fx/lights.js';
 import { generateCity } from './world/city.js';
 import { Traffic } from './sim/traffic.js';
@@ -106,6 +107,8 @@ export class Game {
     this.armor.build(this.scene);
     this.outside = new Outside(this);
     this.outside.build(this.scene);
+    this.refuge = new Refuge(this);
+    this.refuge.build(this.scene);
     this.post = new Post(this.renderer, this.scene, this.camera);
 
     // targeting reticle
@@ -517,6 +520,7 @@ export class Game {
     this.armor.reset();
     this.groups.reset();
     this.outside.reset();
+    this.refuge.reset();
     this.fx.clear();
     for (const p of this.projectiles) this.scene.remove(p.mesh);
     this.projectiles.length = 0; this.timers.length = 0; this.quakes.length = 0; this.incidents.length = 0; this.endToast = false;
@@ -705,6 +709,7 @@ export class Game {
     this.climate.update(dt);
     const cl = this.climate;
     this.env.overcast = cl.overcast;
+    { const want = [12.5, 15, 11, 8.5][cl.season]; this.env.dayLen = (this.env.dayLen || want) + (want - (this.env.dayLen || want)) * Math.min(1, dt / 60); }
     uniforms.uSnow.value = cl.cover; uniforms.uRain.value = cl.wet;
     this.env.update(dt, this.rig.target);
     this.weather.update(this.rig.target, cl.rain, cl.snow);
@@ -727,6 +732,7 @@ export class Game {
       this.services.update(dt);
       this.armor.update(dt);
       this.outside.update(dt);
+      this.refuge.update(dt);
       this.lights.update(dt);
       this.fx.update(dt);
       this.updateLaser(dt);

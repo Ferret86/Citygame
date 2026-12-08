@@ -386,7 +386,7 @@ export class Armor {
     const ux = close ? dx / Math.max(d, 0.01) : Math.sin(h.h), uz = close ? dz / Math.max(d, 0.01) : Math.cos(h.h);
     h.vx += (ux * sp - h.vx) * Math.min(1, dt * 0.8); h.vz += (uz * sp - h.vz) * Math.min(1, dt * 0.8);
     h.x += h.vx * dt; h.z += h.vz * dt;
-    const ty = gy + (T.land && d < 6 ? 0 : Math.max(alt, 18));
+    const ty = gy + (T.land && d < 6 ? 0 : Math.max(alt, T.hover || 18));
     h.y += Math.max(-dt * 6, Math.min(dt * 8, ty - h.y));
     const fwd = h.vx * Math.sin(h.h) + h.vz * Math.cos(h.h), side = h.vx * Math.cos(h.h) - h.vz * Math.sin(h.h);
     h.pitch += (Math.max(-0.12, Math.min(0.22, fwd / 200)) - h.pitch) * Math.min(1, dt * 2);
