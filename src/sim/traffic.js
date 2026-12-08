@@ -246,7 +246,7 @@ export class Traffic {
   /** a car (parked or left behind) with fuel in its tank within r of (x, z) */
   donorNear(x, z, r, self) {
     let best = null, bd = r;
-    for (const o of this.parked) if (o.fuel > 3) { const d = Math.hypot(o.x - x, o.z - z); if (d < bd) { bd = d; best = o; } }
+    for (const o of this.parked) if (o.fuel > 3 && !o.owner) { const d = Math.hypot(o.x - x, o.z - z); if (d < bd) { bd = d; best = o; } }
     for (const o of this.cars) if (o !== self && o.abandoned && !o.prio && o.fuel > 3) { const d = Math.hypot(o.x - x, o.z - z); if (d < bd) { bd = d; best = o; } }
     return best;
   }
@@ -450,7 +450,7 @@ export class Traffic {
   unpark() {
     for (let k = 0; k < 15; k++) {
       const car = this.parked[(rand() * this.parked.length) | 0];
-      if (!car || car.fuel < 4 || this.game.isVisible(car.x, car.z)) continue;
+      if (!car || car.owner || car.fuel < 4 || this.game.isVisible(car.x, car.z)) continue;
       let best = null, bd = 5;
       for (const e of this.edges) {
         const s = (car.x - e.sx) * e.dx + (car.z - e.sz) * e.dz;
@@ -957,6 +957,7 @@ export class Traffic {
 
   /** a driver reaches a closed roadblock: some try to get round it, most turn back */
   atBlock(c) {
+    if (c.motor && this.game.groups && this.game.groups.motor.atBlock(c)) return;
     c.decided = true;
     if (c.leaving && rand() < 0.35) {
       const e = c.edge, R = WORLD_HALF - 10;
@@ -1009,6 +1010,7 @@ export class Traffic {
     if (c.fuel <= 0) this.game.stats.dry++;
     if (c.mil) this.game.military.onTruckDry(c);
     if (c.svc) this.game.services.onVehicleLost(c);
+    if (c.motor && this.game.groups) this.game.groups.motor.abandoned(c);
   }
 
   // ------------------------------------------------------------ off-road
@@ -1222,6 +1224,7 @@ export class Traffic {
   }
 
   despawn(c) {
+    if (c.motor && this.game.groups) this.game.groups.motor.gone(c);
     c.alive = false;
     this.release(c);
     const gi = c.t.glowBase + c.idx;

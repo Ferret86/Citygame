@@ -223,8 +223,14 @@ export class UI {
       <div class="gp-grid">${row('Perimeter', d.wall)}${row('Wall condition', d.wallHp == null ? '—' : d.wallHp + '%', d.wallHp != null && d.wallHp < 50)}
         ${row('Barricade', d.barricade + '%')}${row('Towers', d.towers)}${row('Dead nearby', d.threat, d.threat >= 5)}
         ${row('Area', `${d.area} m²${d.perim ? ` · ${d.perim} m of wall` : ''}`, false, true)}</div>
+      ${this.carHtml(d)}
       ${this.socHtml(d)}
       ${d.pref === 'country' ? '<p class="gp-note">They would rather be out of town.</p>' : ''}`;
+  }
+  carHtml(d) {
+    if (!d.cars || !d.cars.length) return '';
+    return `<h4>Vehicles</h4><ul class="gp-rels">${d.cars.map((v) => `<li><b>${v.name}</b><em>${v.fuel} / ${v.tank} L</em>
+      <small>${v.what}${v.crew ? ` · ${v.crew} aboard` : ''}${v.trips ? ` · ${v.trips} run${v.trips > 1 ? 's' : ''}` : ''}</small></li>`).join('')}</ul>`;
   }
   socHtml(d) {
     const so = d.soc; if (!so) return '';

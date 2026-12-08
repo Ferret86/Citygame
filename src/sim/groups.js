@@ -4,6 +4,7 @@ import { rand } from '../util/rng.js';
 import { PartBuilder } from '../util/geometry.js';
 import { K } from '../world/ground.js';
 import { Society } from './society.js';
+import { Motor } from './motor.js';
 import { initMood, assess, moodLine, fearWord, contentWord, hopeWord } from './morale.js';
 
 const DAY = 480;
@@ -23,7 +24,7 @@ const EARTH = { cost: 0.6, work: 55 };                  // or an earth rampart w
 const MAT = ['junk', 'timber', 'stone'];
 const CARRY = { junk: 2.5, timber: 3, stone: 3 };       // one load per person (~30 kg)
 const SOFT = new Set([K.GRASS, K.SOIL, K.FIELD, K.HEDGE, K.PATH, K.SAND]);
-const SURNAMES = ['Novak', 'Brennan', 'Okafor', 'Lindqvist', 'Marchetti', 'Kowalski', 'Haddad', 'Fischer', 'Moreau', 'Tanaka', 'Delgado', 'Murphy', 'Petrov', 'Svensson',
+const SURNAMES = ['Adeyemi', 'Bauer', 'Carver', 'Dvořák', 'Eriksen', 'Ferreira', 'Galloway', 'Hoffmann', 'Ishikawa', 'Jovanović', 'Kerr', 'Laurent', 'Mbeki', 'Nowak', 'Olsen', 'Pacheco', 'Quinlan', 'Reyes', 'Schmidt', 'Thorne', 'Ueda', 'Vasquez', 'Wolff', 'Xu', 'Yildiz', 'Zielinski', 'Achterberg', 'Bianchi', 'Castillo', 'Doyle', 'Engel', 'Fontaine', 'Grant', 'Horvat', 'Ivanova', 'Jansen', 'Kaplan', 'Lund', 'Mercer', 'Nilsen', 'Oyelaran', 'Park', 'Rossi', 'Sandoval', 'Tran', 'Ulrich', 'Varela', 'Wright', 'Young', 'Zimmer', 'Asante', 'Bergström', 'Chen', 'Dimitrov', 'Ekström', 'Fraser', 'Gallo', 'Hughes', 'Iqbal', 'Juarez', 'Kovač', 'Lambert', 'Moretti', 'Nyberg', 'Ortiz', 'Pereira', 'Rasmussen', 'Silva', 'Toivonen', 'Vogel', 'Novak', 'Brennan', 'Okafor', 'Lindqvist', 'Marchetti', 'Kowalski', 'Haddad', 'Fischer', 'Moreau', 'Tanaka', 'Delgado', 'Murphy', 'Petrov', 'Svensson',
   'Weber', 'Costa', 'Nakamura', 'Duarte', 'Abbott', 'Rahman', 'Byrne', 'Kaya', 'Larsen', 'Ortega', 'Quinn', 'Varga', 'Walsh', 'Yilmaz', 'Hale', 'Ibsen', 'Jensen', 'Keller'];
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
 const Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
@@ -146,8 +147,15 @@ export class Groups {
     this.game = game;
     this.soc = new Society(game, this);
     game.society = this.soc;
+    this.motor = new Motor(game, this);
   }
   surname() { return SURNAMES[(rand() * SURNAMES.length) | 0]; }
+  /** a family name no other group is using */
+  freshName() {
+    const used = new Set(this.list.map((g) => g.name));
+    for (let k = 0; k < 30; k++) { const n = this.surname(); if (!used.has(n)) return n; }
+    return this.surname();
+  }
 
   build(scene) {
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, vertexColors: true });
@@ -187,7 +195,7 @@ export class Groups {
     this.list = []; this.comps = []; this.time = 0; this.thinkT = 0; this.defT = 0; this.plankT = 0; this.nextId = 1;
     this.dirty = true; this.plankKey = '';
     this.sel = null; this.selKey = ''; if (this.hl) this.hl.visible = false;
-    this.soc.reset();
+    this.soc.reset(); this.motor.reset();
     this.labels.innerHTML = '';
     for (const b of this.game.buildings.list) if (b.sv) { b.sv.grp = null; b.sv.reinf = 0; }
     for (const M of Object.values(this.mesh)) M.count = 0;
@@ -211,7 +219,7 @@ export class Groups {
   create(b) {
     const c = this.center(b), rural = !this.inCity(c.x, c.z);
     const g = {
-      id: this.nextId++, name: SURNAMES[(rand() * SURNAMES.length) | 0], home: b, founded: this.time, said: {}, comp: null, noCompT: 0, lastMove: this.time,
+      id: this.nextId++, name: this.freshName(), home: b, founded: this.time, said: {}, comp: null, noCompT: 0, lastMove: this.time,
       // some would rather get out of the city: wood, wells, fields and fewer of the dead
       pref: rural ? 'country' : rand() < 0.35 ? 'country' : 'town', label: null,
     };
@@ -227,7 +235,8 @@ export class Groups {
     this.drawSelection();
     if (!G.started || !this.S.alert) { if (this.dirty) this.draw(); return; }
     if ((this.defT -= dt) <= 0) { this.defT = 0.5; for (const c of this.comps) this.defend(c, 0.5); }
-    if ((this.thinkT -= dt) <= 0) { this.thinkT = 0.5; this.think(); } // a quarter of the groups each time: every group every 2 s
+    if ((this.thinkT -= dt) <= 0) { this.thinkT = 0.5; this.think(); }
+    this.motor.update(dt); // a quarter of the groups each time: every group every 2 s
     if ((this.plankT -= dt) <= 0) { this.plankT = 3; this.drawPlanks(); }
     if (this.dirty) this.draw();
     this.updateLabels();
@@ -261,6 +270,7 @@ export class Groups {
       else if (n >= 4 && g.mood.hope > 0.15 && this.time - g.founded > 30 && this.time > g.noCompT && this.S.intact(g.home) && !g.home.sv.overrun) this.plan(g);
     }
     if (this.phase === 0) this.soc.think();
+    if (this.phase === 2) this.motor.think();
   }
 
   /** the people of g who are at home and free to go somewhere */
@@ -426,7 +436,9 @@ export class Groups {
     }
     if (!best || bs < -20) return false;
     best.sv.cap = Math.max(best.sv.cap, n + 4); // they'll squeeze in, sheds and all
-    const moved = this.moveAll(b, best);
+    // as many as fit go in the group's vehicles, the rest walk
+    const rode = this.motor.convoy(g, b, best);
+    const moved = rode + this.moveAll(b, best);
     if (!moved) return false;
     // the group goes with them
     s.grp = null; best.sv.grp = g; g.home = best; g.lastMove = this.time; g.founded = this.time - 20;
@@ -796,6 +808,7 @@ export class Groups {
   /** a material party member finishes the job: what they carry home */
   salvaged(i, t) {
     if (t.deal) return this.soc.finish(i, t);
+    if (t.motor) return this.motor.fixed(i, t);
     const P = this.P, G = this.game;
     const hg0 = P.home[i] >= 0 && G.buildings.list[P.home[i]].sv.grp;
     let amt = CARRY[t.kind] * (1 + 0.4 * this.soc.lvl(hg0, 'scrounger'));
@@ -1080,7 +1093,7 @@ export class Groups {
       wall: this.wallText(g), wallHp: mhp ? Math.round(hp / mhp * 100) : null, barricade: Math.round(s.barricade / Math.max(0.01, s.maxBar) * 100),
       area: Math.round(area), perim: c ? Math.round(segs.reduce((a, q) => a + q.len, 0)) : 0, towers: c ? c.towerN || 0 : 0,
       threat: P.countZombies(s.door.x, s.door.z, 45), garden: !!s.garden, collector: !!s.collector,
-      soc: this.soc.panel(g), helpers: this.soc.helpers(b).length,
+      soc: this.soc.panel(g), helpers: this.soc.helpers(b).length, cars: this.motor.list(g),
     };
   }
 

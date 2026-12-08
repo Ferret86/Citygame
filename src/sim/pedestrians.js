@@ -7,7 +7,7 @@ import { rand } from '../util/rng.js';
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 const SHIRTS = [0xd9483b, 0x3d6fb6, 0xf2c94c, 0x4f9d69, 0xf0efe9, 0x8c5aa8, 0xe07b39, 0x2c3e50, 0xe58fa8, 0x6cc3d5, 0x9b6b43];
 
-const WALK = 0, WAIT = 1, DOWN = 2, ENTER = 3, HIDE = 4;
+const WALK = 0, WAIT = 1, DOWN = 2, ENTER = 3, HIDE = 4, RIDE = 5; // RIDE: sitting in a group's vehicle
 // infection status
 const HUMAN = 0, BITTEN = 1, ZOMBIE = 2, DEAD = 3, LURK = 4; // LURK: a zombie playing dead
 const SEE_Z = 14;        // how far people notice a zombie in front of them (m)
@@ -125,7 +125,7 @@ export class Pedestrians {
       x: F(), z: F(), y: F(), vx: F(), vz: F(), hd: F(), spd: F(), lat: F(), ph: F(), panic: F(), alarm: F(),
       knock: F(), kvx: F(), kvy: F(), kvz: F(), fx: F(), fz: F(), sc: F(),
       fall: F(), zt: F(), stam: F(), doorX: F(), doorZ: F(), hideT: F(), hb: new Int32Array(n),
-      task: new Uint8Array(n), home: new Int32Array(n), dest: new Int32Array(n), taskT: F(), skill: F(), gun: F(), gcd: F(), carryF: F(), carryW: F(), carryA: F(), carryU: F(), carryM: F(), carryWd: F(), carryR: F(), carryMt: F(), carryK: new Uint8Array(n), chopT: F(), chop: new Array(n),
+      task: new Uint8Array(n), home: new Int32Array(n), dest: new Int32Array(n), taskT: F(), skill: F(), gun: F(), gcd: F(), carryF: F(), carryW: F(), carryA: F(), carryU: F(), carryM: F(), carryWd: F(), carryR: F(), carryMt: F(), carryK: new Uint8Array(n), chopT: F(), chop: new Array(n), ride: new Array(n),
       state: new Uint8Array(n), zom: new Uint8Array(n), tgt: new Int32Array(n), link: new Array(n),
     });
     this.hash = new SpatialHash(WORLD_HALF, 2, n);
@@ -518,6 +518,19 @@ export class Pedestrians {
     }
     return pick;
   }
+  /** person i gets into vehicle c */
+  board(i, c) {
+    if (this.state[i] === ENTER && this.hb[i] >= 0) this.occH[this.hb[i]]--;
+    this.state[i] = RIDE; this.ride[i] = c; this.hb[i] = -1; this.panic[i] = 0; this.alarm[i] = 0; this.vx[i] = this.vz[i] = 0;
+  }
+  /** person i gets out at (x, z) */
+  unboard(i, x, z) {
+    this.ride[i] = null; this.state[i] = WALK; this.x[i] = x; this.z[i] = z; this.vx[i] = this.vz[i] = 0; this.hideT[i] = 0;
+    let near = 0, nd = 1e9;
+    for (let k = 0; k < this.nodes.length; k++) { const n = this.nodes[k], d = Math.hypot(n.x - x, n.z - z); if (d < nd) { nd = d; near = k; } }
+    this.link[i] = this.nodes[near].links[(rand() * this.nodes[near].links.length) | 0];
+  }
+  isRiding(i) { return this.state[i] === RIDE; }
   /** a person appears at (x, z) - a driver getting out - and looks for a roof */
   placeHuman(x, z) {
     const i = this.recruit(x, z); if (i < 0) return -1;
@@ -614,7 +627,7 @@ export class Pedestrians {
   flood(F, step) {
     let drowned = 0;
     for (let i = 0; i < this.count; i++) {
-      if (this.zom[i] === DEAD || this.state[i] === HIDE) continue;
+      if (this.zom[i] === DEAD || this.state[i] === HIDE || this.state[i] === RIDE) continue;
       const k = F.cell(this.x[i], this.z[i]); if (k < 0) continue;
       const d = F.depth[k]; if (d < 0.2) continue;
       const vx = F.vx[k], vz = F.vz[k], sp = Math.hypot(vx, vz);
@@ -641,7 +654,7 @@ export class Pedestrians {
       for (let t = 0; t <= len; t += 1) if (inR(a.x + (b.x - a.x) * t / len, a.z + (b.z - a.z) * t / len)) { l.cut = true; break; }
     }
     for (let i = 0; i < this.count; i++) {
-      if (this.zom[i] === DEAD || this.state[i] === HIDE) continue;
+      if (this.zom[i] === DEAD || this.state[i] === HIDE || this.state[i] === RIDE) continue;
       const l = this.link[i];
       if (l && l.cut) this.link[i] = this.nodes[l.to].links.find((q) => q.to === l.from) || l;
     }
@@ -649,7 +662,7 @@ export class Pedestrians {
   /** whoever stands on a falling slab goes with it */
   fallAt(r) {
     for (let i = 0; i < this.count; i++) {
-      if (this.zom[i] === DEAD || this.state[i] === HIDE) continue;
+      if (this.zom[i] === DEAD || this.state[i] === HIDE || this.state[i] === RIDE) continue;
       if (this.x[i] > r[0] && this.x[i] < r[2] && this.z[i] > r[1] && this.z[i] < r[3] && (this.zom[i] !== HUMAN || rand() < 0.7)) this.kill(i, 0, 0, 0);
     }
   }
@@ -677,7 +690,7 @@ export class Pedestrians {
       const dx = this.x[i] - center.x, dz = this.z[i] - center.z;
       const d = Math.hypot(dx, dz);
       if (d > radius) continue;
-      if (this.zom[i] === DEAD || this.state[i] === HIDE) continue;
+      if (this.zom[i] === DEAD || this.state[i] === HIDE || this.state[i] === RIDE) continue;
       if (this.zom[i] === LURK) {
         if (d < knockR * 1.1) this.kill(i, 0, 0, 2);
         else if (d < radius * 0.6) { this.rise(i); this.fx[i] = center.x; this.fz[i] = center.z; this.alarm[i] = 25; }
@@ -722,6 +735,7 @@ export class Pedestrians {
         if (tk === T_LOOT || tk === T_LOOTING || tk === T_RETURN || tk === T_CHOP || tk === T_SALV || tk === T_BUILD) outH[this.home[i]]++;
         else if (st === HIDE && this.hb[i] === this.home[i]) { resH[this.home[i]]++; if (this.skill[i] > bestSkill[this.home[i]]) bestSkill[this.home[i]] = this.skill[i]; }
       }
+      if (st === RIDE) continue; // in a car: out of reach, moves with it
       if (st === HIDE || st === ENTER) {
         const b = this.hb[i];
         if (zs === ZOMBIE) { if (st === HIDE) occZ[b]++; }
@@ -740,6 +754,13 @@ export class Pedestrians {
     this.frame = (this.frame + 1) | 0;
     const fr = this.frame & 7;
     for (let i = 0; i < n; i++) {
+      // ---- riding in a vehicle
+      if (this.state[i] === RIDE) {
+        const c = this.ride[i];
+        if (c) { x[i] = c.x; z[i] = c.z; this.y[i] = c.y || 0; }
+        this.write(i, false, 0, false, true);
+        continue;
+      }
       // ---- hiding inside a building
       if (this.state[i] === HIDE) {
         const b = this.hb[i], bl = B[b];
