@@ -809,6 +809,8 @@ export class Groups {
   salvaged(i, t) {
     if (t.deal) return this.soc.finish(i, t);
     if (t.motor) return this.motor.fixed(i, t);
+    if (t.evac) return this.game.outside.boarded(i, t);
+    if (t.crate) return this.game.outside.unpack(i, t);
     const P = this.P, G = this.game;
     const hg0 = P.home[i] >= 0 && G.buildings.list[P.home[i]].sv.grp;
     let amt = CARRY[t.kind] * (1 + 0.4 * this.soc.lvl(hg0, 'scrounger'));
@@ -825,6 +827,7 @@ export class Groups {
 
   /** sounds of the work, called while the party member is at it */
   salvaging(i, t, dt) {
+    if (t.evac || t.crate) return;
     const P = this.P, G = this.game;
     if (rand() < dt * (t.kind === 'junk' ? 0.12 : 0.3)) P.makeNoise(-1, P.x[i], P.z[i], t.tree ? 34 : 24, true);
     if (rand() < dt * 0.8 && G.isVisible(t.x, t.z)) G.fx.chips(_v.set(t.x, 0.8 + rand(), t.z), t.kind === 'timber' ? 0x9a7650 : t.kind === 'stone' ? 0x9a948a : 0x777777, 1, 2);

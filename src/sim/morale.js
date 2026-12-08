@@ -109,7 +109,7 @@ export function assess(GR, g, dt) {
   const army = M && M.active && M.camp && M.camp.stage > 0 && M.alive > 0;
   let rescue = 0;
   if (army && days < 1.5) { rescue = 0.08; why('The army is here', 0.1); }
-  else if (days > 1.5) { rescue = -Math.min(0.2, (days - 1.5) * 0.05); why(`No rescue after ${Math.floor(days)} days`, rescue * 1.5); }
+  else if (days > 1.5 && !(GR.game.outside && GR.game.outside.aid > 0.4)) { rescue = -Math.min(0.2, (days - 1.5) * 0.05); why(`No rescue after ${Math.floor(days)} days`, rescue * 1.5); }
   let sust = 0;
   if (s.well || s.collector) sust += 0.35;
   if (s.garden) { sust += 0.35; why('Gardens growing', 0.2); }
@@ -121,6 +121,7 @@ export function assess(GR, g, dt) {
 
   // ---- the people, and the neighbours
   const so = GR.soc ? GR.soc.moodFactors(g, why) : { fear: 0, content: 0, hope: 0 };
+  if (GR.game.outside) { const o = GR.game.outside.moodFor(g, why); so.hope += o.hope; so.fear += o.fear; }
   // ---- where they are heading
   const m = g.mood, grit = g.grit;
   const threat = inside ? 1 : clamp(zNear / (5 + sec * 25)) * (1 - sec * 0.4);

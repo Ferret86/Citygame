@@ -72,14 +72,17 @@ export class Society {
       id: this.nextId++, i, name: `${pick(FIRST)} ${g.name}`, job, role, trait: pick(TRAITS), g, alive: true, joined: this.GR.time,
       lvl: 0.35 + rand() * 0.65, lead, kin: null, kinRel: '', died: null, cause: '',
     };
-    // half the named survivors have a different surname: they came in from elsewhere
-    if (rand() < 0.55) p.name = `${pick(FIRST)} ${this.GR.surname()}`;
+    // a group is named after whoever started it; everyone else is a stranger thrown together with them
+    const founder = role === 'leader' && !this.persons.some((q) => q.g === g && q.name.endsWith(' ' + g.name));
+    if (!founder) p.name = `${pick(FIRST)} ${this.GR.surname()}`;
     // family: some come in with a relative the group already knows
     const fam = this.persons.filter((q) => q.alive && q.g === g && !q.kin);
-    if (fam.length && rand() < 0.3) {
+    if (fam.length && rand() < 0.22) {
       const q = pick(fam), k = pick(KIN);
       p.kin = q; q.kin = p; p.kinRel = k[0]; q.kinRel = k[1];
-      p.name = `${p.name.split(' ')[0]} ${q.name.split(' ').slice(1).join(' ')}`;
+      // blood relatives share a name; partners and cousins often don't
+      const same = k[0] === 'sibling' || k[0] === 'child' || k[0] === 'parent' || (k[0] === 'spouse' && rand() < 0.5);
+      if (same) p.name = `${p.name.split(' ')[0]} ${q.name.split(' ').slice(1).join(' ')}`;
     }
     this.persons.push(p); this.byPed.set(i, p);
     return p;
@@ -108,6 +111,16 @@ export class Society {
   }
 
   /** someone tracked died */
+  /** someone left the region (flown out, drove out): gone from the story, but not mourned */
+  left(i, how) {
+    const p = this.byPed.get(i);
+    if (!p || !p.alive) return;
+    p.alive = false; p.gone = true; p.died = this.GR.time; p.cause = how; this.byPed.delete(i);
+    const g = p.g; if (!g || !g.soc) return;
+    const what = p.role === 'leader' ? 'their leader' : p.role ? `their ${ROLES[p.role].label.toLowerCase()}` : '';
+    this.ev(g, `${p.name}${what ? ', ' + what + ',' : ''} ${how}`);
+    if (p.role === 'leader') { g.leader = null; g.leaderLost = this.GR.time - DAY; g.coh = Math.max(0.05, g.coh - 0.05); }
+  }
   died(i, cause) {
     const p = this.byPed.get(i);
     if (!p || !p.alive) return;

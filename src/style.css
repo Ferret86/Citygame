@@ -286,3 +286,21 @@ body.night .camp-label { background: rgba(38,36,48,.92); color: #eee; } body.nig
 .gp-ev li { font-size: 11px; font-weight: 700; padding: 1px 0; }
 .gp-ev time { color: var(--ink2); font-size: 10px; margin-right: 4px; }
 .camp-label.grp.raid b { color: #b0402e; }
+
+/* ------------------------------------------------ beyond the cordon */
+.stat.ostat { cursor: pointer; }
+.stat.ostat:hover { background: rgba(0,0,0,.04); border-radius: 10px; }
+.stat.ostat.alarm b { color: var(--red); }
+.gp-mood.o i b { background: linear-gradient(90deg, #e08a5a, #a8321e); }
+.op-ph.k0, .op-ph.k1 { color: #3f7f47; } .op-ph.k2 { color: #c27a2a; } .op-ph.k3, .op-ph.k4 { color: #b0402e; } .op-ph.k5 { color: #6e1d12; }
+.op-first { margin: 4px 0 6px; font-size: 11.5px; font-weight: 700; color: #a8321e; background: #f7e3dc; border-radius: 8px; padding: 6px 8px; }
+.op-first.ok { color: #3f6f47; background: #e4efe0; }
+.op-chart { width: 100%; height: 46px; margin-top: 4px; background: rgba(0,0,0,.035); border-radius: 6px; }
+.op-chart polyline { fill: none; stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+.op-chart .r { stroke: #c4552f; } .op-chart .n { stroke: #6e1d12; stroke-dasharray: 3 2; } .op-chart .a { stroke: #3f78b5; opacity: .7; }
+.op-key { display: flex; gap: 10px; font-size: 10px; font-weight: 800; color: var(--ink2); margin-top: 2px; }
+.op-key span::before { content: ''; display: inline-block; width: 10px; height: 2px; margin-right: 4px; vertical-align: middle; }
+.op-key .r::before { background: #c4552f; } .op-key .n::before { background: #6e1d12; } .op-key .a::before { background: #3f78b5; }
+body.night .op-first { background: rgba(168,50,30,.25); color: #f3c2b4; } body.night .op-first.ok { background: rgba(63,127,71,.25); color: #cde6c8; }
+.stats-panel.tight { padding: 6px 4px; } .stats-panel.tight .stat { padding: 4px 7px; column-gap: 5px; }
+.stats-panel.tighter .stat small { display: none; }

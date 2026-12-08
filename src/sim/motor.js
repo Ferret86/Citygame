@@ -45,15 +45,29 @@ export class Motor {
     return out;
   }
 
+  /** is a party still out after a car? one that hasn't got there in 200 s gives up */
+  partyOut(g) {
+    const ids = g.carPartyIds; if (!ids) return false;
+    const P = this.P;
+    const live = ids.filter((i) => P.zom[i] === HUMAN && P.chop[i] && P.chop[i].motor && P.chop[i].car);
+    if (!live.length) { g.carPartyIds = null; return false; }
+    if (this.GR.time - g.carParty > 200 && live.every((i) => P.chopT[i] === 0)) {
+      for (const i of live) { P.task[i] = 4; P.chop[i] = null; }
+      g.carPartyIds = null;
+      if (g.soc) this.GR.soc.ev(g, 'Gave up on getting to the car: too far');
+      return false;
+    }
+    return true;
+  }
   want(g) { const n = this.GR.size(g); return n >= 14 ? 2 : n >= 5 ? 1 : 0; }
   /** a group decides it wants a(nother) vehicle */
   acquire(g) {
     const s = g.home.sv, n = this.GR.size(g), mech = this.GR.soc.lvl(g, 'mechanic');
     const want = this.want(g);
-    const have = this.pool.filter((v) => v.g === g).length + (g.carParty && this.GR.time - g.carParty < 240 ? 1 : 0);
+    const have = this.pool.filter((v) => v.g === g).length + (this.partyOut(g) ? 1 : 0);
     if (have >= want || s.res < 4 || this.GR.night() || !this.GR.soc.free(g, 3)) return false;
     const d0 = s.door;
-    const list = this.candidates(d0.x, d0.z, 320, mech);
+    const list = this.candidates(d0.x, d0.z, 170, mech);
     if (!list.length) return false;
     // nearer and fuller first; a crash needs a mechanic and more time
     list.sort((a, b) => (a.d - a.c.fuel * 3 + (a.c.crashed ? 60 : 0)) - (b.d - b.c.fuel * 3 + (b.c.crashed ? 60 : 0)));
@@ -66,7 +80,7 @@ export class Motor {
     if (!party.length) { c.claimed = 0; return false; }
     // a can of fuel to get it home
     if (s.fuel >= 1 && c.fuel < 15) { this.P.carryU[party[0]] += 1; s.fuel -= 1; }
-    g.carParty = this.GR.time;
+    g.carParty = this.GR.time; g.carPartyIds = party;
     if (g.soc) this.GR.soc.ev(g, `${party.length} went to get ${c.crashed ? 'a crashed car' : 'a car'} going`);
     return true;
   }
@@ -313,7 +327,7 @@ export class Motor {
     if (Math.abs(c.x) > W || Math.abs(c.z) > W) {
       // through: they're out of our story
       const n = this.crewAlive(v).length;
-      for (const i of this.crewAlive(v)) { P.ride[i] = null; P.zom[i] = 3; P.state[i] = DOWN; P.x[i] = P.z[i] = 1e5; P.home[i] = -1; P.task[i] = 0; this.GR.soc.died(i, 'got out of the region'); }
+      for (const i of this.crewAlive(v)) { const bit = P.zom[i] === BITTEN; P.ride[i] = null; P.zom[i] = 3; P.state[i] = DOWN; P.x[i] = P.z[i] = 1e5; P.home[i] = -1; P.task[i] = 0; this.GR.soc.left(i, 'got out of the region'); if (this.game.outside) this.game.outside.person('crew', bit, c.x, c.z); }
       v.crew = [];
       this.game.stats.escaped += n;
       this.GR.say(v.g, 'out' + c.uid, `${n} survivors of the ${v.g.name} group got out of the region`, true, 'info');

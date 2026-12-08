@@ -860,7 +860,7 @@ export class Traffic {
       if (!c.turn) {
         c.s += c.v * dt;
         const e = c.edge;
-        if (c.s >= e.len && e.to.rim && !c.prio && !this.game.isVisible(c.x, c.z)) { if (this.apoc) this.game.stats.escaped++; this.despawn(c); continue; } // drives off the map
+        if (c.s >= e.len && e.to.rim && !c.prio && !this.game.isVisible(c.x, c.z)) { if (this.apoc) { this.game.stats.escaped++; if (!c.motor && !c.mil) this.game.outside.car('car', c.x, c.z); } this.despawn(c); continue; } // drives off the map
         if (c.s >= e.len) {
           c.turn = this.turnOf(c);
           c.turn.u = (c.s - e.len) / c.turn.len;
@@ -1205,7 +1205,7 @@ export class Traffic {
     }
     // reached the edge of the map: gone
     const W = WORLD_HALF - 14;
-    if ((Math.abs(c.x) > W || Math.abs(c.z) > W) && !c.prio && !G.isVisible(c.x, c.z)) { if (this.apoc) G.stats.escaped++; if (c.breakout) G.military.onEscaped(c); this.despawn(c); return; }
+    if ((Math.abs(c.x) > W || Math.abs(c.z) > W) && !c.prio && !G.isVisible(c.x, c.z)) { if (this.apoc) { G.stats.escaped++; if (!c.motor && !c.mil) G.outside.car(c.breakout ? 'breakout' : 'car', c.x, c.z); } if (c.breakout) G.military.onEscaped(c); this.despawn(c); return; }
     // back onto a road
     const J = o.join;
     if (J) {

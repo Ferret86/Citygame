@@ -6,7 +6,7 @@ import { SITES } from '../world/outskirts.js';
 import { rand } from '../util/rng.js';
 
 const GY = -0.06;
-const N_TANKS = 4, N_HELI = 2;
+const N_TANKS = 4, N_HELI = 7; // two army helicopters, the rest come in from outside
 const TANK_FUEL = 1200, TANK_HE = 40, TANK_MG = 3000;
 const HELI_FUEL = 1800, HELI_AMMO = 1500, HELI_CRUISE = 95;
 const OLIVE = 0x5b6440;
@@ -324,9 +324,11 @@ export class Armor {
         this.heli.tint.setXYZ(h.i, 0.08, 0.075, 0.07); this.heli.tint.needsUpdate = true;
         this.say('down' + h.i, `${h.call} is down! ${h.why}`, 999, true, 'bad');
         G.stats.heliLost = (G.stats.heliLost || 0) + 1;
+        if (h.outside && G.outside) G.outside.downed(h);
       }
       return;
     }
+    if (h.outside) { G.outside.stepHeli(h, dt); return; }
     const flying = h.st !== 'parked';
     if (flying) {
       h.fuel -= dt * 0.45;
@@ -354,7 +356,17 @@ export class Armor {
       }
       return;
     }
-    // flying to the target: climb to cruise, nose down, bank into turns
+    if (this.fly(h, dt)) {
+      if (h.job === 'home') { h.st = 'parked'; h.think = 4; }
+      else { h.st = 'unload'; h.wait = 8; }
+      return;
+    }
+    this.gunner(h, dt);
+  }
+
+  /** fly toward h.tgt: climb to cruise, nose down, bank into turns. true once landed on it */
+  fly(h, dt) {
+    const P = this.game.peds, gy = this.ground(h.x, h.z);
     const T = h.tgt;
     if (T.orbit) {
       if (h.t > h.until || P.countZombies(T.x, T.z, 60) < 3) { h.job = 'home'; h.tgt = { x: h.pad.x, z: h.pad.z, land: true }; }
@@ -362,8 +374,9 @@ export class Armor {
     }
     const tx = T.orbit ? T.cx : T.x, tz = T.orbit ? T.cz : T.z;
     const dx = tx - h.x, dz = tz - h.z, d = Math.hypot(dx, dz);
-    const alt = T.orbit ? 55 : d > 150 ? HELI_CRUISE : Math.max(0, d / 150) * HELI_CRUISE;
-    const sp = T.orbit ? 18 : Math.min(48, d * 0.35 + 2);
+    const cruise = T.alt || HELI_CRUISE;
+    const alt = T.orbit ? 55 : d > 150 ? cruise : Math.max(0, d / 150) * cruise;
+    const sp = T.orbit ? 18 : Math.min(T.fast || 48, d * 0.35 + 2);
     const want = Math.atan2(dx, dz);
     // far out it flies nose first; on short final it holds its heading and
     // sideslips onto the spot like a real hover approach
@@ -381,11 +394,14 @@ export class Armor {
     if (h.y < gy + 15) this.wash(h, gy);
     if (T.land && d < 6 && h.y < gy + 0.4) {
       h.y = gy; h.vx = h.vz = 0; h.pitch = h.roll = 0;
-      if (h.job === 'home') { h.st = 'parked'; h.think = 4; }
-      else { h.st = 'unload'; h.wait = 8; }
-      return;
+      return true;
     }
-    // door gunner
+    return false;
+  }
+
+  /** the door gunner fires on the dead below, never near the living */
+  gunner(h, dt) {
+    const G = this.game, P = G.peds, gy = this.ground(h.x, h.z);
     if ((h.gun = (h.gun || 0) - dt) <= 0 && h.ammo > 0 && h.y > gy + 10) {
       h.gun = 0.35;
       const z = P.nearestZombie(h.x, h.z, 60);
@@ -396,6 +412,25 @@ export class Armor {
         if (hit) P.shoot(z, h.x, h.z);
       }
     }
+  }
+
+  // ------------------------------------------------------------ aircraft from outside
+  /** a free airframe for a flight from outside the region (rescue, supply): null if all are in use */
+  allocHeli(tint, call, x, z) {
+    const used = new Set(this.helis.map((h) => h.i));
+    let i = 2; while (i < N_HELI && used.has(i)) i++;
+    if (i >= N_HELI) return null;
+    this.heli.tint.setXYZ(i, tint[0], tint[1], tint[2]); this.heli.tint.needsUpdate = true;
+    const h = { i, x, y: 80, z, h: Math.atan2(-x, -z), pitch: 0, roll: 0, vx: 0, vz: 0, fuel: 1e9, ammo: 300, cargo: 0, alive: true, crash: false,
+      st: 'fly', tgt: { x: 0, z: 0, land: true }, pad: { x, z }, rot: 0, rpm: 1, t: 0, call, job: 'outside', outside: true };
+    this.helis.push(h);
+    return h;
+  }
+  /** it has left the map (or burnt out): the slot can be used again */
+  freeHeli(h) {
+    const k = this.helis.indexOf(h); if (k >= 0) this.helis.splice(k, 1);
+    for (const M of [this.heli, this.rotor, this.tail, this.disc]) { M.setMatrixAt(h.i, _m.makeScale(0, 0, 0)); M.instanceMatrix.needsUpdate = true; }
+    if (h.light) { const L = this.game.military.searchlights, j = L.indexOf(h.light); if (j >= 0) L.splice(j, 1); }
   }
 
   /** dust and spray blown off the ground under the rotor */
@@ -431,7 +466,7 @@ export class Armor {
   update(dt) {
     const G = this.game, M = G.military;
     this.time += dt;
-    if (!M.active) { this.draw(); return; }
+    if (!M.active) { for (const h of [...this.helis]) if (h.outside) this.stepHeli(h, dt); this.draw(); return; }
     // the camp reaches the stage that brings them in
     if (M.camp.stage >= 3 && !this.tanksDue) {
       this.tanksDue = true;
@@ -441,7 +476,7 @@ export class Armor {
     if (M.camp.stage >= 4 && !this.heliDue) { this.heliDue = true; this.spawnHeli(); }
     if ((this.thinkT -= dt) <= 0) { this.thinkT = 15; this.tankJobs(); }
     for (const t of this.tanks) this.stepTank(t, dt);
-    for (const h of this.helis) this.stepHeli(h, dt);
+    for (const h of [...this.helis]) this.stepHeli(h, dt);
     // the helicopter's searchlight at night
     const L = M.searchlights;
     for (const h of this.helis) {

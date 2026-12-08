@@ -9,6 +9,7 @@ import { Flood } from './sim/flood.js';
 import { Services } from './sim/services.js';
 import { Armor } from './sim/armor.js';
 import { Groups } from './sim/groups.js';
+import { Outside } from './sim/outside.js';
 import { NightLights } from './fx/lights.js';
 import { generateCity } from './world/city.js';
 import { Traffic } from './sim/traffic.js';
@@ -103,6 +104,8 @@ export class Game {
     this.groups.build(this.scene);
     this.armor = new Armor(this);
     this.armor.build(this.scene);
+    this.outside = new Outside(this);
+    this.outside.build(this.scene);
     this.post = new Post(this.renderer, this.scene, this.camera);
 
     // targeting reticle
@@ -513,6 +516,7 @@ export class Game {
     this.services.reset();
     this.armor.reset();
     this.groups.reset();
+    this.outside.reset();
     this.fx.clear();
     for (const p of this.projectiles) this.scene.remove(p.mesh);
     this.projectiles.length = 0; this.timers.length = 0; this.quakes.length = 0; this.incidents.length = 0; this.endToast = false;
@@ -722,6 +726,7 @@ export class Game {
       this.flood.update(dt);
       this.services.update(dt);
       this.armor.update(dt);
+      this.outside.update(dt);
       this.lights.update(dt);
       this.fx.update(dt);
       this.updateLaser(dt);

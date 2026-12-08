@@ -75,13 +75,15 @@ export class UI {
       <div class="stat" title="Vehicles on the road"><i class="c-yellow">${ICONS.car}</i><b id="s-cars">0</b><small id="s-carpanic"></small></div>
       <div class="stat zstat" title="Zombies (turning)" style="display:none"><i class="c-zombie">${ICONS.zombie}</i><b id="s-zom">0</b><small id="s-turning"></small></div>
       <div class="stat mstat" title="Army" style="display:none"><i class="c-green">${ICONS.shield}</i><b id="s-mil">0</b><small id="s-milx"></small></div>
+      <div class="stat ostat" title="Beyond the cordon: click for details" style="display:none"><i class="c-red">${ICONS.globe}</i><b id="s-out">0</b><small id="s-outx"></small></div>
       <div class="stat" title="Buildings standing"><i class="c-green">${ICONS.building}</i><b id="s-bld">0</b></div>
       <div class="stat" title="Destruction"><i class="c-red">${ICONS.boom}</i><b id="s-dest">0%</b>
         <div class="meter"><span id="s-meter"></span></div></div>
       <div class="stat" title="Damage caused"><i class="c-orange">${ICONS.money}</i><b id="s-dmg">$0</b></div>
     </div>`);
     r.appendChild(this.statsPanel);
-    this.s = {}; for (const k of ['pop', 'panic', 'zom', 'turning', 'carpanic', 'cars', 'bld', 'dest', 'dmg', 'meter', 'mil', 'milx']) this.s[k] = this.statsPanel.querySelector('#s-' + k);
+    addEventListener('resize', () => this.statsPanel.classList.remove('tight', 'tighter'));
+    this.s = {}; for (const k of ['pop', 'panic', 'zom', 'turning', 'carpanic', 'cars', 'bld', 'dest', 'dmg', 'meter', 'mil', 'milx', 'out', 'outx']) this.s[k] = this.statsPanel.querySelector('#s-' + k);
 
     // menu
     this.menuPanel = this.el(`<div class="panel menu-panel">
@@ -142,7 +144,12 @@ export class UI {
     this.gp = this.el(`<div class="panel grp-panel hidden"></div>`);
     r.appendChild(this.gp);
     this.gp.onclick = (e) => { if (e.target.closest('.gp-x')) this.closeGroup(); };
-    addEventListener('keydown', (e) => { if (e.code === 'Escape') this.closeGroup(); });
+    // the world beyond the cordon
+    this.op = this.el(`<div class="panel grp-panel out-panel hidden"></div>`);
+    r.appendChild(this.op);
+    this.op.onclick = (e) => { if (e.target.closest('.gp-x')) this.closeOutside(); };
+    this.s.out.parentNode.onclick = () => { if (this.op.classList.contains('hidden')) { this.closeGroup(); this.op.classList.remove('hidden'); this.missions.classList.add('gp-hide'); this.renderOutside(); } else this.closeOutside(); };
+    addEventListener('keydown', (e) => { if (e.code === 'Escape') { this.closeGroup(); this.closeOutside(); } });
 
     // toolbar
     this.toolbar = this.el(`<div class="panel toolbar"></div>`);
@@ -186,7 +193,7 @@ export class UI {
 
   /** inspect click on building b: open the group panel if it belongs to a group */
   inspect(b) {
-    if (this.g.groups.select(b)) { this.gp.classList.remove('hidden'); this.missions.classList.add('gp-hide'); this.renderGroup(); }
+    if (this.g.groups.select(b)) { this.closeOutside(); this.gp.classList.remove('hidden'); this.missions.classList.add('gp-hide'); this.renderGroup(); }
     else this.closeGroup();
   }
   closeGroup() {
@@ -226,6 +233,43 @@ export class UI {
       ${this.carHtml(d)}
       ${this.socHtml(d)}
       ${d.pref === 'country' ? '<p class="gp-note">They would rather be out of town.</p>' : ''}`;
+  }
+  closeOutside() {
+    if (!this.op || this.op.classList.contains('hidden')) return;
+    this.op.classList.add('hidden');
+    if (this.gp.classList.contains('hidden')) this.missions.classList.remove('gp-hide');
+  }
+  renderOutside() {
+    const d = this.g.outside.info();
+    const num = (n) => (n < 1 ? '0' : n < 1000 ? Math.round(n) + '' : n < 1e6 ? (n / 1e3).toFixed(n < 1e4 ? 1 : 0) + 'k' : (n / 1e6).toFixed(1) + 'M');
+    const pct = (f) => (f <= 0 ? '0%' : f < 0.001 ? '<0.1%' : f < 0.1 ? (f * 100).toFixed(1) + '%' : Math.round(f * 100) + '%');
+    // a log scale: one case and a million both have to show
+    const lw = (n, N) => (n < 1 ? 0 : Math.max(3, (Math.log10(n + 1) / Math.log10(N)) * 100));
+    const bar = (label, n, N, f) => `<div class="gp-mood o"><span>${label}</span><i><b style="width:${lw(n, N)}%"></b></i><em>${num(n)} · ${pct(f)}</em></div>`;
+    const row = (k, v, bad) => `<div class="${bad ? 'bad' : ''}"><span>${k}</span><b>${v}</b></div>`;
+    const aidW = !d.alert ? 'no alarm yet' : d.ended ? 'called off' : d.aid > 0.75 ? 'full' : d.aid > 0.4 ? 'running' : d.aid > 0.05 ? (d.aid < 0.25 && d.flown ? 'cut back' : 'getting going') : 'organising';
+    // the curves so far: county and country, on the same log scale
+    const H = d.hist, W = 290, Hh = 46;
+    const pts = (k, N) => H.map((h, j) => `${((j / Math.max(1, H.length - 1)) * W).toFixed(1)},${(Hh - lw(h[k], N) / 100 * Hh).toFixed(1)}`).join(' ');
+    const aidPts = H.map((h, j) => `${((j / Math.max(1, H.length - 1)) * W).toFixed(1)},${(Hh - h[2] * Hh).toFixed(1)}`).join(' ');
+    const chart = H.length > 2 ? `<svg class="op-chart" viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none"><polyline points="${aidPts}" class="a"/><polyline points="${pts(0, d.NR)}" class="r"/><polyline points="${pts(1, d.NN)}" class="n"/></svg>
+      <div class="op-key"><span class="r">county</span><span class="n">country</span><span class="a">relief</span></div>` : '';
+    const f = d.first;
+    const first = f ? `<p class="op-first"><b>First infected out: ${f.at}</b><br>${f.how}, ${f.road} side of the city</p>`
+      : `<p class="op-first ok"><b>No infected person has left the region yet.</b><br>Cars getting out before the roads close, and anyone slipping through the cordon, can carry it.</p>`;
+    const news = d.news.slice(0, 6).map((e) => `<li><time>${e.t}</time> ${e.text}</li>`).join('');
+    this.op.innerHTML = `<div class="gp-head"><b>Beyond the cordon</b><button class="gp-x" title="Close (Esc)">×</button></div>
+      <small>${d.ph.sub}</small>
+      <p class="gp-line op-ph k${d.ph.k}">${d.ph.txt}</p>
+      ${first}
+      <div class="gp-grid">${row('Carriers out', d.carriers, d.carriers > 0)}${row('Not yet turned', d.pending, d.pending > 0)}${row('Outbreaks stopped', d.contained)}${row('Escaped by car', this.g.stats.escaped)}</div>
+      <h4>Infected outside</h4>
+      ${bar('County', d.Ir, d.NR, d.fr)}${bar('Country', d.In, d.NN, d.fn)}
+      ${chart}
+      <h4>Relief from outside</h4>
+      <div class="gp-mood h"><span>Help</span><i><b style="width:${Math.round(d.aid * 100)}%"></b></i><em>${aidW}</em></div>
+      <div class="gp-grid">${row('Flown out', d.evacuated)}${row('Flights', d.flown)}${row('Supply drops', d.drops)}${row('Aircraft lost', d.lost, d.lost > 0)}${row('Army convoys', d.supplies)}</div>
+      ${news ? `<h4>News</h4><ul class="gp-ev">${news}</ul>` : ''}`;
   }
   carHtml(d) {
     if (!d.cars || !d.cars.length) return '';
@@ -333,6 +377,7 @@ export class UI {
 
     if (this.acc < 0.2) return;
     this.acc = 0;
+    if (!this.op.classList.contains('hidden') && (this.opT = (this.opT || 0) + 1) % 3 === 0) this.renderOutside();
     if (!this.gp.classList.contains('hidden') && (this.gpT = (this.gpT || 0) + 1) % 3 === 0) this.renderGroup();
     // clock
     const hr = g.env.hour, hh = Math.floor(hr), mm = Math.floor((hr - hh) * 60);
@@ -366,14 +411,29 @@ export class UI {
     if (M.active) {
       this.s.mil.parentNode.style.display = '';
       this.s.mil.textContent = M.alive;
-      this.s.milx.textContent = `${M.sealed}/${M.blocks.length} roads closed · ${M.ammo} rds · ${Math.round(M.camp.fuel + M.trucks.reduce((a, c) => a + (c.alive && !c.abandoned ? c.fuel : 0), 0))} l`;
+      const kk = (v) => (v >= 10000 ? Math.round(v / 1000) + 'k' : v >= 1000 ? (v / 1000).toFixed(1) + 'k' : Math.round(v));
+      this.s.milx.textContent = `${M.sealed}/${M.blocks.length} roads · ${kk(M.ammo)} rds · ${kk(M.camp.fuel + M.trucks.reduce((a, c) => a + (c.alive && !c.abandoned ? c.fuel : 0), 0))} l`;
       this.s.mil.parentNode.title = `Army: ${M.alive} soldiers, ${M.trucks.filter((c) => c.alive && !c.abandoned).length} trucks running, camp stage ${M.camp.stage}/4. Ammunition ${M.ammo} rounds, fuel in camp ${Math.round(M.camp.fuel)} l`;
     } else this.s.mil.parentNode.style.display = 'none';
+    const O = g.outside;
+    if (O && g.survival.outbreakT >= 0) {
+      const ph = O.phase(), n = O.Ir + O.In;
+      this.s.out.parentNode.style.display = '';
+      this.s.out.textContent = n < 1 ? (O.carriers ? '!' : '0') : n < 1000 ? Math.round(n) : n < 1e6 ? (n / 1e3).toFixed(n < 1e4 ? 1 : 0) + 'k' : (n / 1e6).toFixed(1) + 'M';
+      this.s.outx.textContent = O.ended ? 'no help coming' : ph.txt.toLowerCase();
+      this.s.out.parentNode.title = `Beyond the cordon: ${ph.txt}. ${Math.round(n)} infected outside, relief ${O.ended ? 'called off' : Math.round(O.aid * 100) + '%'}. Click for details`;
+      this.s.out.parentNode.classList.toggle('alarm', ph.k >= 2);
+    } else this.s.out.parentNode.style.display = 'none';
     this.s.bld.textContent = bs.list.filter((b) => !b.collapsed).length;
     this.s.dest.textContent = g.destruction.toFixed(1) + '%';
     this.s.meter.style.width = Math.min(100, g.destruction) + '%';
     this.s.dmg.textContent = money(g.stats.damage);
     this.renderMissions();
+    // the stats bar grows as the story goes on: tighten it rather than run under the menu
+    if ((this.fitT = (this.fitT || 0) + 1) % 30 === 0 && innerWidth > 900) {
+      const sp = this.statsPanel, over = () => sp.getBoundingClientRect().right > this.menuPanel.getBoundingClientRect().left - 6;
+      if (over()) { if (!sp.classList.contains('tight')) sp.classList.add('tight'); else sp.classList.add('tighter'); }
+    }
   }
 
   renderMissions() {
