@@ -3,6 +3,7 @@ import { CITY_HALF, SPACING, HALF_ROAD, BLOCK_Y, FLOOR_H, CELL } from '../config
 import { rand } from '../util/rng.js';
 import { PartBuilder } from '../util/geometry.js';
 import { K } from '../world/ground.js';
+import { Society } from './society.js';
 import { initMood, assess, moodLine, fearWord, contentWord, hopeWord } from './morale.js';
 
 const DAY = 480;
@@ -143,7 +144,10 @@ function stockGeometry(kind) {
 export class Groups {
   constructor(game) {
     this.game = game;
+    this.soc = new Society(game, this);
+    game.society = this.soc;
   }
+  surname() { return SURNAMES[(rand() * SURNAMES.length) | 0]; }
 
   build(scene) {
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, vertexColors: true });
@@ -169,7 +173,9 @@ export class Groups {
     this.hlEdge = new THREE.Mesh(new THREE.BufferGeometry(), hm(0xffc35a, 0.85));
     this.hlBox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9, depthTest: false }));
     this.hlArea.renderOrder = 2; this.hlEdge.renderOrder = 3; this.hlBox.renderOrder = 4;
-    this.hl.add(this.hlArea, this.hlEdge, this.hlBox);
+    this.hlRel = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+    this.hlRel.renderOrder = 3;
+    this.hl.add(this.hlArea, this.hlEdge, this.hlBox, this.hlRel);
     this.sel = null; this.selKey = '';
     this.labels = document.createElement('div');
     this.labels.className = 'camp-labels';
@@ -181,6 +187,7 @@ export class Groups {
     this.list = []; this.comps = []; this.time = 0; this.thinkT = 0; this.defT = 0; this.plankT = 0; this.nextId = 1;
     this.dirty = true; this.plankKey = '';
     this.sel = null; this.selKey = ''; if (this.hl) this.hl.visible = false;
+    this.soc.reset();
     this.labels.innerHTML = '';
     for (const b of this.game.buildings.list) if (b.sv) { b.sv.grp = null; b.sv.reinf = 0; }
     for (const M of Object.values(this.mesh)) M.count = 0;
@@ -220,7 +227,7 @@ export class Groups {
     this.drawSelection();
     if (!G.started || !this.S.alert) { if (this.dirty) this.draw(); return; }
     if ((this.defT -= dt) <= 0) { this.defT = 0.5; for (const c of this.comps) this.defend(c, 0.5); }
-    if ((this.thinkT -= dt) <= 0) { this.thinkT = 2; this.think(); }
+    if ((this.thinkT -= dt) <= 0) { this.thinkT = 0.5; this.think(); } // a quarter of the groups each time: every group every 2 s
     if ((this.plankT -= dt) <= 0) { this.plankT = 3; this.drawPlanks(); }
     if (this.dirty) this.draw();
     this.updateLabels();
@@ -241,8 +248,9 @@ export class Groups {
       if (s.res + s.out > 0) { if (!s.grp) this.create(b); continue; }
       if (s.grp && s.grp.home === b) this.dissolve(s.grp);
     }
+    this.phase = ((this.phase || 0) + 1) & 3;
     for (const g of [...this.list]) {
-      if (g.home.sv.grp !== g) continue;
+      if (g.home.sv.grp !== g || (g.id & 3) !== this.phase) continue;
       assess(this, g, 2);
       if (this.consequences(g)) continue;
       const n = this.size(g);
@@ -252,6 +260,7 @@ export class Groups {
       if (g.comp) this.work(g);
       else if (n >= 4 && g.mood.hope > 0.15 && this.time - g.founded > 30 && this.time > g.noCompT && this.S.intact(g.home) && !g.home.sv.overrun) this.plan(g);
     }
+    if (this.phase === 0) this.soc.think();
   }
 
   /** the people of g who are at home and free to go somewhere */
@@ -289,6 +298,7 @@ export class Groups {
         for (let j = 0; j < k; j++) { const i = folk[j]; P.carryF[i] = Math.min(2, s.food / n); s.food -= P.carryF[i]; P.moveTo(i, t); }
         g.left += k; g.lowT = 40;
         if (best) { best.joined += k; best.recentJoin = this.time; }
+        if (g.soc) this.soc.ev(g, `${k} gave up and left${best ? ` for the ${best.name} group` : ''}`);
         this.say(g, 'desert', best ? `${k} of the ${g.name} group have given up on ${b.name} and gone over to the ${best.name} group`
           : `${k} of the ${g.name} group have given up and left ${b.name}`, false, 'warn');
         return true;
@@ -297,18 +307,25 @@ export class Groups {
     // quarrels over food and space: a faction splits off and finds its own place
     const crowd = n / Math.max(3, s.cap);
     if (n >= 8 && m.content < 0.22 && (crowd > 1.05 || g.foodD < 1.5) && rand() < 0.025 * (1.5 - m.hope)) {
-      const folk = this.homeFolk(g), k = Math.min(folk.length, Math.round(n * (0.25 + rand() * 0.2)));
-      const t = this.S.pickShelter(d.x, d.z, b.id);
-      if (t && k >= 2) {
-        const share = s.food * k / n;
-        for (let j = 0; j < k; j++) { const i = folk[j]; P.carryF[i] = Math.min(4, share / k); P.moveTo(i, t); }
-        s.food = Math.max(0, s.food - share);
-        g.left += k; g.shock += 0.15; g.grief += 0.05;
-        this.say(g, 'split', `Quarrel over ${g.foodD < 1.5 ? 'food' : 'space'} at ${b.name}: ${k} people split from the ${g.name} group`, false, 'warn');
-        return true;
-      }
+      const k = Math.round(n * (0.25 + rand() * 0.2));
+      if (this.splitOff(g, k, `Quarrel over ${g.foodD < 1.5 ? 'food' : 'space'} at ${b.name}: ${k} people split from the ${g.name} group`)) return true;
     }
     return false;
+  }
+
+  /** k people leave g together with their share and find a place of their own */
+  splitOff(g, k, msg) {
+    const P = this.P, b = g.home, s = b.sv, d = s.door, n = Math.max(1, this.size(g));
+    const folk = this.homeFolk(g); k = Math.min(folk.length, k);
+    const t = this.S.pickShelter(d.x, d.z, b.id);
+    if (!t || k < 2 || t.sv.grp === g) return false;
+    const share = s.food * k / n;
+    for (let j = 0; j < k; j++) { const i = folk[j]; P.carryF[i] = Math.min(4, share / k); P.carryA[i] = Math.min(6, s.ammo * 0.3 / k); P.moveTo(i, t); }
+    s.food = Math.max(0, s.food - share); s.ammo = Math.max(0, s.ammo * 0.7);
+    g.left += k; g.shock = Math.min(1, g.shock + 0.15); g.grief += 0.05;
+    this.say(g, 'split', msg, false, 'warn');
+    if (g.soc) this.soc.ev(g, msg);
+    return true;
   }
 
   /** someone of building bid died (bitten, or of illness) */
@@ -402,8 +419,9 @@ export class Groups {
       if (this.comps.some((c) => this.inRect(c.r, t.sv.door.x, t.sv.door.z, 6))) continue;
       const d = Math.hypot(t.sv.door.x - d0.x, t.sv.door.z - d0.z);
       if (d > 700) continue;
-      const sc = (t.sv.well ? 30 : 0) + (t.type === 'Farmhouse' ? 25 : t.type === 'Barn' ? -10 : 0) + Math.min(40, t.sv.food) * 0.4 + (t.sv.timber || 0) * 0.3 - d * 0.04
-        - P.countZombies(t.sv.door.x, t.sv.door.z, 70) * 8;
+      let sc = (t.sv.well ? 30 : 0) + (t.type === 'Farmhouse' ? 25 : t.type === 'Barn' ? -10 : 0) + Math.min(40, t.sv.food) * 0.4 + (t.sv.timber || 0) * 0.3 - d * 0.04;
+      if (sc <= bs) continue; // the dead around it can only make it worse
+      sc -= P.countZombies(t.sv.door.x, t.sv.door.z, 70) * 8;
       if (sc > bs) { bs = sc; best = t; }
     }
     if (!best || bs < -20) return false;
@@ -663,10 +681,10 @@ export class Groups {
       return true; // walk over to it
     }
     seg.busy = this.time + 5;
-    const nd = this.need(c, seg), skill = (0.8 + P.skill[i] * 0.3) * (c.g.eff || 1);
+    const nd = this.need(c, seg), skill = (0.8 + P.skill[i] * 0.3) * (c.g.eff || 1) * (1 + 0.5 * this.soc.lvl(c.g, 'builder'));
     if (seg.stage > 0 && seg.hp < seg.maxHp) {
       // repairs
-      const k = dt * skill / ((seg.kind === 'earth' ? EARTH.work : STAGE[seg.stage].work) * seg.len * 0.5);
+      const k = dt * skill * (1 + 0.4 * this.soc.lvl(c.g, 'mechanic')) / ((seg.kind === 'earth' ? EARTH.work : STAGE[seg.stage].work) * seg.len * 0.5);
       const m = nd.per * seg.len * k;
       if ((st[nd.mat] || 0) < m) return false;
       st[nd.mat] -= m; seg.hp = Math.min(seg.maxHp, seg.hp + seg.maxHp * k);
@@ -777,8 +795,10 @@ export class Groups {
 
   /** a material party member finishes the job: what they carry home */
   salvaged(i, t) {
+    if (t.deal) return this.soc.finish(i, t);
     const P = this.P, G = this.game;
-    let amt = CARRY[t.kind];
+    const hg0 = P.home[i] >= 0 && G.buildings.list[P.home[i]].sv.grp;
+    let amt = CARRY[t.kind] * (1 + 0.4 * this.soc.lvl(hg0, 'scrounger'));
     if (t.b) { const s = t.b.sv; amt = Math.min(amt, s[t.kind] || 0); s[t.kind] -= amt; }
     else if (t.car) { t.car.salv = (t.car.salv || 0) + 1; amt = 3; }
     else if (t.tree) {
@@ -883,8 +903,9 @@ export class Groups {
   defend(c, step) {
     const g = c.g; if (!g) return;
     const b = g.home, s = b.sv, P = this.P, G = this.game, S = this.S;
-    if (this.time - c.attT > 2 || s.res < 1) return;
-    const towers = c.stage >= 2;
+    const helpers = this.soc.helpers(b), res = s.res + helpers.length;
+    if (this.time - c.attT > 2 || res < 1) return;
+    const towers = c.stage >= 2, mk = this.soc.lvl(g, 'marksman') * 0.2;
     let fired = 0;
     for (const seg of c.segs) {
       if (this.time - seg.att > 1.5 || seg.covered) continue;
@@ -895,10 +916,10 @@ export class Groups {
       // quiet work first: a spear through the palisade, a crowbar over the junk
       // frightened people hang back from the wall and fire too early, and wide
       const reach = seg.stage >= 2 ? 0.5 : seg.stage === 1 ? 0.3 : 0.15, fear = g.mood.fear, nerve = 1.2 - fear * 0.6;
-      if (rand() < step * Math.min(0.6, s.res * 0.05) * reach * 2 * nerve) { P.kill(z, 0, 0, 0); G.stats.melee++; g.kills++; continue; }
+      if (rand() < step * Math.min(0.6, res * 0.05) * reach * 2 * nerve) { P.kill(z, 0, 0, 0); G.stats.melee++; g.kills++; continue; }
       // guns when the wall is about to go or there are too many
       if ((n >= (fear > 0.65 ? 2 : 5) || seg.hp < seg.maxHp * 0.35) && s.ammo > 0 && fired < 2) {
-        const sk = Math.min(0.95, S.skill(b) + (seg.stage >= 3 ? 0.15 : 0) + (towers ? 0.05 : 0)) * (1 - Math.max(0, fear - 0.5) * 0.6);
+        const sk = Math.min(0.95, S.skill(b) + mk + (seg.stage >= 3 ? 0.15 : 0) + (towers ? 0.05 : 0)) * (1 - Math.max(0, fear - 0.5) * 0.6);
         S.fire(b, sk);
         const hit = rand() < 0.35 + 0.55 * sk;
         const from = { x: seg.mx - seg.nx * 0.8, z: seg.mz - seg.nz * 0.8 };
@@ -906,6 +927,15 @@ export class Groups {
         if (hit) { P.shoot(z, from.x, from.z); g.kills++; }
         P.makeNoise(b.id, from.x, from.z, 70, true);
         fired++;
+      }
+      // allies who came to help shoot with their own rounds
+      for (const h of helpers) {
+        if (P.gun[h.i] <= 0 || fired >= 2 + helpers.length || rand() > 0.5) continue;
+        const z2 = P.nearestZombie(ox, oz, 6); if (z2 < 0) break;
+        P.gun[h.i]--; fired++;
+        const from = { x: seg.mx - seg.nx * 0.8, z: seg.mz - seg.nz * 0.8 }, hit = rand() < 0.35 + 0.55 * P.skill[h.i];
+        G.onPersonShot(from.x, from.z, P.x[z2], P.z[z2], hit);
+        if (hit) { P.shoot(z2, from.x, from.z); g.kills++; }
       }
     }
   }
@@ -936,7 +966,8 @@ export class Groups {
     if (sel && (!this.list.includes(sel.g))) this.sel = null;
     if (!this.sel) { this.hl.visible = false; return; }
     const g = sel.g, r = this.areaOf(g), b = g.home, rub = this.game.rubble;
-    const key = `${g.id}:${r.x0.toFixed(1)},${r.z0.toFixed(1)},${r.x1.toFixed(1)},${r.z1.toFixed(1)}:${b.id}`;
+    const relKey = this.relMarks(g).map((o) => o.g.id + o.col).join(',');
+    const key = `${g.id}:${r.x0.toFixed(1)},${r.z0.toFixed(1)},${r.x1.toFixed(1)},${r.z1.toFixed(1)}:${b.id}:${relKey}`;
     if (key !== this.selKey) {
       this.selKey = key;
       // the area, draped over the ground
@@ -972,6 +1003,12 @@ export class Groups {
       ge.setAttribute('position', new THREE.Float32BufferAttribute(ep, 3)); ge.setIndex(ei);
       this.hlEdge.geometry.dispose(); this.hlEdge.geometry = ge;
       this.hlArea.material.side = this.hlEdge.material.side = THREE.DoubleSide;
+      // allies in green, enemies in red
+      const rp = [], rc = [], ri = [];
+      for (const o of this.relMarks(g)) this.band(this.areaOf(o.g), 0.7, rp, ri, rc, o.col);
+      const gr = new THREE.BufferGeometry();
+      gr.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3)); gr.setAttribute('color', new THREE.Float32BufferAttribute(rc, 3)); gr.setIndex(ri);
+      this.hlRel.geometry.dispose(); this.hlRel.geometry = gr;
       this.hlBox.position.set((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2);
       this.hlBox.scale.set(b.max.x - b.min.x + 0.6, b.max.y - b.min.y + 0.4, b.max.z - b.min.z + 0.6);
     }
@@ -984,6 +1021,35 @@ export class Groups {
     this.hlEdge.material.opacity = 0.55 + pulse * 0.35;
     this.hlBox.visible = !b.collapsed;
     this.hl.visible = true;
+  }
+
+  /** the groups g is allied with or at odds with */
+  relMarks(g) {
+    const out = [];
+    for (const r of this.soc.rels.values()) {
+      if (r.a !== g && r.b !== g) continue;
+      const o = r.a === g ? r.b : r.a;
+      if (!this.list.includes(o)) continue;
+      if (r.ally) out.push({ g: o, col: 0x4fc05a }); else if (r.enemy) out.push({ g: o, col: 0xe0402a });
+    }
+    return out;
+  }
+  /** a flat band along the inside of rect r, draped on the ground */
+  band(r, W, pos, idx, col, hex) {
+    const rub = this.game.rubble, c = _c.setHex(hex);
+    const corners = [[r.x0, r.z0], [r.x1, r.z0], [r.x1, r.z1], [r.x0, r.z1]];
+    for (let k = 0; k < 4; k++) {
+      const [ax, az] = corners[k], [bx, bz] = corners[(k + 1) % 4];
+      const len = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(len / 3));
+      const ix = -(bz - az) / len, iz = (bx - ax) / len;
+      for (let q = 0; q < n; q++) {
+        const x0 = ax + (bx - ax) * q / n, z0 = az + (bz - az) * q / n, x1 = ax + (bx - ax) * (q + 1) / n, z1 = az + (bz - az) * (q + 1) / n;
+        const base = pos.length / 3;
+        pos.push(x0, rub.get(x0, z0) + 0.2, z0, x1, rub.get(x1, z1) + 0.2, z1, x0 + ix * W, rub.get(x0, z0) + 0.2, z0 + iz * W, x1 + ix * W, rub.get(x1, z1) + 0.2, z1 + iz * W);
+        for (let v = 0; v < 4; v++) col.push(c.r, c.g, c.b);
+        idx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+      }
+    }
   }
 
   /** everything the group panel shows */
@@ -1014,6 +1080,7 @@ export class Groups {
       wall: this.wallText(g), wallHp: mhp ? Math.round(hp / mhp * 100) : null, barricade: Math.round(s.barricade / Math.max(0.01, s.maxBar) * 100),
       area: Math.round(area), perim: c ? Math.round(segs.reduce((a, q) => a + q.len, 0)) : 0, towers: c ? c.towerN || 0 : 0,
       threat: P.countZombies(s.door.x, s.door.z, 45), garden: !!s.garden, collector: !!s.collector,
+      soc: this.soc.panel(g), helpers: this.soc.helpers(b).length,
     };
   }
 
@@ -1121,7 +1188,8 @@ export class Groups {
       if (b.collapsed || _v.z > 1 || Math.abs(_v.x) > 1.05 || Math.abs(_v.y) > 1.05 || G.camDist({ x: s.door.x, z: s.door.z }) > 700) { el.classList.add('hidden'); continue; }
       el.classList.remove('hidden');
       el.style.transform = `translate(${((_v.x + 1) / 2) * W}px, ${((1 - _v.y) / 2) * H}px) translate(-50%, -100%)`;
-      el.querySelector('b').textContent = `${g.name} group`;
+      el.querySelector('b').textContent = `${g.name} group${g.raider ? ' · raiders' : ''}`;
+      el.classList.toggle('raid', !!g.raider);
       el.querySelector('.cl-pop').textContent = `${this.size(g)} people${s.out ? ` · ${s.out} out` : ''} · ${this.wallText(g)}`;
       const days = (q) => Math.min(100, (q / Math.max(1, s.res)) * 25);
       el.querySelector('.f span').style.width = days(s.food) + '%';

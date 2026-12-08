@@ -366,12 +366,13 @@ export class Pedestrians {
    * send up to n residents of b out on group work (task T_SALV or T_BUILD);
    * target() gives each their own job ({x, z, ...}). One of them takes a gun as lookout.
    */
-  sendWork(b, task, target, n) {
+  sendWork(b, task, target, n, out = null) {
     let h = this.headH[b.id], sent = 0;
     while (h >= 0 && sent < n) {
       const nx = this.nextH[h];
       if (this.zom[h] === HUMAN && this.task[h] === T_NONE && this.home[h] === b.id && this.state[h] === HIDE) {
         this.task[h] = task; this.dest[h] = b.id; this.chop[h] = target(); this.chopT[h] = 0;
+        if (out) out.push(h);
         if (sent === 0 && b.sv.ammo >= 6) { const r = Math.min(6, Math.floor(b.sv.ammo / 3)); this.gun[h] = r; b.sv.ammo -= r; }
         this.leave(h, false); this.panic[h] = 0; this.alarm[h] = 0;
         sent++;
@@ -968,7 +969,7 @@ export class Pedestrians {
         if (!t) { this.task[i] = T_RETURN; }
         else {
           const cx = t.x - x[i], cz = t.z - z[i], dd = Math.hypot(cx, cz);
-          want = this.spd[i] * 1.2;
+          want = this.spd[i] * (t.kind === 'raid' || t.kind === 'aid' ? 1.6 : 1.2);
           if (dd < 30) { ex = cx; ez = cz; dist = dd || 1; }
           if (tk === T_SALV && t.b && dd < 30) {
             // stripping a building: go in through the door like a looter
@@ -1095,7 +1096,7 @@ export class Pedestrians {
     else if (tk === T_RETURN && b === this.home[i]) { S.deposit(i, bl); this.task[i] = T_NONE; }
     else if (tk === T_SHELTER && b === this.dest[i]) { this.task[i] = T_NONE; this.home[i] = b; S.deposit(i, bl); }
     else if ((tk === T_SALV || tk === T_BUILD) && b === this.home[i]) { S.deposit(i, bl); this.task[i] = T_NONE; this.chop[i] = null; }
-    else if (tk === T_SALV && this.chop[i] && this.chop[i].b && b === this.chop[i].b.id) this.taskT[i] = this.chop[i].work;
+    else if (tk === T_SALV && this.chop[i] && this.chop[i].b && b === this.chop[i].b.id) { this.taskT[i] = this.chop[i].work; if (this.chop[i].deal) this.game.society.reach(i, this.chop[i]); }
     else if (tk === T_NONE && S && S.alert && this.home[i] < 0) this.home[i] = b;
   }
 

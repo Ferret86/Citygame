@@ -189,7 +189,7 @@ export class Survival {
       }
     }
     if (s.genOn) {
-      s.diesel = Math.max(0, s.diesel - G.rate * (night ? 1 : 0.75) * step / DAY);
+      s.diesel = Math.max(0, s.diesel - G.rate * (night ? 1 : 0.75) * (1 - (this.game.society ? this.game.society.lvlB(b, 'mechanic') : 0) * 0.25) * step / DAY);
       // a diesel at full chat carries a long way: it draws the dead
       if (!G.portable && rand() < step / 40) P.makeNoise(b.id, s.door.x, s.door.z, 32, true);
       const cam = g.rig.target;
@@ -366,7 +366,7 @@ export class Survival {
       }
       // eat; cold raw food goes less far
       s.food = Math.max(0, s.food - pd * (!grid && !s.burning ? 1.25 : 1));
-      if (!powered) s.food = Math.max(0, s.food - s.food * 0.06 * step / DAY); // fridges are off: food spoils
+      if (!powered) s.food = Math.max(0, s.food - s.food * 0.06 * (1 - (g.society ? g.society.lvlB(b, 'farmer') : 0) * 0.5) * step / DAY); // fridges are off: food spoils (a cook salts and dries it)
       // drink: the taps run while the pumps do; wells never run dry
       s.drinkRaw = false;
       if (!dist.water && !s.well) {
@@ -393,10 +393,11 @@ export class Survival {
         if (s.sick > 0) {
           s.sick = Math.min(s.sick, res);
           const sd = s.sick * step / DAY;
-          const ward = b.type === 'Hospital' && powered ? 2.5 : 1; // a working ward cures far more
+          const doc = g.society ? g.society.lvlB(b, 'medic') : 0; // someone who knows what they're doing
+          const ward = (b.type === 'Hospital' && powered ? 2.5 : 1) * (1 + doc * 1.5); // a working ward cures far more
           if (s.meds > 0) { s.meds = Math.max(0, s.meds - sd * 2 / ward); if (rand() < sd * 1.6 * ward) s.sick--; }
-          else if (rand() < sd * 0.3) s.sick--;
-          else if (rand() < sd * 0.35) { s.sick--; if (P.sicken(b)) g.stats.sickDeaths++; }
+          else if (rand() < sd * (0.3 + doc * 0.4)) s.sick--;
+          else if (rand() < sd * 0.35 * (1 - doc * 0.6)) { s.sick--; if (P.sicken(b)) g.stats.sickDeaths++; }
         }
       }
       // chimney smoke where they burn wood (only drawn near the camera)
@@ -470,7 +471,7 @@ export class Survival {
       if (!watered && s.raw >= need) { s.raw -= need; watered = true; }
       else if (!watered && (this.districts[s.district].water || s.well)) watered = true;
       else if (!watered && s.water > s.res * 3) { s.water -= need; watered = true; }
-      if (watered) { const q0 = Math.floor(s.grow * 5); s.ghp = Math.min(1, s.ghp + step / DAY); s.grow += step / (DAY * 2.2); if (Math.floor(s.grow * 5) !== q0) this.gearDirty = true; }
+      if (watered) { const q0 = Math.floor(s.grow * 5); s.ghp = Math.min(1, s.ghp + step / DAY); s.grow += step * (1 + (this.game.society ? this.game.society.lvlB(b, 'farmer') : 0) * 0.6) / (DAY * 2.2); if (Math.floor(s.grow * 5) !== q0) this.gearDirty = true; }
       else s.ghp -= step / (DAY * (C.drought ? 1 : 2));
       if (s.grow >= 1) { s.grow = 0; s.food += s.garden * 3; this.harvests++; this.game.stats.harvests++; }
     }

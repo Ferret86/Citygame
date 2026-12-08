@@ -270,3 +270,19 @@ body.night .camp-label { background: rgba(38,36,48,.92); color: #eee; } body.nig
 .gp-note { margin: 6px 0 0; font-size: 11px; color: var(--ink2); font-style: italic; }
 @media (max-width: 900px) { .grp-panel { top: 66px; width: 280px; max-height: calc(100vh - 260px); } }
 .gp-grid div.wide { grid-column: 1 / -1; }
+.gp-mood.k i b { background: linear-gradient(90deg, #d9b26a, #a8743a); }
+.gp-people, .gp-rels, .gp-ev { list-style: none; margin: 4px 0 2px; padding: 0; }
+.gp-people li, .gp-rels li { padding: 3px 0; border-top: 1px dashed rgba(0,0,0,.07); font-size: 12px; }
+.gp-people li:first-child, .gp-rels li:first-child { border-top: none; }
+.gp-people small, .gp-rels small { display: block; font-size: 10.5px; color: var(--ink2); font-weight: 700; }
+.gp-role { font-style: normal; font-size: 9.5px; font-weight: 900; text-transform: uppercase; letter-spacing: .4px; background: #efe1c6; color: #8a5a22; border-radius: 6px; padding: 1px 5px; }
+.gp-role.raid { background: #f3d2c8; color: #a8321e; }
+.gp-stars { color: #c08a3a; font-size: 9px; letter-spacing: 1px; }
+.gp-none { color: var(--red); font-weight: 800; }
+.gp-dead { color: var(--ink2); }
+.gp-rels em { float: right; font-style: normal; font-weight: 900; font-size: 11px; }
+.rel-allies em, .rel-friendly em, .rel-on-good-terms em { color: #3f7f47; }
+.rel-enemies em, .rel-hostile em { color: #b0402e; } .rel-wary em { color: #b07a2e; }
+.gp-ev li { font-size: 11px; font-weight: 700; padding: 1px 0; }
+.gp-ev time { color: var(--ink2); font-size: 10px; margin-right: 4px; }
+.camp-label.grp.raid b { color: #b0402e; }

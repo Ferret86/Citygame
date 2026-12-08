@@ -119,18 +119,20 @@ export function assess(GR, g, dt) {
   const winter = C.temp < 5 && s.wood < n * 1.5 && !dist.on;
   if (winter && !cold) why('Winter is coming and firewood is short', -0.3);
 
+  // ---- the people, and the neighbours
+  const so = GR.soc ? GR.soc.moodFactors(g, why) : { fear: 0, content: 0, hope: 0 };
   // ---- where they are heading
   const m = g.mood, grit = g.grit;
   const threat = inside ? 1 : clamp(zNear / (5 + sec * 25)) * (1 - sec * 0.4);
   // the background dread of a world ending: worst in the first hours, and the more of the dead there are
   const dread = Math.min(0.2, P.zombies / 400) + (days < 1.5 ? 0.18 * (1 - days / 1.5) : 0);
   const fearT = clamp((0.14 + dread + threat * 0.7 + (atWall ? 0.3 * (1 - sec) : 0) + (breached ? 0.4 : 0) + g.shock * 0.6
-    + (night && !powered ? 0.08 : 0) + (n <= 3 ? 0.12 : 0) - sec * 0.12 + (0.5 - m.hope) * 0.15) / grit);
+    + (night && !powered ? 0.08 : 0) + (n <= 3 ? 0.12 : 0) - sec * 0.12 + (0.5 - m.hope) * 0.15 + so.fear) / grit);
   const contentT = clamp(0.12 + 0.38 * sup + (powered ? 0.08 : 0) + (cold ? -0.25 : 0.06) + sec * 0.12
     - 0.3 * sickF - (s.sick && s.meds < 1 ? 0.08 : 0) - Math.max(0, crowd - 1.1) * 0.5 - g.grief * 0.4
-    - m.fear * 0.2 + Math.min(0.15, g.success * 0.3) + (s.drinkRaw ? -0.1 : 0) + (grit - 1) * 0.2);
+    - m.fear * 0.2 + Math.min(0.15, g.success * 0.3) + (s.drinkRaw ? -0.1 : 0) + (grit - 1) * 0.2 + so.content);
   const hopeT = clamp(0.2 + 0.24 * sec + 0.16 * sust + 0.14 * sup + 0.08 * Math.min(1, n / 10) + Math.min(0.12, g.success * 0.3)
-    + rescue - g.grief * 0.5 - sickF * 0.2 - (minD < 1 ? 0.25 : 0) - (winter ? 0.12 : 0) + (m.content - 0.5) * 0.2 + (grit - 1) * 0.3);
+    + rescue - g.grief * 0.5 - sickF * 0.2 - (minD < 1 ? 0.25 : 0) - (winter ? 0.12 : 0) + (m.content - 0.5) * 0.2 + (grit - 1) * 0.3 + so.hope);
   m.fear = clamp(ease(m.fear, fearT, dt, 5, DAY * 0.08));
   m.content = clamp(ease(m.content, contentT, dt, DAY * 0.15, DAY * 0.1));
   m.hope = clamp(ease(m.hope, hopeT, dt, DAY * 0.35, DAY * 0.25));

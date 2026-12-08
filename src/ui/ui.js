@@ -205,7 +205,8 @@ export class UI {
       <p class="gp-line">${d.line}</p>
       ${bar('f', 'Fear', d.fear, d.fearW)}${bar('c', 'Contentment', d.content, d.contentW)}${bar('h', 'Hope', d.hope, d.hopeW)}
       <ul class="gp-why">${why}</ul>
-      <h4>People</h4>
+      ${this.socPeople(d)}
+      <h4>Numbers</h4>
       <div class="gp-grid">${row('Members', `${d.people} · ${d.out} out`)}${row('Sick', d.sick, d.sick > 0)}
         ${row('Together for', d.age)}${row('Temperament', d.grit)}
         ${row('Lost', d.losses, d.losses > 0)}${row('Joined / left', `${d.joined} / ${d.left}`)}
@@ -222,7 +223,30 @@ export class UI {
       <div class="gp-grid">${row('Perimeter', d.wall)}${row('Wall condition', d.wallHp == null ? '—' : d.wallHp + '%', d.wallHp != null && d.wallHp < 50)}
         ${row('Barricade', d.barricade + '%')}${row('Towers', d.towers)}${row('Dead nearby', d.threat, d.threat >= 5)}
         ${row('Area', `${d.area} m²${d.perim ? ` · ${d.perim} m of wall` : ''}`, false, true)}</div>
+      ${this.socHtml(d)}
       ${d.pref === 'country' ? '<p class="gp-note">They would rather be out of town.</p>' : ''}`;
+  }
+  socHtml(d) {
+    const so = d.soc; if (!so) return '';
+    const rels = so.rels.map((r) => `<li class="rel-${r.word.replace(/ /g, '-')}"><b>${r.name}</b>${r.raider ? ' <i class="gp-role raid">raiders</i>' : ''}<em>${r.word}</em>
+      <small>${r.d} m${r.trades ? ` · ${r.trades} trade${r.trades > 1 ? 's' : ''}` : ''}${r.note ? ' · ' + r.note : ''}</small></li>`).join('');
+    const evs = so.events.map((e) => `<li><time>${e.ago} ago</time> ${e.txt}</li>`).join('');
+    return `${d.helpers ? `<p class="gp-note">${d.helpers} fighters from an allied group are helping.</p>` : ''}
+      <h4>Neighbours</h4>${rels ? `<ul class="gp-rels">${rels}</ul>` : '<p class="gp-note">No dealings with other groups yet.</p>'}
+      <div class="gp-grid">${'<div><span>Trades</span><b>' + so.trades + '</b></div><div><span>Raids / raided</span><b>' + so.raids + ' / ' + so.raided + '</b></div>'}</div>
+      ${evs ? `<h4>Recent</h4><ul class="gp-ev">${evs}</ul>` : ''}`;
+  }
+  socPeople(d) {
+    const so = d.soc; if (!so) return '';
+    const stars = (v) => '●'.repeat(Math.max(1, Math.round(v * 3))) + '○'.repeat(3 - Math.max(1, Math.round(v * 3)));
+    const who = (p) => `<li><b>${p.name}</b>${p.role ? ` <i class="gp-role">${p.role}</i>` : ''} <span class="gp-stars" title="skill">${stars(p.lvl)}</span>
+      <small>${p.job}${p.trait ? ' · ' + p.trait : ''}${p.kin ? ' · ' + p.kin : ''}${p.out ? ' · out' : ''}${p.grieving ? ' · grieving' : ''}</small></li>`;
+    const lead = so.leader ? who(so.leader) : '<li class="gp-none">No one in charge</li>';
+    const mem = so.members.slice(0, 7).map(who).join('');
+    const fallen = so.fallen.map((p) => `<li class="gp-dead">† <b>${p.name}</b>${p.role ? ` (${p.role})` : ''} <small>${p.cause}</small></li>`).join('');
+    return `<h4>Who's who${so.raider ? ' <i class="gp-role raid">raiders</i>' : ''}</h4>
+      <div class="gp-mood k"><span>Cohesion</span><i><b style="width:${Math.round(so.coh * 100)}%"></b></i><em>${so.coh > 0.7 ? 'close-knit' : so.coh > 0.45 ? 'pulling together' : so.coh > 0.25 ? 'strained' : 'falling apart'}</em></div>
+      <ul class="gp-people">${lead}${mem}${fallen}</ul>`;
   }
 
   selectTool(id) {
