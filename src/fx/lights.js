@@ -139,6 +139,17 @@ export class NightLights {
       const P = this.game.peds;
       for (const s of list) {
         if (n >= 24) break;
+        if (s.fixed) {
+          // carried by a helicopter: straight down ahead of it
+          if (s.off) continue;
+          _v.set(s.aimX - s.x, -s.y, s.aimZ - s.z);
+          const len = _v.length();
+          _q.setFromUnitVectors(_up, _v.clone().negate().normalize());
+          this.beams.setMatrixAt(n, new THREE.Matrix4().compose(new THREE.Vector3(s.x, s.y, s.z), _q, new THREE.Vector3(5, len, 5)));
+          this.spot.set(n, s.aimX, 0.09, s.aimZ, 12, 3 * night, 0, 1);
+          n++;
+          continue;
+        }
         s.ph += dt * s.speed;
         let tx = s.x + Math.sin(s.dir + Math.sin(s.ph) * s.arc) * s.reach, tz = s.z + Math.cos(s.dir + Math.sin(s.ph) * s.arc) * s.reach;
         s.lock = (s.lock || 0) - dt;

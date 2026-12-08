@@ -296,7 +296,7 @@ export class Military {
   outH(b) { return b.ax === 'x' ? (b.d > 0 ? Math.PI / 2 : -Math.PI / 2) : (b.d > 0 ? 0 : Math.PI); }
 
   /** walk along the roads (on the verge) to (x, z) */
-  walkTo(q, x, z) {
+  walkTo(q, x, z, o = 9) {
     const tr = this.game.traffic;
     q.path = [];
     if (Math.hypot(x - q.x, z - q.z) > 60) {
@@ -308,7 +308,6 @@ export class Military {
         for (const e of n.out) if (D[e.to.id] + e.len < nd) { nd = D[e.to.id] + e.len; nx = e; }
         if (!nx) break;
         // keep to the right-hand verge
-        const o = 9;
         q.path.push({ x: n.x + nx.rx * o, z: n.z + nx.rz * o }, { x: nx.to.x - nx.dx * 10 + nx.rx * o, z: nx.to.z - nx.dz * 10 + nx.rz * o });
         n = nx.to;
       }
