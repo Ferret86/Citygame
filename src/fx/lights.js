@@ -139,6 +139,7 @@ export class NightLights {
       const P = this.game.peds;
       for (const s of list) {
         if (n >= 24) break;
+        if (s.camp && !M.campPower) continue; // the camp generator is down
         if (s.fixed) {
           // carried by a helicopter: straight down ahead of it
           if (s.off) continue;
@@ -173,7 +174,7 @@ export class NightLights {
     }
     this.beams.count = n;
     const fl = M && M.floods;
-    if (fl && night > 0.15) for (const f of fl) { if (n >= 24) break; this.spot.set(n++, f.x, 0.08, f.z, f.r, 1.6 * night); }
+    if (fl && night > 0.15 && M.campPower) for (const f of fl) { if (n >= 24) break; this.spot.set(n++, f.x, 0.08, f.z, f.r, 1.6 * night); }
     this.beams.count = Math.min(this.beams.count, n);
     for (let i = n; i < (this.lastSpot || 0); i++) this.spot.set(i, 0, -50, 0, 0.01, 0);
     this.lastSpot = n;

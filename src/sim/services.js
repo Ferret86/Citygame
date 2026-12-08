@@ -499,10 +499,16 @@ export class Services {
       if (!this.policeOut && this.ps && (this.ps.sv.overrun || this.ps.collapsed || this.ps.intact === 0)) { this.policeOut = true; this.say('psout', 'police', `${this.ps.name} has fallen silent`, 999, true, 'bad'); }
       if (!this.fireOut && this.stationWater() <= 0 && this.engineFree === ENGINES) { this.fireOut = true; this.say('nowater', 'fire', 'The fire brigade has no water left', 999, true, 'bad'); }
       if (!this.fireOut && this.ffPool < 3 && this.engineFree === ENGINES) { this.fireOut = true; this.say('nocrew', 'fire', 'The fire brigade has no crews left', 999, true, 'bad'); }
-      this.dispatchFire();
+      // without power the station's alerting system and base radio are dead:
+      // calls come in by hand-held radio and runners, and crews roll out late
+      const SV = G.survival, fsP = !this.fs || SV.powered(this.fs), psP = !this.ps || SV.powered(this.ps);
+      this.scanN = (this.scanN || 0) + 1;
+      if (!fsP && !this.fireOut) this.say('fsdark', 'fire', `${this.fs.name} has no power: alerting by hand-held radio, expect delays`, 999, false, 'warn');
+      if (!psP && !this.policeOut) this.say('psdark', 'police', `${this.ps.name} has no power: dispatch is down to hand-held radios`, 999, false, 'warn');
+      if (fsP || this.scanN % 3 === 0) this.dispatchFire();
       // a couple of patrol cars are out on the roads from the start
       if (!this.policeOut && !this.fallback && this.patrols.filter((p) => !p.done).length < 2 && this.time > 5) { const p = this.newPatrol(this.door(this.ps)); if (p) this.release(p.c); }
-      this.dispatchPolice();
+      if (psP || this.scanN % 3 === 0) this.dispatchPolice();
       const C = this.cordon;
       if (C) { C.quiet = G.peds.countZombies(C.x, C.z, C.r + 40) ? 0 : C.quiet + 2; if (C.quiet > 30) this.liftCordon(true); }
     }

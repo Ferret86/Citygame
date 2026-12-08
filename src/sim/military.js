@@ -57,7 +57,7 @@ export class Military {
     for (const o of [...this.group.children]) { this.group.remove(o); o.geometry.dispose(); }
     const T = this.game.terrain;
     if (T) { if (!this.solid0) this.solid0 = T.solid.slice(); else T.solid.set(this.solid0); }
-    this.active = false; this.time = 0; this.deployT = Infinity; this.spawned = 0;
+    this.active = false; this.time = 0; this.deployT = Infinity; this.spawned = 0; this.campPower = false; this.genAt = null;
     this.soldiers = []; this.trucks = []; this.rises = []; this.runners = []; this.scanT = 0; this.lastToast = {};
     const C = SITES.camp, tr = this.game.traffic;
     this.camp = { stage: 0, ammo: 0, fuel: 0, x: (C.x0 + C.x1) / 2, z: (C.z0 + C.z1) / 2, gates: tr.edgesAt(C.road, C.gate), posts: [], slots: [] };
@@ -141,6 +141,27 @@ export class Military {
     this.trucks.push(c);
     this.toCamp(c);
     return c;
+  }
+
+  /**
+   * The camp has no grid: lights, radios, the field kitchen and the cold store run
+   * on its generator, ~12 l of diesel an hour out of the camp's fuel dump, for as
+   * long as there are soldiers in the camp to run it.
+   */
+  campGenerator(dt) {
+    const C = this.camp, G = this.game;
+    const manned = this.active && C.stage >= 2 && this.soldiers.some((q) => q && q.alive && q.unit === 'camp');
+    const on = manned && C.fuel > 0;
+    if (on) {
+      C.fuel = Math.max(0, C.fuel - dt * 0.6);
+      if (this.genAt && rand() < dt * 2 && G.isVisible && G.isVisible(this.genAt.x, this.genAt.z))
+        G.fx.smoke.emit(this.genAt.x, this.genAt.y, this.genAt.z, (rand() - 0.5) * 0.3, 1.4, (rand() - 0.5) * 0.3, 2.5, 0.3, 1.8, [0.2, 0.2, 0.2, 0.45], [0.5, 0.5, 0.5, 0], 0.6, 0.3);
+    }
+    if (on !== this.campPower) {
+      this.campPower = on;
+      if (on) G.ui.radio('army', 'Camp generator running: lights and radios on');
+      else if (manned) G.ui.radio('army', 'The camp generator has run dry: the camp is dark', true, 'warn');
+    }
   }
 
   gateFor(c) {
@@ -337,7 +358,7 @@ export class Military {
     this.solid(x - hx, z - hz, x + hx, z + hz);
   }
   /** a searchlight on a watchtower, sweeping the ground in direction dir */
-  light(x, z, dir) { this.searchlights.push({ x, y: GY + 8.5, z, dir, arc: 0.85, reach: 36, speed: 0.3 + rand() * 0.25, ph: rand() * 6, target: -1 }); }
+  light(x, z, dir, camp = false) { this.searchlights.push({ x, y: GY + 8.5, z, dir, arc: 0.85, reach: 36, speed: 0.3 + rand() * 0.25, ph: rand() * 6, target: -1, camp }); }
   sandbags(pb, x, z, w, d) {
     for (const [bx, bz, bw, bd] of [[x, z - d / 2, w, 0.7], [x, z + d / 2, w, 0.7], [x - w / 2, z, 0.7, d], [x + w / 2, z, 0.7, d]]) pb.box(bw, 1.1, bd, bx, GY + 0.55, bz, { color: SAND });
   }
@@ -375,6 +396,16 @@ export class Military {
       this.tent(pb, x1 - 12, C.gate + 4, 10, 16, 0, 0x6b6f4a); // command tent
       pb.box(0.12, 9, 0.12, x0 + 12, GY + 4.5, C.gate, { color: 0xd8d8d8 });
       pb.box(0.05, 1.2, 1.9, x0 + 12, GY + 8.3, C.gate + 1, { color: 0x3a6a3a });
+      // the camp's generator set (100 kVA on a trailer) beside the command tent, with its own bowser
+      const gx = x1 - 24, gz = C.gate + 14;
+      pb.box(4.2, 0.3, 2.0, gx, GY + 0.55, gz, { color: 0x2c2f31 });
+      pb.box(3.8, 1.7, 1.8, gx, GY + 1.55, gz, { color: 0x56603f });
+      pb.box(0.05, 1.0, 1.4, gx - 1.93, GY + 1.55, gz, { color: 0x2f3328 });
+      pb.box(0.14, 0.9, 0.14, gx + 1.4, GY + 2.85, gz, { color: 0x5b5551 });
+      for (const w of [-1, 1]) pb.box(0.8, 0.8, 0.25, gx - 0.6, GY + 0.4, gz + w * 1.05, { color: 0x1d1e20 });
+      pb.box(3, 1.2, 1.6, gx, GY + 0.9, gz + 3.4, { color: 0x3f4630 }); // fuel bowser
+      this.genAt = { x: gx + 1.4, y: GY + 3.3, z: gz };
+      this.solid(gx - 2.2, gz - 1.2, gx + 2.2, gz + 4.4);
       // floodlight masts over the tent lines and the vehicle yard
       for (const [fx, fz] of [[x0 + 14, C.gate - 10], [x0 + 14, C.gate + 10], [x0 + 43, C.gate], [x0 + 43, z0 + 19], [x0 + 43, z1 - 19]]) {
         pb.box(0.18, 7, 0.18, fx, GY + 3.5, fz, { color: 0x55595e });
@@ -383,7 +414,7 @@ export class Military {
       }
     } else if (stage === 3) {
       this.tower(pb, x0 + 4, z0 + 4); this.tower(pb, x1 - 4, z1 - 4);
-      this.light(x0 + 5.5, z0 + 5.5, Math.atan2(-1, -1)); this.light(x1 - 2.5, z1 - 2.5, Math.atan2(1, 1));
+      this.light(x0 + 5.5, z0 + 5.5, Math.atan2(-1, -1), true); this.light(x1 - 2.5, z1 - 2.5, Math.atan2(1, 1), true);
       for (let k = 0; k < 3; k++) pb.box(5, 1.2, 7, x1 - 8, GY + 0.6, z1 - 10 - k * 8.5, { color: 0x1d1e20 }); // fuel bladders
       for (let k = 0; k < 6; k++) pb.box(1.4, 0.8 + (k % 2) * 0.8, 1, x0 + 14 + (k % 3) * 2, GY + 0.4 + (k % 2) * 0.4, z1 - 8 - Math.floor(k / 3) * 2, { color: 0x4a5233 }); // ammo crates
       this.solid(x1 - 11, z1 - 31, x1 - 5, z1 - 6);
@@ -430,6 +461,7 @@ export class Military {
   update(dt) {
     this.time += dt;
     const G = this.game, P = G.peds, tr = G.traffic;
+    this.campGenerator(dt);
     if (this.active && this.spawned < CONVOY && this.time > this.deployT) {
       if (this.spawnTruck()) { this.spawned++; this.deployT = this.time + 5; if (this.spawned === 1) G.ui.radio('army', 'An army convoy is coming in on the south road', true); }
     }

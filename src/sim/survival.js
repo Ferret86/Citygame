@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HALF_ROAD, CITY_HALF, SPACING, BLOCK_Y, FLOOR_H } from '../config.js';
 import { rand } from '../util/rng.js';
+import { PartBuilder } from '../util/geometry.js';
 import { SITES } from '../world/outskirts.js';
 
 export const DAY = 480;            // seconds per in-game day (one person eats 1 food + 1 water per day)
@@ -8,6 +9,30 @@ const WOODLESS = ['Hospital', 'Police Station', 'Fire Station', 'Prison', 'Priso
 const BAND = HALF_ROAD + 3.3;      // walkable street + sidewalk band around each road
 const DISTRICTS = ['North-West', 'North-East', 'South-West', 'South-East'];
 const _up = new THREE.Vector3(0, 1, 0);
+// Installed standby generators (diesel, automatic transfer switch). cap: day tank in
+// fuel units (1 unit = 20 l); rate: units per day at full load (night), ~75% by day.
+// Hospital ~15 l/h, a police or fire station ~4 l/h, the prison ~12 l/h.
+const STANDBY = {
+  Hospital: { cap: 50, rate: 18, kw: 250 },
+  'Police Station': { cap: 15, rate: 5, kw: 60 },
+  'Fire Station': { cap: 15, rate: 5, kw: 60 },
+  Prison: { cap: 60, rate: 14, kw: 200 },
+  'Town Hall': { cap: 10, rate: 4, kw: 40 },
+};
+// what survivors drag into a camp: a petrol portable, run at night only and kept quiet
+const PORTABLE = { cap: 4, rate: 1.5, kw: 5, portable: true };
+
+/** a containerised diesel generator set: housing, louvres, exhaust stack, fuel tank skid */
+function gensetGeometry() {
+  const b = new PartBuilder();
+  b.box(2.8, 0.25, 1.3, 0, 0.12, 0, { color: 0x2c2f31 });            // fuel tank skid
+  b.box(2.6, 1.35, 1.15, 0, 0.92, 0, { color: 0xffffff, paint: 1 });  // canopy
+  for (let k = 0; k < 4; k++) b.box(0.04, 0.8, 0.9, -1.31, 0.95, 0, { color: 0x3a3d3f }); // louvre grille
+  b.box(0.3, 0.05, 0.6, 0.6, 1.62, 0, { color: 0x3a3d3f });           // radiator outlet
+  b.add(new THREE.CylinderGeometry(0.08, 0.08, 0.7, 8), { color: 0x6b6460, pos: [0.9, 1.95, 0] }); // exhaust
+  b.box(0.5, 0.35, 0.02, -0.4, 1.0, 0.585, { color: 0xf2c94c });       // warning plate
+  return b.build();
+}
 
 /** what a building holds when the outbreak starts, per type */
 function initialStock(b) {
@@ -78,6 +103,7 @@ export class Survival {
         flat: !b.style || b.style.roof !== 'gable',
       };
       if (b.type === 'Prison' || b.type === 'Police Station') { b.sv.maxBar = 0.8; b.sv.strength = 2; }
+      if (STANDBY[b.type]) { b.sv.gen = { ...STANDBY[b.type] }; b.sv.generator = true; b.sv.diesel = b.sv.gen.cap; }
       if (b.type === 'Apartment Slab' || b.type === 'Tower Block' || b.type === 'Apartments') b.sv.maxBar = 0.6;
     }
     // camps: big, defensible buildings spread around the city
@@ -89,7 +115,8 @@ export class Survival {
     for (const b of cand) {
       if (this.camps.length >= 5) break;
       if (this.camps.some((c) => Math.hypot(c.sv.door.x - b.sv.door.x, c.sv.door.z - b.sv.door.z) < (PRI[b.type] ? 50 : 150))) continue;
-      Object.assign(b.sv, { camp: true, everCamp: true, generator: true, fuel: b.sv.fuel + 3, ammo: b.sv.ammo + 40, maxBar: 1, strength: 3, cap: Math.max(40, b.sv.cap), food: b.sv.food + 40, water: b.sv.water + 40 });
+      if (!b.sv.gen) { b.sv.gen = { ...PORTABLE }; b.sv.diesel = 3; }
+      Object.assign(b.sv, { camp: true, everCamp: true, generator: true, fuel: b.sv.fuel + 1, ammo: b.sv.ammo + 40, maxBar: 1, strength: 3, cap: Math.max(40, b.sv.cap), food: b.sv.food + 40, water: b.sv.water + 40 });
       this.camps.push(b);
     }
     this.labels.innerHTML = '';
@@ -120,7 +147,43 @@ export class Survival {
   }
 
   cap(b) { return b.sv.cap; }
-  powered(b) { return b.sv.generator && b.sv.genOn && b.sv.fuel > 0 ? true : this.districts[b.sv.district].on; }
+  powered(b) { return b.sv.genOn && b.sv.diesel > 0 ? true : this.districts[b.sv.district].on; }
+  /** someone runs the place: survivors inside, or the station's own crews still on duty */
+  inUse(b) {
+    if (b.sv.res > 0) return true;
+    const sv = this.game.services;
+    if (sv && b === sv.fs) return !sv.fireOut;
+    if (sv && b === sv.ps) return !sv.policeOut;
+    return false;
+  }
+
+  /** standby or portable generator: refuel from cans, start when the grid is down and the place is in use */
+  generator(b, s, step, night) {
+    const G = s.gen, g = this.game, P = g.peds, grid = this.districts[s.district].on, use = this.inUse(b);
+    let dirty = false;
+    // pour cans from the store into the day tank
+    if (use && s.diesel < G.cap * 0.6 && s.fuel >= 1) { const l = Math.min(Math.floor(s.fuel), Math.ceil(G.cap - s.diesel)); s.fuel -= l; s.diesel += l; }
+    const want = !grid && use && s.diesel > 0 && this.intact(b) && !s.overrun &&
+      (G.portable ? night && !P.zombieNear(s.door.x, s.door.z, 45) : true);
+    if (want !== s.genOn) {
+      s.genOn = want; dirty = true;
+      if (!G.portable) {
+        if (want && !s.genSaid) { s.genSaid = true; g.ui.radio(b === g.services?.ps ? 'police' : b === g.services?.fs ? 'fire' : 'civil', `${b.name} is running on its emergency generator`); }
+        if (!want && use && !grid && s.diesel <= 0) g.ui.radio(b === g.services?.ps ? 'police' : b === g.services?.fs ? 'fire' : 'civil', `${b.name}: the emergency generator has run dry`, true, 'warn');
+      }
+    }
+    if (s.genOn) {
+      s.diesel = Math.max(0, s.diesel - G.rate * (night ? 1 : 0.75) * step / DAY);
+      // a diesel at full chat carries a long way: it draws the dead
+      if (!G.portable && rand() < step / 40) P.makeNoise(b.id, s.door.x, s.door.z, 32, true);
+      const cam = g.rig.target;
+      if (s.genPos && rand() < step * 2 && Math.abs(s.genPos.x - cam.x) < 220 && Math.abs(s.genPos.z - cam.z) < 220) {
+        const q = s.genPos;
+        g.fx.smoke.emit(q.x + q.ex, q.y + 1.9, q.z + q.ez, (rand() - 0.5) * 0.3, 1.2 + rand() * 0.6, (rand() - 0.5) * 0.3, 2 + rand() * 1.5, 0.25, 1.6, [0.22, 0.22, 0.22, 0.45], [0.5, 0.5, 0.5, 0], 0.6, 0.3);
+      }
+    }
+    return dirty;
+  }
   /** guards' marksmanship: the best shot in the building plus what they've learned */
   skill(b) { return Math.min(0.95, this.game.peds.bestSkill[b.id] + b.sv.xp); }
   /** fire one aimed shot (or a burst, if they're green); returns rounds used */
@@ -185,7 +248,8 @@ export class Survival {
       if (P.occH[b.id] > 0 && !b.sv.overrun) continue; // other survivors live there
       const d = Math.hypot(b.sv.door.x - sv.door.x, b.sv.door.z - sv.door.z);
       if (d > range) continue;
-      const v = b.sv.food * (sv.food < sv.water ? 1.3 : 1) + b.sv.water * (sv.water <= sv.food ? 1.3 : 1) + (sv.camp ? b.sv.ammo * 0.5 + Math.min(10, b.sv.fuel) * 4 : 0)
+      const needFuel = sv.gen && sv.diesel + sv.fuel < sv.gen.cap * 0.5 ? 6 : sv.camp ? 4 : 0;
+      const v = b.sv.food * (sv.food < sv.water ? 1.3 : 1) + b.sv.water * (sv.water <= sv.food ? 1.3 : 1) + (sv.camp ? b.sv.ammo * 0.5 : 0) + Math.min(10, b.sv.fuel) * needFuel
         + b.sv.meds * needMeds * 4 + b.sv.wood * needWood + (b.type === 'Boathouse' && sv.water < sv.res * 2 ? 15 : 0);
       if (v < 2) continue;
       const s = Math.min(v, 30) / (d + 40);
@@ -241,9 +305,10 @@ export class Survival {
     const g = this.game, P = g.peds;
     this.time += dt;
     this.updatePlant(dt);
-    if (this.outbreakT < 0) { if (P.zombies > 0) this.onOutbreak(); else return; }
+    // before the outbreak only a blackout (the power station wrecked) needs the generators
+    if (this.outbreakT < 0) { if (P.zombies > 0) this.onOutbreak(); else if (this.districts.every((d) => d.on)) return; }
     // word spreads once the outbreak is impossible to deny, or after a few hours of chaos
-    if (!this.alert && (g.stats.infected >= Math.max(40, P.count * 0.05) || this.time - this.outbreakT > DAY * 0.6)) this.raiseAlert();
+    if (!this.alert && this.outbreakT >= 0 && (g.stats.infected >= Math.max(40, P.count * 0.05) || this.time - this.outbreakT > DAY * 0.6)) this.raiseAlert();
     // the grid goes down district by district
     for (const d of this.districts) {
       if (d.on && this.time > d.failAt) { d.on = false; g.ui.radio('news', `Power is out in the ${d.name} district`, true, 'warn'); this.applyPower(); }
@@ -262,6 +327,7 @@ export class Survival {
       if (b.type === 'Boathouse') { s.food = Math.min(30, s.food + step * (C.season === 3 ? 0.008 : 0.03)); s.raw = 999; }
       else if (b.type === 'Barn' && C.growing) s.food = Math.min(90, s.food + step * 0.035);
       s.res = res; s.out = out;
+      if (s.gen && this.generator(b, s, step, night)) lifeDirty = true;
       if (!res && !out) {
         if (s.camp && s.everCamp && P.occZ[b.id] > 0 && !s.overrun && s.wasManned) { s.overrun = true; g.onCampOverrun(b); }
         if (s.occFlag !== 0) { s.occFlag = 0; lifeDirty = true; }
@@ -306,7 +372,8 @@ export class Survival {
         if (s.sick > 0) {
           s.sick = Math.min(s.sick, res);
           const sd = s.sick * step / DAY;
-          if (s.meds > 0) { s.meds = Math.max(0, s.meds - sd * 2); if (rand() < sd * 1.6) s.sick--; }
+          const ward = b.type === 'Hospital' && powered ? 2.5 : 1; // a working ward cures far more
+          if (s.meds > 0) { s.meds = Math.max(0, s.meds - sd * 2 / ward); if (rand() < sd * 1.6 * ward) s.sick--; }
           else if (rand() < sd * 0.3) s.sick--;
           else if (rand() < sd * 0.35) { s.sick--; if (P.sicken(b)) g.stats.sickDeaths++; }
         }
@@ -315,12 +382,6 @@ export class Survival {
       if (s.burning && rand() < step * 1.5 && Math.abs(s.door.x - cam.x) < 260 && Math.abs(s.door.z - cam.z) < 260) {
         const cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2, gr = 0.5 + rand() * 0.15;
         g.fx.smoke.emit(cx + (rand() - 0.5), b.max.y + 0.5, cz + (rand() - 0.5), 0.5 + rand() * 0.3, 1 + rand() * 0.6, rand() * 0.3, 5 + rand() * 3, 0.8, 4.5, [gr, gr, gr, 0.35], [gr * 1.4, gr * 1.4, gr * 1.4, 0], 0.4, 0.5);
-      }
-      // generator: only at night, and never with the dead close enough to hear it
-      if (s.generator) {
-        const want = night && s.fuel > 0 && !this.districts[s.district].on && !P.zombieNear(s.door.x, s.door.z, 45);
-        if (want !== s.genOn) { s.genOn = want; lifeDirty = true; }
-        if (s.genOn) s.fuel = Math.max(0, s.fuel - step / DAY);
       }
       // fortify
       if (s.barricade < s.maxBar) s.barricade = Math.min(s.maxBar, s.barricade + res * step * 0.0025);
@@ -369,7 +430,7 @@ export class Survival {
         }
       } else s.firing = false;
       // --- noise: the generator hums; windows are blacked out, but a chink of light can slip
-      if (s.genOn && rand() < step / 90) P.makeNoise(b.id, door.x, door.z, 25, true);
+      if (s.genOn && s.gen.portable && rand() < step / 90) P.makeNoise(b.id, door.x, door.z, 25, true);
       if (night && powered && rand() < step / 300) P.makeNoise(b.id, door.x, door.z, 35, true);
     }
     if (lifeDirty) this.applyPower();
@@ -414,7 +475,7 @@ export class Survival {
     const g = this.game;
     if (!this.gear) {
       const mk = (geo, color, n) => {
-        const m = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }), n);
+        const m = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, vertexColors: !!geo.attributes.color }), n);
         m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
         m.castShadow = true; m.receiveShadow = true; m.count = 0; g.scene.add(m); m.userData.base = new THREE.Color(color);
         return m;
@@ -423,6 +484,7 @@ export class Survival {
         barrel: mk(new THREE.CylinderGeometry(0.45, 0.45, 1.1, 10).translate(0, 0.55, 0), 0x3f78b8, 1200),
         bed: mk(new THREE.BoxGeometry(1, 0.3, 1).translate(0, 0.15, 0), 0x6b4a2e, 1200),
         plant: mk(new THREE.BoxGeometry(0.75, 0.6, 0.85).translate(0, 0.3, 0), 0x5fae3a, 1200),
+        genset: mk(gensetGeometry(), 0x5b6450, 64),
       };
     }
     const { barrel, bed, plant } = this.gear, m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), c = new THREE.Color();
@@ -457,6 +519,31 @@ export class Survival {
         q.identity();
       }
     }
+    // generator sets: on the roof of flat-roofed buildings, in the yard behind the others
+    const { genset } = this.gear;
+    let nG = 0;
+    for (const b of g.buildings.list) {
+      const s = b.sv;
+      if (!s.gen || !this.intact(b) || nG >= 64) { if (s.gen) s.genPos = null; continue; }
+      const cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2;
+      let x, y, z, rot = 0;
+      if (s.flat) {
+        // the corner cell away from the door, on top of whatever height it has there
+        const ix = s.door.x > cx ? Math.min(1, b.nx - 1) : Math.max(0, b.nx - 2), iz = s.door.z > cz ? Math.min(1, b.nz - 1) : Math.max(0, b.nz - 2);
+        x = b.x0 + (ix + 0.5) * 3; z = b.z0 + (iz + 0.5) * 3; y = BLOCK_Y + b.heights[ix + iz * b.nx] * FLOOR_H + 0.25;
+        if (!b.heights[ix + iz * b.nx]) { x = cx; z = cz; y = b.max.y - 2.7; }
+      } else {
+        const dx = cx - s.door.x, dz = cz - s.door.z, d = Math.hypot(dx, dz) || 1;
+        const half = Math.abs(dx) > Math.abs(dz) ? (b.max.x - b.min.x) / 2 : (b.max.z - b.min.z) / 2;
+        x = cx + dx / d * (half + 1.6) - dz / d * 3; z = cz + dz / d * (half + 1.6) + dx / d * 3; y = g.rubble.get(x, z); rot = Math.atan2(dx, dz) + Math.PI / 2;
+      }
+      const k = s.gen.portable ? 0.45 : s.gen.kw >= 200 ? 1.35 : 1;
+      q.setFromAxisAngle(_up, rot);
+      m.compose(v.set(x, y, z), q, sc.set(k, k, k)); genset.setMatrixAt(nG, m); genset.setColorAt(nG, genset.userData.base); nG++;
+      s.genPos = { x, y: y + (k - 1) * 1.6, z, ex: Math.cos(rot) * 0.9 * k, ez: -Math.sin(rot) * 0.9 * k };
+    }
+    q.identity();
+    genset.count = nG; genset.instanceMatrix.needsUpdate = true; if (genset.instanceColor) genset.instanceColor.needsUpdate = true;
     barrel.count = nb; bed.count = ng; plant.count = ng;
     barrel.instanceMatrix.needsUpdate = true; bed.instanceMatrix.needsUpdate = true; plant.instanceMatrix.needsUpdate = true;
     if (plant.instanceColor) plant.instanceColor.needsUpdate = true;
@@ -497,13 +584,16 @@ export class Survival {
       el.style.transform = `translate(${((v.x + 1) / 2) * W}px, ${((1 - v.y) / 2) * H}px) translate(-50%, -100%)`;
       el.querySelector('b').textContent = s.overrun ? `${c.name} · overrun` : `Camp ${c.name}`;
       el.querySelector('.cl-pop').textContent = `${s.res} inside${s.out ? ` · ${s.out} out` : ''} · ${Math.round(s.ammo)} rds, ${this.rank(c)}` + (s.firing ? ' · firing!' : '');
-      el.querySelector('.cl-pw').textContent = this.districts[s.district].on ? '⚡ grid' : s.genOn ? '⚡ generator' : s.fuel > 0 ? 'generator off' : 'no fuel';
+      el.querySelector('.cl-pw').textContent = this.districts[s.district].on ? '⚡ grid' : s.genOn ? `⚡ generator ${this.genHours(s)}` : s.diesel > 0 ? 'generator off' : 'no fuel';
       const days = (q) => Math.min(100, (q / Math.max(1, s.res)) * 25);
       el.querySelector('.f span').style.width = days(s.food) + '%';
       el.querySelector('.w span').style.width = days(s.water) + '%';
       el.querySelector('.d span').style.width = (s.barricade / s.maxBar) * 100 + '%';
     }
   }
+
+  /** hours of running time left in the tank (and the cans) */
+  genHours(s) { const h = ((s.diesel + s.fuel) / s.gen.rate) * 24; return h >= 48 ? `${Math.round(h / 24)} d` : `${Math.max(0, Math.round(h))} h`; }
 
   rank(b) { const k = this.skill(b); return k > 0.65 ? 'veteran' : k > 0.35 ? 'trained' : 'rookie'; }
 
@@ -519,7 +609,8 @@ export class Survival {
     if (s.meds >= 1) parts.push(`Meds ${Math.round(s.meds)}`);
     if (s.wood >= 1) parts.push(`Wood ${Math.round(s.wood)}`);
     if (s.ammo >= 1) parts.push(`Ammo ${Math.round(s.ammo)}`);
-    parts.push(this.powered(b) ? 'Power on' : 'No power');
+    parts.push(this.powered(b) ? (s.genOn ? 'Generator power' : 'Power on') : 'No power');
+    if (s.gen && !s.gen.portable) parts.push(`Standby generator ${s.gen.kw} kW, ${Math.round((s.diesel + s.fuel) * 20)} l diesel (${this.genHours(s)})`);
     if (this.outbreakT >= 0 && !s.well) parts.push(dist.water ? 'Taps on' : 'Taps dry');
     const gear = [];
     if (s.collector) gear.push('rain barrels');
