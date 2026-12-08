@@ -394,6 +394,7 @@ export class Pedestrians {
     while (h >= 0 && !(this.zom[h] === HUMAN && this.home[h] === b.id && this.state[h] === HIDE)) h = this.nextH[h];
     if (h < 0) return false;
     this.zom[h] = BITTEN; this.knock[h] = 20 + rand() * 30; this.infected++;
+    if (this.game.groups) this.game.groups.loss(b.id, false);
     return true;
   }
   travelTarget(i) { return this.task[i] === T_RETURN ? this.home[i] : this.dest[i]; }
@@ -493,6 +494,7 @@ export class Pedestrians {
     if (rand() < 0.45 + this.skill[mate] * 0.3) {
       this.kill(z, (this.x[z] - this.x[mate]) * 0.8, (this.z[z] - this.z[mate]) * 0.8, 0.5);
       this.game.stats.melee++; this.game.stats.rescues = (this.game.stats.rescues || 0) + 1;
+      if (this.game.groups) this.game.groups.saved(this.home[h]);
       this.panic[h] = Math.max(this.panic[h], 3); this.fx[h] = this.x[z]; this.fz[h] = this.z[z];
       return true;
     }
@@ -598,6 +600,7 @@ export class Pedestrians {
     this.kvx[h] = this.vx[h] * 0.3; this.kvz[h] = this.vz[h] * 0.3;
     this.zt[z] = 1.5 + rand(); this.tgt[z] = -1;
     this.infected++;
+    if (this.home[h] >= 0 && this.game.groups) this.game.groups.loss(this.home[h], true);
     this.game.onBite(this.x[h], this.z[h]);
   }
 

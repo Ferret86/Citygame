@@ -247,7 +247,9 @@ export class Survival {
       const sup = Math.min(b.sv.food, b.sv.water * 1.5);
       // safety in numbers: an organised group, better still one behind a wall
       const gr = b.sv.grp, gs = gr ? Math.min(30, (b.sv.res + b.sv.out) * 2) + (gr.comp ? 25 + gr.comp.stage * 15 : 0) : 0;
-      const s = (b.sv.camp ? 120 : 0) + Math.min(40, sup) - d * 0.6 + b.sv.barricade * 30 + gs;
+      // word gets around: a group that is falling apart is no refuge
+      const mood = gr && gr.mood ? (gr.mood.content + gr.mood.hope - gr.mood.fear - 0.5) * 40 : 0;
+      const s = (b.sv.camp ? 120 : 0) + Math.min(40, sup) - d * 0.6 + b.sv.barricade * 30 + gs + mood;
       if (s > bs) { bs = s; best = b; }
     }
     return best;

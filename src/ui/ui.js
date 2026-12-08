@@ -138,6 +138,12 @@ export class UI {
     this.missions.querySelector('.m-head').onclick = () => this.missions.classList.toggle('collapsed');
     if (innerWidth < 700) this.missions.classList.add('collapsed');
 
+    // survivor group panel (inspect click on a group's building)
+    this.gp = this.el(`<div class="panel grp-panel hidden"></div>`);
+    r.appendChild(this.gp);
+    this.gp.onclick = (e) => { if (e.target.closest('.gp-x')) this.closeGroup(); };
+    addEventListener('keydown', (e) => { if (e.code === 'Escape') this.closeGroup(); });
+
     // toolbar
     this.toolbar = this.el(`<div class="panel toolbar"></div>`);
     TOOLS.forEach((t, i) => {
@@ -178,8 +184,50 @@ export class UI {
   showHelp(on) { this.helpEl.classList.toggle('show', on); }
   toggleSettings() { this.settings.classList.toggle('hidden'); this.hourSlider.value = this.g.env.hour; }
 
+  /** inspect click on building b: open the group panel if it belongs to a group */
+  inspect(b) {
+    if (this.g.groups.select(b)) { this.gp.classList.remove('hidden'); this.missions.classList.add('gp-hide'); this.renderGroup(); }
+    else this.closeGroup();
+  }
+  closeGroup() {
+    this.g.groups.select(null);
+    this.gp.classList.add('hidden'); this.missions.classList.remove('gp-hide');
+  }
+  renderGroup() {
+    const d = this.g.groups.info();
+    if (!d) { this.closeGroup(); return; }
+    const pct = (v) => Math.round(v * 100);
+    const bar = (cls, label, v, word) => `<div class="gp-mood ${cls}"><span>${label}</span><i><b style="width:${pct(v)}%"></b></i><em>${word}</em></div>`;
+    const row = (k, v, bad, wide) => `<div class="${bad ? 'bad' : ''}${wide ? ' wide' : ''}"><span>${k}</span><b>${v}</b></div>`;
+    const why = d.reasons.map((r) => `<li class="${r.w >= 0 ? 'pos' : 'neg'}">${r.w >= 0 ? '+' : '−'} ${r.txt}</li>`).join('');
+    this.gp.innerHTML = `<div class="gp-head"><b>${d.name}</b><button class="gp-x" title="Close (Esc)">×</button></div>
+      <small>${d.home} · ${d.type} · integrity ${d.integ}%${d.picked ? ` · selected: ${d.picked}` : ''}</small>
+      <p class="gp-line">${d.line}</p>
+      ${bar('f', 'Fear', d.fear, d.fearW)}${bar('c', 'Contentment', d.content, d.contentW)}${bar('h', 'Hope', d.hope, d.hopeW)}
+      <ul class="gp-why">${why}</ul>
+      <h4>People</h4>
+      <div class="gp-grid">${row('Members', `${d.people} · ${d.out} out`)}${row('Sick', d.sick, d.sick > 0)}
+        ${row('Together for', d.age)}${row('Temperament', d.grit)}
+        ${row('Lost', d.losses, d.losses > 0)}${row('Joined / left', `${d.joined} / ${d.left}`)}
+        ${row('Dead put down', d.kills)}${row('Saved from bites', d.saves)}
+        ${row('Space', `${d.people} / ${d.cap}`, d.people > d.cap)}${row('Work rate', d.eff + '%', d.eff < 70)}
+        ${row('Out building', d.crew)}${row('Out scavenging', d.salv)}</div>
+      <h4>Supplies</h4>
+      <div class="gp-grid">${row('Food', d.food, d.foodLow)}${row('Water', d.water, d.waterLow)}
+        ${row('Medicine', d.meds, d.sick > 0 && d.meds < 1)}${row('Ammunition', d.ammo, d.ammo < d.people * 0.5)}
+        ${row('Fuel cans', d.fuel)}${row('Firewood', d.wood)}
+        ${row('Power', d.power)}${row('Water source', d.collector ? 'rain barrels' : d.water === 'own well' ? 'well' : '—')}
+        ${row('Gardens', d.garden ? 'growing' : 'none')}${row('Building material', `${d.junk} junk · ${d.timber} timber · ${d.stone} stone`, false, true)}</div>
+      <h4>Defences</h4>
+      <div class="gp-grid">${row('Perimeter', d.wall)}${row('Wall condition', d.wallHp == null ? '—' : d.wallHp + '%', d.wallHp != null && d.wallHp < 50)}
+        ${row('Barricade', d.barricade + '%')}${row('Towers', d.towers)}${row('Dead nearby', d.threat, d.threat >= 5)}
+        ${row('Area', `${d.area} m²${d.perim ? ` · ${d.perim} m of wall` : ''}`, false, true)}</div>
+      ${d.pref === 'country' ? '<p class="gp-note">They would rather be out of town.</p>' : ''}`;
+  }
+
   selectTool(id) {
     const t = TOOLS.find((x) => x.id === id);
+    if (id !== 'inspect') this.closeGroup();
     this.g.setTool(id);
     if (t.action) return;
     this.toolbar.querySelectorAll('.tool').forEach((b) => b.classList.toggle('active', b.dataset.tool === id));
@@ -255,6 +303,7 @@ export class UI {
 
     if (this.acc < 0.2) return;
     this.acc = 0;
+    if (!this.gp.classList.contains('hidden') && (this.gpT = (this.gpT || 0) + 1) % 3 === 0) this.renderGroup();
     // clock
     const hr = g.env.hour, hh = Math.floor(hr), mm = Math.floor((hr - hh) * 60);
     this.clockEl.textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;

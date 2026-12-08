@@ -351,7 +351,7 @@ export class Game {
 
   useTool(pick) {
     const t = this.tool;
-    if (!pick) return;
+    if (!pick) { if (t === 'inspect') this.ui.closeGroup(); return; }
     const p = pick.point;
     if (t === 'charge') this.explode(p, 5, 14);
     else if (t === 'missile') this.launch(p, 'missile');
@@ -362,6 +362,7 @@ export class Game {
     } else if (t === 'quake') this.startQuake(p);
     else if (t === 'fire') this.fire.incendiary(p);
     else if (t === 'zombie') this.releaseZombie(p);
+    else if (t === 'inspect') this.ui.inspect(pick.building);
   }
 
   launch(target, kind) {

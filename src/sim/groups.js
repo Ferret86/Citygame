@@ -3,6 +3,7 @@ import { CITY_HALF, SPACING, HALF_ROAD, BLOCK_Y, FLOOR_H, CELL } from '../config
 import { rand } from '../util/rng.js';
 import { PartBuilder } from '../util/geometry.js';
 import { K } from '../world/ground.js';
+import { initMood, assess, moodLine, fearWord, contentWord, hopeWord } from './morale.js';
 
 const DAY = 480;
 const BAND = HALF_ROAD + 3.3;      // street + sidewalk band around each road
@@ -161,6 +162,15 @@ export class Groups {
     this.planks = new THREE.InstancedMesh(new THREE.BoxGeometry(2.5, 0.24, 0.05), new THREE.MeshStandardMaterial({ color: 0x8a6a46, roughness: 0.95 }), 12000);
     this.planks.castShadow = true; this.planks.frustumCulled = false; this.planks.count = 0;
     scene.add(this.planks);
+    // selection highlight: a tinted ground area, a glowing edge and the home building's outline
+    this.hl = new THREE.Group(); this.hl.visible = false; scene.add(this.hl);
+    const hm = (c, o) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    this.hlArea = new THREE.Mesh(new THREE.BufferGeometry(), hm(0xffb347, 0.16));
+    this.hlEdge = new THREE.Mesh(new THREE.BufferGeometry(), hm(0xffc35a, 0.85));
+    this.hlBox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9, depthTest: false }));
+    this.hlArea.renderOrder = 2; this.hlEdge.renderOrder = 3; this.hlBox.renderOrder = 4;
+    this.hl.add(this.hlArea, this.hlEdge, this.hlBox);
+    this.sel = null; this.selKey = '';
     this.labels = document.createElement('div');
     this.labels.className = 'camp-labels';
     document.getElementById('hud').appendChild(this.labels);
@@ -170,6 +180,7 @@ export class Groups {
   reset() {
     this.list = []; this.comps = []; this.time = 0; this.thinkT = 0; this.defT = 0; this.plankT = 0; this.nextId = 1;
     this.dirty = true; this.plankKey = '';
+    this.sel = null; this.selKey = ''; if (this.hl) this.hl.visible = false;
     this.labels.innerHTML = '';
     for (const b of this.game.buildings.list) if (b.sv) { b.sv.grp = null; b.sv.reinf = 0; }
     for (const M of Object.values(this.mesh)) M.count = 0;
@@ -197,6 +208,7 @@ export class Groups {
       // some would rather get out of the city: wood, wells, fields and fewer of the dead
       pref: rural ? 'country' : rand() < 0.35 ? 'country' : 'town', label: null,
     };
+    initMood(g, rand);
     b.sv.grp = g; this.list.push(g);
     return g;
   }
@@ -205,6 +217,7 @@ export class Groups {
   update(dt) {
     const G = this.game;
     this.time += dt;
+    this.drawSelection();
     if (!G.started || !this.S.alert) { if (this.dirty) this.draw(); return; }
     if ((this.defT -= dt) <= 0) { this.defT = 0.5; for (const c of this.comps) this.defend(c, 0.5); }
     if ((this.thinkT -= dt) <= 0) { this.thinkT = 2; this.think(); }
@@ -230,13 +243,86 @@ export class Groups {
     }
     for (const g of [...this.list]) {
       if (g.home.sv.grp !== g) continue;
+      assess(this, g, 2);
+      if (this.consequences(g)) continue;
       const n = this.size(g);
       if (n <= 3 && this.merge(g)) continue;
       if (g.pref === 'country' && this.relocate(g)) continue;
       this.fortify(g);
       if (g.comp) this.work(g);
-      else if (n >= 4 && this.time - g.founded > 30 && this.time > g.noCompT && this.S.intact(g.home) && !g.home.sv.overrun) this.plan(g);
+      else if (n >= 4 && g.mood.hope > 0.15 && this.time - g.founded > 30 && this.time > g.noCompT && this.S.intact(g.home) && !g.home.sv.overrun) this.plan(g);
     }
+  }
+
+  /** the people of g who are at home and free to go somewhere */
+  homeFolk(g) {
+    const P = this.P, b = g.home, out = [];
+    let h = P.headH[b.id];
+    while (h >= 0) { const nx = P.nextH[h]; if (P.zom[h] === HUMAN && P.home[h] === b.id && P.state[h] === HIDE && !P.task[h]) out.push(h); h = nx; }
+    return out;
+  }
+
+  /** what the mood does to the group: screams in panic, quarrels, people walking out */
+  consequences(g) {
+    const P = this.P, b = g.home, s = b.sv, m = g.mood, n = this.size(g), d = s.door;
+    // panic: someone loses it, and the dead hear
+    if (m.fear > 0.78 && s.res && rand() < (m.fear - 0.7) * 0.8) {
+      P.makeNoise(b.id, d.x, d.z, 55, true);
+      if (this.game.isVisible(d.x, d.z)) this.say(g, 'panic', `Screaming from ${b.name}: the ${g.name} group is panicking`, false, 'warn');
+    }
+    if (this.night() || P.zombieNear(d.x, d.z, 30)) return false;
+    // given up: a few walk out to a group that seems to be doing better, or anywhere
+    if (m.hope < 0.2 && m.content < 0.32) g.lowT += 2; else g.lowT = Math.max(0, g.lowT - 1);
+    if (g.lowT > 90 && n >= 2 && rand() < 0.06) {
+      const folk = this.homeFolk(g);
+      const k = Math.min(folk.length, 1 + ((rand() * Math.max(1, n / 4)) | 0));
+      let best = null, bs = (m.content + m.hope - m.fear) + 0.25;
+      for (const h of this.list) {
+        if (h === g || h.home.sv.overrun) continue;
+        const hs = h.home.sv, dd = Math.hypot(hs.door.x - d.x, hs.door.z - d.z);
+        if (dd > 500 || this.P.occH[h.home.id] + k > hs.cap) continue;
+        const sc = h.mood.content + h.mood.hope - h.mood.fear - dd / 2000;
+        if (sc > bs) { bs = sc; best = h; }
+      }
+      const t = best ? best.home : this.S.pickShelter(d.x, d.z, b.id);
+      if (t && k > 0) {
+        for (let j = 0; j < k; j++) { const i = folk[j]; P.carryF[i] = Math.min(2, s.food / n); s.food -= P.carryF[i]; P.moveTo(i, t); }
+        g.left += k; g.lowT = 40;
+        if (best) { best.joined += k; best.recentJoin = this.time; }
+        this.say(g, 'desert', best ? `${k} of the ${g.name} group have given up on ${b.name} and gone over to the ${best.name} group`
+          : `${k} of the ${g.name} group have given up and left ${b.name}`, false, 'warn');
+        return true;
+      }
+    }
+    // quarrels over food and space: a faction splits off and finds its own place
+    const crowd = n / Math.max(3, s.cap);
+    if (n >= 8 && m.content < 0.22 && (crowd > 1.05 || g.foodD < 1.5) && rand() < 0.025 * (1.5 - m.hope)) {
+      const folk = this.homeFolk(g), k = Math.min(folk.length, Math.round(n * (0.25 + rand() * 0.2)));
+      const t = this.S.pickShelter(d.x, d.z, b.id);
+      if (t && k >= 2) {
+        const share = s.food * k / n;
+        for (let j = 0; j < k; j++) { const i = folk[j]; P.carryF[i] = Math.min(4, share / k); P.moveTo(i, t); }
+        s.food = Math.max(0, s.food - share);
+        g.left += k; g.shock += 0.15; g.grief += 0.05;
+        this.say(g, 'split', `Quarrel over ${g.foodD < 1.5 ? 'food' : 'space'} at ${b.name}: ${k} people split from the ${g.name} group`, false, 'warn');
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** someone of building bid died (bitten, or of illness) */
+  loss(bid, bitten) {
+    const b = this.game.buildings.list[bid], g = b && b.sv && b.sv.grp;
+    if (!g || !g.mood) return;
+    const n = Math.max(1, this.size(g));
+    g.losses++; g.lossLog.push(this.time);
+    g.grief = Math.min(1.5, g.grief + Math.min(0.6, 1.2 / n + 0.08));
+    if (bitten) g.shock = Math.min(1, g.shock + 0.25);
+  }
+  saved(bid) {
+    const b = this.game.buildings.list[bid], g = b && b.sv && b.sv.grp;
+    if (g && g.mood) { g.saves++; g.success += 0.05; }
   }
 
   dissolve(g) {
@@ -281,18 +367,21 @@ export class Groups {
       const d = Math.hypot(hs.door.x - d0.x, hs.door.z - d0.z);
       if (d > (rural ? 320 : 170)) continue;
       if (P.occH[hb.id] + n > hs.cap) continue;
+      // nobody joins a group that is starving or has given up
+      if (h.mood && (h.foodD < 1 || h.mood.content + h.mood.hope < 0.45)) continue;
       const hn = this.size(h);
       const strong = hn >= 4 || hs.camp || h.comp;
       // two small households: the one in the poorer building moves to the better one
       const better = hs.cap * 0.5 + Math.min(40, hs.food + hs.water) * 0.5 + hs.barricade * 20 > s.cap * 0.5 + Math.min(40, s.food + s.water) * 0.5 + s.barricade * 20;
       if (!strong && (hn < n || !better || d > 120)) continue;
-      const sc = hn * 2 + (h.comp ? 30 + 15 * h.comp.stage : 0) + (hs.camp ? 40 : 0) - d * 0.15;
+      const sc = hn * 2 + (h.comp ? 30 + 15 * h.comp.stage : 0) + (hs.camp ? 40 : 0) - d * 0.15 + (h.mood.content + h.mood.hope - h.mood.fear) * 15;
       if (sc > bs && !P.zombieNear(hs.door.x, hs.door.z, 25)) { bs = sc; best = h; }
     }
     if (!best) return false;
     const moved = this.moveAll(b, best.home);
     if (!moved) return false;
     g.lastMove = best.lastMove = this.time;
+    best.joined += moved; best.recentJoin = this.time; best.success += 0.04 * moved;
     if (moved >= 2 || this.game.isVisible(d0.x, d0.z)) this.say(best, 'join' + g.id, `${moved} survivor${moved > 1 ? 's' : ''} from ${b.name} join the ${best.name} group at ${best.home.name}`);
     return true;
   }
@@ -507,7 +596,7 @@ export class Groups {
       if (!behind) {
         c.stage++;
         if (c.stage > (c.best || 0)) {
-          c.best = c.stage;
+          c.best = c.stage; g.success += 0.35;
           const what = { 1: 'barricade', 2: 'palisade', 3: 'wall' }[c.stage];
           this.say(g, 'stage' + c.stage, `The ${g.name} group has closed its ${what} around ${b.name}`, true, 'info');
         }
@@ -574,7 +663,7 @@ export class Groups {
       return true; // walk over to it
     }
     seg.busy = this.time + 5;
-    const nd = this.need(c, seg), skill = 0.8 + P.skill[i] * 0.3;
+    const nd = this.need(c, seg), skill = (0.8 + P.skill[i] * 0.3) * (c.g.eff || 1);
     if (seg.stage > 0 && seg.hp < seg.maxHp) {
       // repairs
       const k = dt * skill / ((seg.kind === 'earth' ? EARTH.work : STAGE[seg.stage].work) * seg.len * 0.5);
@@ -697,6 +786,8 @@ export class Groups {
       amt = 4; P.carryWd[i] = 1.5; // the branches make firewood
     }
     P.carryMt[i] = Math.max(0, amt); P.carryK[i] = MAT.indexOf(t.kind);
+    const hg = P.home[i] >= 0 && G.buildings.list[P.home[i]].sv.grp;
+    if (hg) { hg.hauls++; hg.success += 0.03; }
   }
 
   /** sounds of the work, called while the party member is at it */
@@ -758,6 +849,7 @@ export class Groups {
     seg.stage = 0; seg.prog = 0; seg.hp = 0; seg.maxHp = 0; seg.kind = null; seg.kind1 = null; seg.kind3 = null; seg.hurt = false;
     c.stage = Math.min(c.stage, 0);
     this.dirty = true;
+    if (c.g) c.g.shock = Math.min(1, c.g.shock + 0.5);
     if (c.g && this.time - c.breachT > 30) {
       c.breachT = this.time;
       this.say(c.g, 'breach', blast ? `The wall around ${c.g.home.name} has been blown open` : `The dead have broken through the wall around ${c.g.home.name}`, true, 'bad');
@@ -766,6 +858,12 @@ export class Groups {
 
   /** explosions tear holes in the wall */
   blast(center, radius, power) {
+    // a blast nearby rattles everyone who hears it
+    for (const g of this.list) {
+      if (!g.mood) continue;
+      const d = Math.hypot(g.home.sv.door.x - center.x, g.home.sv.door.z - center.z);
+      if (d < 250) g.shock = Math.min(1, g.shock + 0.35 * (1 - d / 250) * Math.min(1, power / 10));
+    }
     for (const c of this.comps) {
       if (!this.inRect(c.r, center.x, center.z, radius + 4)) continue;
       for (const s of c.segs) {
@@ -795,20 +893,128 @@ export class Groups {
       if (z < 0) continue;
       const n = P.countZombies(ox, oz, 14);
       // quiet work first: a spear through the palisade, a crowbar over the junk
-      const reach = seg.stage >= 2 ? 0.5 : seg.stage === 1 ? 0.3 : 0.15;
-      if (rand() < step * Math.min(0.6, s.res * 0.05) * reach * 2) { P.kill(z, 0, 0, 0); G.stats.melee++; continue; }
+      // frightened people hang back from the wall and fire too early, and wide
+      const reach = seg.stage >= 2 ? 0.5 : seg.stage === 1 ? 0.3 : 0.15, fear = g.mood.fear, nerve = 1.2 - fear * 0.6;
+      if (rand() < step * Math.min(0.6, s.res * 0.05) * reach * 2 * nerve) { P.kill(z, 0, 0, 0); G.stats.melee++; g.kills++; continue; }
       // guns when the wall is about to go or there are too many
-      if ((n >= 5 || seg.hp < seg.maxHp * 0.35) && s.ammo > 0 && fired < 2) {
-        const sk = Math.min(0.95, S.skill(b) + (seg.stage >= 3 ? 0.15 : 0) + (towers ? 0.05 : 0));
+      if ((n >= (fear > 0.65 ? 2 : 5) || seg.hp < seg.maxHp * 0.35) && s.ammo > 0 && fired < 2) {
+        const sk = Math.min(0.95, S.skill(b) + (seg.stage >= 3 ? 0.15 : 0) + (towers ? 0.05 : 0)) * (1 - Math.max(0, fear - 0.5) * 0.6);
         S.fire(b, sk);
         const hit = rand() < 0.35 + 0.55 * sk;
         const from = { x: seg.mx - seg.nx * 0.8, z: seg.mz - seg.nz * 0.8 };
         G.onGunshot(b, from, P.x[z], P.z[z], hit);
-        if (hit) P.shoot(z, from.x, from.z);
+        if (hit) { P.shoot(z, from.x, from.z); g.kills++; }
         P.makeNoise(b.id, from.x, from.z, 70, true);
         fired++;
       }
     }
+  }
+
+  // ------------------------------------------------------------------ selection
+  /** the group a building belongs to: its home, or a building inside its compound */
+  groupOf(b) {
+    if (!b || !b.sv) return null;
+    if (b.sv.grp && b.sv.grp.home === b) return b.sv.grp;
+    const x = (b.min.x + b.max.x) / 2, z = (b.min.z + b.max.z) / 2;
+    const c = this.comps.find((o) => o.g && this.inRect(o.r, x, z));
+    return c ? c.g : null;
+  }
+  /** inspect click: select the group of building b (or clear the selection) */
+  select(b) {
+    const g = this.groupOf(b);
+    this.sel = g ? { g, b } : null; this.selKey = '';
+    return !!g;
+  }
+  /** the area a group holds: its compound, or the house and a little ground round it */
+  areaOf(g) {
+    if (g.comp) return g.comp.r;
+    const b = g.home;
+    return { x0: b.min.x - 2.5, x1: b.max.x + 2.5, z0: b.min.z - 2.5, z1: b.max.z + 2.5 };
+  }
+  drawSelection() {
+    const sel = this.sel;
+    if (sel && (!this.list.includes(sel.g))) this.sel = null;
+    if (!this.sel) { this.hl.visible = false; return; }
+    const g = sel.g, r = this.areaOf(g), b = g.home, rub = this.game.rubble;
+    const key = `${g.id}:${r.x0.toFixed(1)},${r.z0.toFixed(1)},${r.x1.toFixed(1)},${r.z1.toFixed(1)}:${b.id}`;
+    if (key !== this.selKey) {
+      this.selKey = key;
+      // the area, draped over the ground
+      const nx = Math.max(2, Math.ceil((r.x1 - r.x0) / 4)), nz = Math.max(2, Math.ceil((r.z1 - r.z0) / 4));
+      const pos = [], idx = [];
+      for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
+        const x = r.x0 + (r.x1 - r.x0) * i / nx, z = r.z0 + (r.z1 - r.z0) * j / nz;
+        pos.push(x, rub.get(x, z) + 0.12, z);
+      }
+      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+        const a = j * (nx + 1) + i, b2 = a + 1, c2 = a + nx + 1, d2 = c2 + 1;
+        idx.push(a, c2, b2, b2, c2, d2);
+      }
+      const ga = new THREE.BufferGeometry();
+      ga.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); ga.setIndex(idx);
+      this.hlArea.geometry.dispose(); this.hlArea.geometry = ga;
+      // a glowing band along the edge
+      const corners = [[r.x0, r.z0], [r.x1, r.z0], [r.x1, r.z1], [r.x0, r.z1]], ep = [], ei = [], W = 0.8;
+      for (let k = 0; k < 4; k++) {
+        const [ax, az] = corners[k], [bx, bz] = corners[(k + 1) % 4];
+        const len = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(len / 3));
+        const ix = -(bz - az) / len, iz = (bx - ax) / len; // inward for a clockwise ring
+        for (let q = 0; q < n; q++) {
+          const t0 = q / n, t1 = (q + 1) / n;
+          const x0 = ax + (bx - ax) * t0, z0 = az + (bz - az) * t0, x1 = ax + (bx - ax) * t1, z1 = az + (bz - az) * t1;
+          const base = ep.length / 3;
+          ep.push(x0, rub.get(x0, z0) + 0.18, z0, x1, rub.get(x1, z1) + 0.18, z1,
+            x0 + ix * W, rub.get(x0, z0) + 0.18, z0 + iz * W, x1 + ix * W, rub.get(x1, z1) + 0.18, z1 + iz * W);
+          ei.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+        }
+      }
+      const ge = new THREE.BufferGeometry();
+      ge.setAttribute('position', new THREE.Float32BufferAttribute(ep, 3)); ge.setIndex(ei);
+      this.hlEdge.geometry.dispose(); this.hlEdge.geometry = ge;
+      this.hlArea.material.side = this.hlEdge.material.side = THREE.DoubleSide;
+      this.hlBox.position.set((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2);
+      this.hlBox.scale.set(b.max.x - b.min.x + 0.6, b.max.y - b.min.y + 0.4, b.max.z - b.min.z + 0.6);
+    }
+    // tint by mood: amber normally, red while they are under attack or panicking
+    const m = g.mood, alarm = (this.time - (g.comp ? g.comp.attT : -99) < 4) || m.fear > 0.7;
+    const col = alarm ? 0xff6a4a : 0xffb347;
+    this.hlArea.material.color.setHex(col); this.hlEdge.material.color.setHex(alarm ? 0xff7a5a : 0xffc35a);
+    const pulse = 0.5 + 0.5 * Math.sin(performance.now() * (alarm ? 0.008 : 0.003));
+    this.hlArea.material.opacity = 0.16 + pulse * 0.12;
+    this.hlEdge.material.opacity = 0.55 + pulse * 0.35;
+    this.hlBox.visible = !b.collapsed;
+    this.hl.visible = true;
+  }
+
+  /** everything the group panel shows */
+  info() {
+    if (!this.sel) return null;
+    const { g, b: picked } = this.sel, b = g.home, s = b.sv, c = g.comp, m = g.mood, S = this.S, P = this.P;
+    const n = this.size(g), dist = S.districts[s.district];
+    const segs = c ? c.segs.filter((q) => !q.covered && !q.gap) : [];
+    const hp = segs.reduce((a, q) => a + q.hp, 0), mhp = segs.reduce((a, q) => a + (q.maxHp || 0), 0);
+    const r = this.areaOf(g), area = (r.x1 - r.x0) * (r.z1 - r.z0);
+    const fmtD = (d) => d >= 99 ? 'unlimited' : d >= 30 ? 'weeks' : d >= 2 ? `${Math.floor(d)} days` : d >= 1 ? '1 day' : `${Math.round(d * 24)} h`;
+    const age = (this.time - g.founded) / DAY;
+    return {
+      name: `${g.name} group`, home: b.name, picked: picked !== b ? picked.name : null, type: b.type,
+      integ: b.total ? Math.round(b.intact / b.total * 100) : 0, pref: this.inCity(s.door.x, s.door.z) ? g.pref : 'here',
+      line: moodLine(m), fear: m.fear, content: m.content, hope: m.hope,
+      fearW: fearWord(m.fear), contentW: contentWord(m.content), hopeW: hopeWord(m.hope),
+      grit: g.grit > 1.08 ? 'hardy' : g.grit < 0.92 ? 'fragile' : 'steady',
+      reasons: g.reasons, eff: Math.round((g.eff || 1) * 100),
+      people: n, inside: s.res, out: s.out, sick: s.sick, peak: g.peak || n, cap: s.cap,
+      age: age >= 1 ? `${age.toFixed(1)} days` : `${Math.max(1, Math.round(age * 24))} h`,
+      losses: g.losses, joined: g.joined, left: g.left, kills: g.kills, saves: g.saves, hauls: g.hauls,
+      crew: g.crew || 0, salv: g.salv || 0,
+      food: fmtD(g.foodD), water: s.well ? 'own well' : dist.water ? 'mains' : fmtD(g.waterD), foodLow: g.foodD < 2, waterLow: !s.well && !dist.water && g.waterD < 2,
+      meds: Math.round(s.meds), ammo: Math.round(s.ammo), fuel: Math.round(s.fuel), wood: Math.round(s.wood * 10) / 10,
+      junk: Math.round(s.junk || 0), timber: Math.round(s.timber || 0), stone: Math.round(s.stone || 0),
+      power: dist.on ? 'grid' : S.powered(b) ? `generator (${Math.round(s.diesel * 20)} L)` : s.gen ? 'generator dry' : 'none',
+      wall: this.wallText(g), wallHp: mhp ? Math.round(hp / mhp * 100) : null, barricade: Math.round(s.barricade / Math.max(0.01, s.maxBar) * 100),
+      area: Math.round(area), perim: c ? Math.round(segs.reduce((a, q) => a + q.len, 0)) : 0, towers: c ? c.towerN || 0 : 0,
+      threat: P.countZombies(s.door.x, s.door.z, 45), garden: !!s.garden, collector: !!s.collector,
+    };
   }
 
   // ------------------------------------------------------------------ drawing
@@ -843,11 +1049,13 @@ export class Groups {
       }
       // watchtowers on the corners once there is a palisade
       const open = c.segs.filter((s) => !s.covered && !s.gap).length;
+      c.towerN = 0;
       if (c.stage >= 2 && open >= 6) [[c.r.x0, c.r.z0], [c.r.x1, c.r.z0], [c.r.x1, c.r.z1], [c.r.x0, c.r.z1]].forEach(([x, z], k) => {
         // only where two real stretches of wall meet
         const a = c.sides[k].list[0], p = c.sides[(k + 3) % 4].list[c.sides[(k + 3) % 4].n - 1];
         if (a.covered || a.gap || p.covered || p.gap || a.stage < 2 || p.stage < 2) return;
         const o = this.game.tileMap(x, z); if (o && !o.collapsed) return;
+        c.towerN++;
         put('tower', x - Math.sign(x - (c.r.x0 + c.r.x1) / 2) * 1.6, rub.get(x, z), z - Math.sign(z - (c.r.z0 + c.r.z1) / 2) * 1.6, 0, 1, 1, 1, 1);
       });
       // the stockpile inside
@@ -944,6 +1152,6 @@ export class Groups {
     let g = b.sv.grp;
     if (!g) { const c = this.comps.find((o) => this.inRect(o.r, (b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2)); if (c && c.g) return `Inside the ${c.g.name} group's compound`; return ''; }
     const s = b.sv, mats = MAT.filter((k) => (s[k] || 0) >= 1).map((k) => `${k} ${Math.round(s[k])}`).join(', ');
-    return `${g.name} group · ${this.size(g)} people · ${this.wallText(g)}${g.pref === 'country' ? ' · would rather be out of town' : ''}${mats ? ' · ' + mats : ''}`;
+    return `${g.name} group · ${this.size(g)} people · ${moodLine(g.mood)} · ${this.wallText(g)}${g.pref === 'country' ? ' · would rather be out of town' : ''}${mats ? ' · ' + mats : ''}`;
   }
 }
