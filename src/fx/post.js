@@ -100,7 +100,8 @@ export class Post {
   }
   setSize(w, h) {
     this.composer.setSize(w, h);
-    const pr = this.renderer.getPixelRatio();
+    // the outline / AO pre-pass may run below screen resolution on weaker devices
+    const pr = this.renderer.getPixelRatio() * (this.normScale || 1);
     this.normalRT.setSize(Math.floor(w * pr), Math.floor(h * pr));
     this.ink.uniforms.resolution.value.set(Math.floor(w * pr), Math.floor(h * pr));
   }
@@ -127,7 +128,9 @@ export class Post {
     this.bloom.radius = 0.35;
     this.grade.uniforms.uNight.value = night;
     this.grade.uniforms.uFlash.value = flash;
-    r.shadowMap.needsUpdate = true; // shadows rendered once, in the main pass
+    // shadows rendered once, in the main pass (every other frame on low quality)
+    this.frameN = (this.frameN || 0) + 1;
+    r.shadowMap.needsUpdate = this.frameN % (this.shadowEvery || 1) === 0;
     this.composer.render();
   }
 }

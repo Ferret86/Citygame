@@ -57,7 +57,7 @@ export class Scars {
   reset() { this.data.fill(0); this.tex.needsUpdate = true; this.dirty = false; }
   update(dt) {
     this.t -= dt;
-    if (this.dirty && this.t <= 0) { this.tex.needsUpdate = true; this.dirty = false; this.t = 0.5; }
+    if (this.dirty && this.t <= 0) { this.tex.needsUpdate = true; this.dirty = false; this.t = this.every || 0.5; }
   }
 }
 

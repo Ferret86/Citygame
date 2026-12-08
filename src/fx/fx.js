@@ -10,7 +10,7 @@ const _c = new THREE.Color();
 /** GPU billboards simulated on the CPU (smoke, dust, fire, sparks). */
 class ParticleSystem {
   constructor(scene, max, additive) {
-    this.max = max; this.n = 0;
+    this.max = max; this.cap = max; this.n = 0;
     const g = new THREE.InstancedBufferGeometry();
     const base = new THREE.PlaneGeometry(1, 1);
     g.index = base.index; g.attributes.position = base.attributes.position; g.attributes.uv = base.attributes.uv;
@@ -53,7 +53,9 @@ class ParticleSystem {
     scene.add(this.mesh);
   }
   emit(x, y, z, vx, vy, vz, life, s0, s1, c0, c1, drag = 1, buoy = 0) {
-    if (this.n >= this.max) return;
+    if (this.n >= this.cap) return;
+    // on reduced quality only part of the puffs are spawned, each a little bigger
+    if (this.density < 1) { if (rand() > this.density) return; const k = 1 / Math.sqrt(this.density); s0 *= k; s1 *= k; }
     const i = this.n++;
     this.p[i * 3] = x; this.p[i * 3 + 1] = y; this.p[i * 3 + 2] = z;
     this.v[i * 3] = vx; this.v[i * 3 + 1] = vy; this.v[i * 3 + 2] = vz;
@@ -203,6 +205,13 @@ export class FX {
       m.visible = false; m.layers.set(FX_LAYER); m.renderOrder = 5; scene.add(m); this.rings.push(m);
     }
     this.dustBudget = 0;
+    this.density = 1;
+  }
+
+  /** particle budget for the quality setting: 1 = everything, 0.35 = weak devices */
+  setDensity(k) {
+    this.density = k;
+    for (const P of [this.smoke, this.fire]) { P.density = k; P.cap = Math.max(600, Math.floor(P.max * k)); }
   }
 
   get light() { return uniforms.uAmb.value; }
@@ -287,7 +296,7 @@ export class FX {
       this.smoke.emit(x + (rand() - 0.5) * size * 0.7, y, z + (rand() - 0.5) * size * 0.7, 0.7 + rand() * 0.5, 2.2 + rand() * 1.4, 0.2 + rand() * 0.3,
         9 + rand() * 5, size * 0.8, size * 2.6, [grey, grey, grey + 0.02, 0.5], [grey + 0.04, grey + 0.04, grey + 0.05, 0], 0.3, 0.9);
   }
-  chips(pos, color, n, strength) { this.chipsSys.spawn(pos, color, n, Math.min(30, strength)); }
+  chips(pos, color, n, strength) { this.chipsSys.spawn(pos, color, Math.max(1, Math.round(n * (this.density < 1 ? 0.3 + 0.7 * this.density : 1))), Math.min(30, strength)); }
 
   update(dt) {
     this.dustBudget = Math.min(60, this.dustBudget + dt * 120);

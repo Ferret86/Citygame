@@ -290,7 +290,7 @@ export class Flood {
     if (!this.win) { if (!this.flowQ) this.finish(); return; }
     this.spray(dt);
     this.drifting(dt);
-    if ((this.texT -= dt) <= 0) { this.texT = 0.12; this.upload(); }
+    if ((this.texT -= dt) <= 0) { this.texT = this.texEvery || 0.12; this.upload(); }
     if ((this.fxAcc += dt) >= 0.25) { this.effects(this.fxAcc); this.fxAcc = 0; }
   }
 

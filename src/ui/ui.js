@@ -98,7 +98,8 @@ export class UI {
     // settings popover
     this.settings = this.el(`<div class="panel popover settings hidden">
       <h4>Graphics</h4>
-      <div class="seg" id="q-seg"><button data-q="low">Low</button><button data-q="medium">Medium</button><button data-q="high" class="on">High</button></div>
+      <div class="seg" id="q-seg"><button data-q="auto">Auto</button><button data-q="low">Low</button><button data-q="medium">Medium</button><button data-q="high">High</button></div>
+      <div class="q-note" id="q-note"></div>
       <label class="tog"><input type="checkbox" id="o-ink" checked><span></span>Ink outlines</label>
       <label class="tog"><input type="checkbox" id="o-ao" checked><span></span>Ambient occlusion</label>
       <label class="tog"><input type="checkbox" id="o-bloom" checked><span></span>Bloom</label>
@@ -107,9 +108,7 @@ export class UI {
     </div>`);
     r.appendChild(this.settings);
     this.settings.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => {
-      this.settings.querySelectorAll('[data-q]').forEach((x) => x.classList.toggle('on', x === b));
       this.g.setQuality(b.dataset.q);
-      this.settings.querySelector('#o-ao').checked = this.g.post.enabled.ao;
     });
     for (const k of ['ink', 'ao', 'bloom']) this.settings.querySelector('#o-' + k).onchange = (e) => { this.g.post.enabled[k] = e.target.checked; };
     this.hourSlider = this.settings.querySelector('#o-hour');
@@ -208,6 +207,16 @@ export class UI {
     if (this.radioP.classList.contains('collapsed')) { this.unread++; this.rNew.textContent = this.unread > 99 ? '99+' : this.unread; this.rNew.classList.remove('hidden'); }
     this.radioP.classList.remove('blip'); void this.radioP.offsetWidth; this.radioP.classList.add('blip');
     if (toast) this.toast(text, kind, false);
+  }
+
+  /** Mark the chosen graphics mode and say what auto picked. */
+  showQuality(mode, level) {
+    this.settings.querySelectorAll('[data-q]').forEach((x) => x.classList.toggle('on', x.dataset.q === mode));
+    const name = { low: 'Low', medium: 'Medium', high: 'High' }[level];
+    const note = { low: 'fewer particles, no AO or bloom, lighter shadows', medium: 'reduced particles and shadow detail', high: 'full detail' }[level];
+    this.settings.querySelector('#q-note').textContent = mode === 'auto' ? `Auto: running at ${name} (${note})` : note;
+    this.settings.querySelector('#o-ao').checked = this.g.post.enabled.ao;
+    this.settings.querySelector('#o-bloom').checked = this.g.post.enabled.bloom;
   }
 
   toast(text, kind = 'info', log = true) {

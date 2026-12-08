@@ -62,13 +62,14 @@ kbd { font: 800 11px 'Nunito', sans-serif; background: var(--paper); border: 1px
 .menu-panel button { width: 36px; height: 36px; padding: 8px; border-radius: 10px; }
 .menu-panel button:hover { background: rgba(0,0,0,.06); }
 
-.popover { position: absolute; top: 66px; right: 14px; width: 250px; padding: 14px 16px; transition: opacity .2s, transform .2s; }
+.popover { position: absolute; top: 66px; right: 14px; width: 250px; padding: 14px 16px; z-index: 6; transition: opacity .2s, transform .2s; }
 .popover.hidden { opacity: 0; transform: translateY(-6px); pointer-events: none; }
 .popover h4 { margin: 4px 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--ink2); }
 .popover h4 + * { margin-bottom: 10px; }
 .seg { display: flex; background: rgba(0,0,0,.06); border-radius: 10px; padding: 3px; }
 .seg button { flex: 1; padding: 6px; border-radius: 8px; font-weight: 800; font-size: 13px; }
 .seg button.on { background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+.q-note { font-size: 11.5px; color: rgba(0,0,0,.55); margin: 6px 2px 2px; line-height: 1.35; min-height: 15px; }
 .tog { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 14px; padding: 5px 0; cursor: pointer; }
 .tog input { display: none; }
 .tog span { width: 34px; height: 20px; border-radius: 20px; background: rgba(0,0,0,.15); position: relative; transition: background .2s; }

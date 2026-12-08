@@ -65,6 +65,12 @@ export class Weather {
     for (const o of [this.rain, this.snow]) { o.frustumCulled = false; o.layers.set(FX_LAYER); o.renderOrder = 5; o.visible = false; scene.add(o); }
   }
 
+  /** fraction of rain streaks / snow flakes drawn (quality setting) */
+  setDensity(k) {
+    this.rain.geometry.setDrawRange(0, Math.floor(this.rain.geometry.attributes.position.count * k / 2) * 2);
+    this.snow.geometry.setDrawRange(0, Math.floor(this.snow.geometry.attributes.position.count * k));
+  }
+
   update(target, rain, snow) {
     this.center.value.set(target.x, 0, target.z);
     this.rainK.value = rain; this.snowK.value = snow;

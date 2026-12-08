@@ -42,6 +42,15 @@ export const TOOLS = [
 
 const VALUE = { cell: 180000, roof: 45000, prop: 30000, car: 28000, tree: 2500, pine: 2500, lamp: 6000, bush: 400 };
 
+/** What each graphics level costs. */
+const QUALITY = {
+  // pixel ratio cap, shadow map, shadow refresh, AO, bloom, outline pre-pass scale,
+  // particle share, rain/snow share, flood + scar texture refresh (s), physics Hz
+  high: { pr: 1.5, shadow: 4096, shadowEvery: 1, ao: true, bloom: true, norm: 1, fx: 1, weather: 1, floodTex: 0.12, scarTex: 0.5, physHz: 45 },
+  medium: { pr: 1.15, shadow: 2048, shadowEvery: 1, ao: true, bloom: true, norm: 0.75, fx: 0.65, weather: 0.6, floodTex: 0.2, scarTex: 0.8, physHz: 40 },
+  low: { pr: 0.85, shadow: 2048, shadowEvery: 2, ao: false, bloom: false, norm: 0.7, fx: 0.35, weather: 0.3, floodTex: 0.35, scarTex: 1.2, physHz: 30 },
+};
+
 export class Game {
   constructor(canvas) {
     this.canvas = canvas;
@@ -121,6 +130,12 @@ export class Game {
     this.stats = { damage: 0, cars: 0, trees: 0, down: 0, tallDown: 0, pieces: 0, crashes: 0, zombies: 0, infected: 0, roadkill: 0, loots: 0, shot: 0, overrun: 0, melee: 0, rounds: 0, mercy: 0, chopped: 0, sickDeaths: 0, harvests: 0, dry: 0, bogged: 0, offroad: 0, escaped: 0, refuels: 0, siphoned: 0, turnedBack: 0, sheltered: 0, shotDrivers: 0, breakouts: 0, soldiersLost: 0 };
     this.ui = new UI(this);
     this.setupInput();
+    // graphics quality: remembered choice, else 'auto' (detected from the device)
+    let saved = null; try { saved = localStorage.getItem('crumbleton.quality'); } catch { /* private mode */ }
+    this.qualityMode = QUALITY[saved] || saved === 'auto' ? saved : 'auto';
+    this.detected = this.detectQuality();
+    this.applyQuality(this.qualityMode === 'auto' ? this.detected : this.qualityMode);
+    this.ui.showQuality(this.qualityMode, this.quality);
     this.resize();
     addEventListener('resize', () => this.resize());
     this.clock = new THREE.Timer();
@@ -595,14 +610,67 @@ export class Game {
     this.tool = id;
   }
 
-  setQuality(q) {
-    this.quality = q;
-    const pr = q === 'high' ? Math.min(devicePixelRatio, 1.5) : q === 'medium' ? Math.min(devicePixelRatio, 1.15) : 0.85;
-    this.renderer.setPixelRatio(pr);
-    this.post.enabled.ao = q !== 'low';
-    this.env.sun.shadow.mapSize.set(q === 'low' ? 2048 : 4096, q === 'low' ? 2048 : 4096);
-    if (this.env.sun.shadow.map) { this.env.sun.shadow.map.dispose(); this.env.sun.shadow.map = null; }
+  /** Pick a starting level from what the device tells us about itself. */
+  detectQuality() {
+    const nav = navigator, ua = nav.userAgent || '';
+    const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    const mobile = /Android|iPhone|iPad|iPod|Mobile|Silk/i.test(ua) || (touch && Math.min(screen.width, screen.height) < 900);
+    const cores = nav.hardwareConcurrency || 4, mem = nav.deviceMemory || 8;
+    let gpu = '';
+    try { const gl = this.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'); gpu = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : ''; } catch { /* blocked */ }
+    this.gpuName = gpu;
+    const software = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    const weakGpu = /Mali-[4T]|Mali-G[357]\d|Adreno \(TM\) [3-5]\d\d|PowerVR|Intel\(R\) (HD|UHD) Graphics( [2-6]\d\d)?$|GMA/i.test(gpu);
+    if (software || weakGpu || (mobile && (cores <= 4 || mem <= 3))) return 'low';
+    if (mobile || cores <= 4 || mem <= 4 || /Intel/i.test(gpu)) return 'medium';
+    return 'high';
+  }
+
+  /** From the settings menu: 'auto', 'low', 'medium' or 'high'. */
+  setQuality(mode) {
+    this.qualityMode = mode;
+    try { localStorage.setItem('crumbleton.quality', mode); } catch { /* private mode */ }
+    this.applyQuality(mode === 'auto' ? this.detected : mode);
+    this.ui.showQuality(mode, this.quality);
+  }
+
+  applyQuality(q) {
+    const P = QUALITY[q];
+    this.quality = q; this.qp = P;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, P.pr));
+    this.post.enabled.ao = P.ao; this.post.enabled.bloom = P.bloom;
+    this.post.normScale = P.norm; this.post.shadowEvery = P.shadowEvery;
+    const S = this.env.sun.shadow;
+    if (S.mapSize.x !== P.shadow) {
+      S.mapSize.set(P.shadow, P.shadow);
+      if (S.map) { S.map.dispose(); S.map = null; }
+    }
+    this.fx.setDensity(P.fx);
+    this.weather.setDensity(P.weather);
+    this.lights.setQuality(q);
+    this.flood.texEvery = P.floodTex;
+    this.scars.every = P.scarTex;
+    this.physHz = P.physHz;
+    this.gov = { t: 0, n: 0, acc: 0, good: 0, hold: 6 };
     this.resize();
+  }
+
+  /** In auto mode keep an eye on the frame rate and step down (or back up) a level. */
+  governQuality(rdt) {
+    if (this.qualityMode !== 'auto' || !this.started || document.hidden) return;
+    const g = this.gov;
+    if (g.hold > 0) { g.hold -= rdt; return; }
+    g.t += rdt; g.n++;
+    if (g.t < 4) return;
+    const fps = g.n / g.t; g.t = 0; g.n = 0;
+    const order = ['low', 'medium', 'high'], i = order.indexOf(this.quality);
+    if (fps < 26 && i > 0) {
+      this.applyQuality(order[i - 1]);
+      this.ui.toast(`Graphics lowered to ${order[i - 1]} to keep the game smooth`, 'info', false);
+      this.ui.showQuality('auto', this.quality);
+    } else if (fps > 55 && i < order.indexOf(this.detected)) {
+      if (++g.good >= 4) { this.applyQuality(order[i + 1]); this.ui.showQuality('auto', this.quality); }
+    } else g.good = 0;
   }
 
   resize() {
@@ -618,7 +686,8 @@ export class Game {
   // ------------------------------------------------------------ loop
   frame() {
     requestAnimationFrame(this.frame);
-    this.clock.update(); const rdt = Math.min(0.05, this.clock.getDelta());
+    this.clock.update(); const raw = this.clock.getDelta(), rdt = Math.min(0.05, raw);
+    this.governQuality(Math.min(0.5, raw));
     const dt = rdt * this.speed;
     uniforms.uTime.value += rdt;
     this.rig.update(rdt);
@@ -631,7 +700,7 @@ export class Game {
     this.weather.update(this.rig.target, cl.rain, cl.snow);
 
     if (dt > 0) {
-      const steps = Math.ceil(dt / (1 / 45));
+      const steps = Math.ceil(dt / (1 / (this.physHz || 45)));
       const h = dt / steps;
       for (let s = 0; s < steps; s++) this.physics.step(h);
       for (let i = this.timers.length - 1; i >= 0; i--) { const t = this.timers[i]; t.t -= dt; if (t.t <= 0) { this.timers.splice(i, 1); t.fn(); } }
