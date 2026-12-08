@@ -13,6 +13,7 @@ import { Outside } from './sim/outside.js';
 import { Refuge } from './sim/refuge.js';
 import { Hygiene } from './sim/hygiene.js';
 import { Hunting } from './sim/hunting.js';
+import { Virus } from './sim/virus.js';
 import { NightLights } from './fx/lights.js';
 import { generateCity } from './world/city.js';
 import { Traffic } from './sim/traffic.js';
@@ -116,6 +117,8 @@ export class Game {
     this.hygiene.reset();
     this.hunting = new Hunting(this);
     this.hunting.reset();
+    this.virus = new Virus(this);
+    this.virus.reset();
     this.post = new Post(this.renderer, this.scene, this.camera);
 
     // targeting reticle
@@ -217,7 +220,8 @@ export class Game {
   }
   // ------------------------------------------------------------ outbreak
   releaseZombie(p) {
-    const P = this.peds;
+    const P = this.peds, V = this.virus;
+    if (V.on && V.started) { this.ui.toast('Patient zero is already loose. Spend your mutation points instead.', 'warn'); return; }
     // recruit a citizen nobody is looking at (keeps the population constant)
     let pick = -1;
     for (let k = 0; k < 400; k++) {
@@ -229,6 +233,13 @@ export class Game {
     if (pick < 0) { this.ui.toast('There is nobody left to infect', 'warn'); return; }
     P.makeZombie(pick, p.x, p.z); // snapped to the nearest street or sidewalk
     const x = P.x[pick], z = P.z[pick];
+    if (V.on) {
+      // the virus starts with someone who does not know yet: bitten, still on their feet, out among people
+      P.zom[pick] = 1; P.state[pick] = 0; P.inc[pick] = 60 + rand() * 30; P.knock[pick] = 0; P.task[pick] = 0;
+      const a = P.zomAttr.array; a[pick] = 0; P.zomAttr.needsUpdate = true;
+      P.spd[pick] = 1.15 + rand() * 0.5;
+      V.started = true; V.patient = pick; this.ui.virusStarted(); return;
+    }
     this.stats.zombies++;
     const pos = new THREE.Vector3(x, this.rubble.get(x, z) + 0.6, z);
     this.fx.dust(pos, 0.8, 1);
@@ -237,6 +248,7 @@ export class Game {
   }
   onBite(x, z, inside = false) {
     this.stats.infected++;
+    if (this.virus) this.virus.onInfect();
     if (inside) { if (this.isVisible(x, z)) this.audio.scream(this.camDist({ x, z })); return; }
     this.addIncident(x, z, 24, 0.55, 8);
     const p = new THREE.Vector3(x, this.rubble.get(x, z) + 0.5, z);
@@ -269,6 +281,7 @@ export class Game {
   onCampOverrun(b) {
     this.stats.overrun++;
     this.ui.radio('civil', `Camp ${b.name} has been overrun`, true, 'boom');
+    if (this.virus) this.virus.onShelterFell();
   }
   onGunshot(b, door, tx, tz, hit) {
     const from = new THREE.Vector3(door.x, this.rubble.get(door.x, door.z) + 1.4, door.z);
@@ -530,6 +543,7 @@ export class Game {
     this.refuge.reset();
     this.hygiene.reset();
     this.hunting.reset();
+    this.virus.reset();
     this.fx.clear();
     for (const p of this.projectiles) this.scene.remove(p.mesh);
     this.projectiles.length = 0; this.timers.length = 0; this.quakes.length = 0; this.incidents.length = 0; this.endToast = false;
@@ -629,6 +643,7 @@ export class Game {
   }
 
   setTool(id) {
+    if (this.virus.on && id !== 'inspect' && id !== 'zombie') return;
     if (id === 'rebuild') { this.rebuild(); return; }
     this.tool = id;
   }
@@ -744,6 +759,7 @@ export class Game {
       this.refuge.update(dt);
       this.hygiene.update(dt);
       this.hunting.update(dt);
+      this.virus.update(dt);
       this.lights.update(dt);
       this.fx.update(dt);
       this.updateLaser(dt);

@@ -1,3 +1,4 @@
+import { TRAITS } from '../sim/virus.js';
 import { ICONS } from './icons.js';
 import { TOOLS } from '../game.js';
 
@@ -76,6 +77,7 @@ export class UI {
       <div class="stat zstat" title="Zombies (turning)" style="display:none"><i class="c-zombie">${ICONS.zombie}</i><b id="s-zom">0</b><small id="s-turning"></small></div>
       <div class="stat mstat" title="Army" style="display:none"><i class="c-green">${ICONS.shield}</i><b id="s-mil">0</b><small id="s-milx"></small></div>
       <div class="stat ostat" title="Beyond the cordon: click for details" style="display:none"><i class="c-red">${ICONS.globe}</i><b id="s-out">0</b><small id="s-outx"></small></div>
+      <div class="stat vstat" title="The virus: click to mutate" style="display:none"><i class="c-zombie">${ICONS.zombie}</i><b id="s-vp">0</b><small id="s-vx"></small></div>
       <div class="stat" title="Buildings standing"><i class="c-green">${ICONS.building}</i><b id="s-bld">0</b></div>
       <div class="stat" title="Destruction"><i class="c-red">${ICONS.boom}</i><b id="s-dest">0%</b>
         <div class="meter"><span id="s-meter"></span></div></div>
@@ -83,7 +85,7 @@ export class UI {
     </div>`);
     r.appendChild(this.statsPanel);
     addEventListener('resize', () => this.statsPanel.classList.remove('tight', 'tighter'));
-    this.s = {}; for (const k of ['pop', 'panic', 'zom', 'turning', 'carpanic', 'cars', 'bld', 'dest', 'dmg', 'meter', 'mil', 'milx', 'out', 'outx']) this.s[k] = this.statsPanel.querySelector('#s-' + k);
+    this.s = {}; for (const k of ['pop', 'panic', 'zom', 'turning', 'carpanic', 'cars', 'bld', 'dest', 'dmg', 'meter', 'mil', 'milx', 'out', 'outx', 'vp', 'vx']) this.s[k] = this.statsPanel.querySelector('#s-' + k);
 
     // menu
     this.menuPanel = this.el(`<div class="panel menu-panel">
@@ -159,8 +161,18 @@ export class UI {
     this.op = this.el(`<div class="panel grp-panel out-panel hidden"></div>`);
     r.appendChild(this.op);
     this.op.onclick = (e) => { if (e.target.closest('.gp-x')) this.closeOutside(); };
-    this.s.out.parentNode.onclick = () => { if (this.op.classList.contains('hidden')) { this.closeGroup(); this.op.classList.remove('hidden'); this.missions.classList.add('gp-hide'); this.renderOutside(); } else this.closeOutside(); };
-    addEventListener('keydown', (e) => { if (e.code === 'Escape') { this.closeGroup(); this.closeOutside(); } });
+    this.s.out.parentNode.onclick = () => { if (this.op.classList.contains('hidden')) { this.closeGroup(); this.closeVirus(); this.op.classList.remove('hidden'); this.missions.classList.add('gp-hide'); this.renderOutside(); } else this.closeOutside(); };
+    // the virus: mutations and the race against the vaccine
+    this.vp = this.el(`<div class="panel grp-panel virus-panel hidden"></div>`);
+    r.appendChild(this.vp);
+    this.vp.onclick = (e) => {
+      if (e.target.closest('.gp-x')) { this.closeVirus(); return; }
+      const b = e.target.closest('[data-buy]');
+      if (b && this.g.virus.buy(b.dataset.buy)) this.renderVirus();
+      if (e.target.closest('[data-seed]') && this.g.virus.seed()) { this.renderVirus(); this.toast('Click a street to release the new carrier.', 'warn'); }
+    };
+    this.s.vp.parentNode.onclick = () => { if (this.vp.classList.contains('hidden')) this.openVirus(); else this.closeVirus(); };
+    addEventListener('keydown', (e) => { if (e.code === 'Escape') { this.closeGroup(); this.closeOutside(); this.closeVirus(); } });
 
     // toolbar
     this.toolbar = this.el(`<div class="panel toolbar"></div>`);
@@ -185,18 +197,27 @@ export class UI {
     // title / help
     this.title = document.getElementById('title');
     document.getElementById('play').onclick = () => this.start();
+    document.getElementById('play-virus').onclick = () => this.start('virus');
     this.helpEl = document.getElementById('help');
     this.helpEl.querySelector('.close').innerHTML = ICONS.close;
     this.helpEl.querySelector('.close').onclick = () => this.showHelp(false);
     this.helpEl.onclick = (e) => { if (e.target === this.helpEl) this.showHelp(false); };
   }
 
-  start() {
+  start(mode) {
     this.g.audio.init();
     this.g.audio.ui();
     this.title.classList.add('gone');
     this.root.classList.add('on');
     this.g.started = true;
+    if (mode === 'virus') {
+      this.g.virus.enable(true);
+      document.body.classList.add('virus-mode');
+      this.selectTool('zombie');
+      this.s.vp.parentNode.style.display = '';
+      setTimeout(() => this.toast('You are the virus. Click a street to release patient zero.', 'warn'), 600);
+      return;
+    }
     setTimeout(() => this.toast('Welcome to Crumbleton. Pick a tool from the toolbar below.', 'ok'), 600);
   }
   showHelp(on) { this.helpEl.classList.toggle('show', on); }
@@ -204,7 +225,7 @@ export class UI {
 
   /** inspect click on building b: open the group panel if it belongs to a group */
   inspect(b) {
-    if (this.g.groups.select(b)) { this.closeOutside(); this.gp.classList.remove('hidden'); this.missions.classList.add('gp-hide'); this.renderGroup(); }
+    if (this.g.groups.select(b)) { this.closeOutside(); this.closeVirus(); this.gp.classList.remove('hidden'); this.missions.classList.add('gp-hide'); this.renderGroup(); }
     else this.closeGroup();
   }
   closeGroup() {
@@ -252,6 +273,52 @@ export class UI {
     this.op.classList.add('hidden');
     if (this.gp.classList.contains('hidden')) this.missions.classList.remove('gp-hide');
   }
+  // ------------------------------------------------------------ the virus
+  openVirus() { this.closeGroup(); this.closeOutside(); this.vp.classList.remove('hidden'); this.missions.classList.add('gp-hide'); this.renderVirus(); }
+  closeVirus() { if (!this.vp) return; this.vp.classList.add('hidden'); this.missions.classList.remove('gp-hide'); }
+  virusStarted() {
+    document.body.classList.add('v-started');
+    this.selectTool('inspect');
+    this.toast('Patient zero is loose. Every few infections earn a mutation point.', 'warn');
+    this.openVirus();
+  }
+  virusRetry() { document.body.classList.remove('v-started'); this.selectTool('zombie'); }
+  renderVirus() {
+    const V = this.g.virus, d = V.info();
+    const row = (k, v, bad) => `<div class="${bad ? 'bad' : ''}"><span>${k}</span><b>${v}</b></div>`;
+    const pc = (f) => (f <= 0 ? '0%' : f < 0.001 ? '<0.1%' : f < 0.1 ? (f * 100).toFixed(1) + '%' : Math.round(f * 100) + '%');
+    const rs = { none: 'Not started: the army has no lab yet', lab: `In the army camp's field lab (${d.lab} virologists)`, fled: `The camp fell. ${d.fled.length} researcher${d.fled.length === 1 ? '' : 's'} hiding with survivors: ${d.fled.join(', ')}`, lost: 'Lost for good: no one left to make a vaccine' }[d.research];
+    const head = d.result ? `<p class="v-result ${d.result}">${d.result === 'win' ? 'The virus has won.' : 'The virus has been beaten.'} ${d.reason}</p>` : '';
+    const trees = {};
+    for (const t of TRAITS) (trees[t.tree] = trees[t.tree] || []).push(t);
+    const tr = Object.entries(trees).map(([name, list]) => `<h4>${name}</h4><div class="v-traits">${list.map((t) => {
+      const own = d.owned.has(t.id), locked = t.req && !d.owned.has(t.req), can = V.canBuy(t);
+      return `<button class="v-trait ${own ? 'own' : can ? 'can' : ''} ${locked ? 'locked' : ''}" ${can ? `data-buy="${t.id}"` : 'disabled'} title="${t.desc}">
+        <b>${t.name}</b><em>${own ? '✓' : t.cost}</em><small>${locked ? 'Needs ' + TRAITS.find((q) => q.id === t.req).name : t.desc}</small></button>`;
+    }).join('')}</div>`).join('');
+    this.vp.innerHTML = `<div class="gp-head"><b>The virus</b><button class="gp-x" title="Close (Esc)">×</button></div>
+      <small>Spread only by saliva and blood: bites, scratches, blood in a cut</small>${head}
+      <div class="v-points"><b>${d.points}</b><span>mutation point${d.points === 1 ? '' : 's'}</span><em>${d.infections} infected · ${d.earned} earned</em></div>
+      ${d.result ? '' : V.started ? `<button class="v-seed" data-seed ${d.points >= V.seedCost ? '' : 'disabled'}>Release a new carrier elsewhere · ${V.seedCost} points</button>` : '<p class="gp-note v-ready">A carrier is ready: click a street to release them.</p>'}
+      <div class="gp-mood v"><span>Vaccine</span><i><b style="width:${Math.round(d.progress * 100)}%"></b></i><em>${Math.round(d.progress * 100)}%</em></div>
+      <p class="gp-note">${rs}</p>
+      <div class="gp-mood o"><span>Country</span><i><b style="width:${Math.min(100, d.country * 200)}%"></b></i><em>${pc(d.country)} / 50%</em></div>
+      <div class="gp-grid">${row('County infected', Math.round(d.county).toLocaleString('en'))}${row('Air strikes', d.strikes, d.bombing)}</div>
+      ${tr}
+      ${d.log.length ? `<h4>Recent</h4><ul class="gp-ev">${d.log.map((e) => `<li>${e.txt}</li>`).join('')}</ul>` : ''}`;
+  }
+  virusEnd(result, reason) {
+    const card = this.el(`<div class="v-end ${result}"><div class="v-card"><h2>${result === 'win' ? 'The virus wins' : 'The virus is beaten'}</h2><p>${reason}</p>
+      <div class="v-btns"><button class="v-watch">Keep watching</button><button class="v-again">Play again</button></div></div></div>`);
+    this.root.appendChild(card);
+    card.querySelector('.v-watch').onclick = () => card.remove();
+    card.querySelector('.v-again').onclick = () => {
+      card.remove(); this.g.rebuild(); this.g.virus.enable(true);
+      document.body.classList.remove('v-started'); this.selectTool('zombie');
+      this.toast('Click a street to release patient zero.', 'warn');
+    };
+  }
+
   renderOutside() {
     const d = this.g.outside.info();
     const num = (n) => (n < 1 ? '0' : n < 1000 ? Math.round(n) + '' : n < 1e6 ? (n / 1e3).toFixed(n < 1e4 ? 1 : 0) + 'k' : (n / 1e6).toFixed(1) + 'M');
@@ -334,6 +401,7 @@ export class UI {
 
   selectTool(id) {
     const t = TOOLS.find((x) => x.id === id);
+    if (this.g.virus.on && id !== 'inspect' && (id !== 'zombie' || this.g.virus.started)) return;
     if (id !== 'inspect') this.closeGroup();
     this.g.setTool(id);
     if (t.action) return;
@@ -457,6 +525,14 @@ export class UI {
       this.s.out.parentNode.title = `Beyond the cordon: ${ph.txt}. ${Math.round(n)} infected outside, relief ${O.ended ? 'called off' : Math.round(O.aid * 100) + '%'}. Click for details`;
       this.s.out.parentNode.classList.toggle('alarm', ph.k >= 2);
     } else this.s.out.parentNode.style.display = 'none';
+    const V = g.virus;
+    if (V.on) {
+      const d = V.info();
+      this.s.vp.textContent = d.points;
+      this.s.vx.textContent = d.result ? (d.result === 'win' ? 'won' : 'beaten') : `vaccine ${Math.round(d.progress * 100)}%`;
+      this.s.vp.parentNode.classList.toggle('alarm', d.progress > 0.6);
+      if (!this.vp.classList.contains('hidden') && (this.vT = (this.vT || 0) + 1) % 3 === 0 && !this.vp.matches(':hover')) this.renderVirus();
+    }
     this.s.bld.textContent = bs.list.filter((b) => !b.collapsed).length;
     this.s.dest.textContent = g.destruction.toFixed(1) + '%';
     this.s.meter.style.width = Math.min(100, g.destruction) + '%';

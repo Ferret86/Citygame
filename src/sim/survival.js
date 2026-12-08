@@ -456,8 +456,8 @@ export class Survival {
         const atDoor = P.countZombies(door.x, door.z, 3.2), around = P.countZombies(door.x, door.z, 30);
         if (atDoor > 0 && rand() < step * 0.07 * Math.min(1, res / 3) * Math.min(2, atDoor)) {
           // close work through a gap in the boards: sometimes a hand gets grabbed
-          if (rand() < 0.12) P.biteInside(b);
-          else { const z = P.nearestZombie(door.x, door.z, 3.2); if (z >= 0) { P.kill(z, 0, 0, 0); g.stats.melee++; } }
+          if (rand() < 0.12 * (1 + (g.virus ? g.virus.m.jaw : 0))) P.biteInside(b);
+          else { const z = P.nearestZombie(door.x, door.z, 3.2); if (z >= 0) { P.kill(z, 0, 0, 0); g.stats.melee++; if (g.virus) g.virus.splashIn(b); } }
         }
         // guns only when it's really bad: a horde outside, or the barricade is giving way
         // a bow first: an arrow through the window makes no noise

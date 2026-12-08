@@ -247,6 +247,9 @@ export class Hygiene {
     const n = ids.length, g = j.g, GR = G.groups;
     if (!n) return;
     if (j.method === 'bury') {
+      // handling the dead: blood that is still infectious, if the virus has learned to live on in them
+      const V = G.virus;
+      if (V && V.m.corpse) V.splash(i, V.m.corpse * Math.min(2, n / 6 + 0.5));
       for (const q of ids) { P.x[q] = P.z[q] = GONE; }
       const old = this.graves.find((m) => Math.hypot(m.x - j.x, m.z - j.z) < 4);
       if (old) old.n += n; else this.graves.push({ x: j.x, z: j.z, n, y: G.rubble.get(j.x, j.z), a: rand() * Math.PI });

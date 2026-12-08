@@ -475,8 +475,11 @@ export class Services {
       else if (p.job !== 'home') { this.say('dry' + p.id, 'police', `Patrol ${p.id} is out of ammunition and pulling back`, 999, false, 'warn'); this.recall(p); }
       return;
     }
-    const z = P.nearestZombie(u.x, u.z, 28);
+    // playing the virus: until the alarm nobody knows what this is, and officers try to restrain the 'sick' rather than shoot them
+    const unsure = G.virus && G.virus.on && G.survival && !G.survival.alert;
+    const z = P.nearestZombie(u.x, u.z, unsure ? 5 : 28);
     if (z < 0) return;
+    if (unsure && rand() < 0.6) { u.cd = 1.2; return; }
     const d = Math.hypot(P.x[z] - u.x, P.z[z] - u.z);
     u.h = Math.atan2(P.x[z] - u.x, P.z[z] - u.z);
     u.ammo--; G.stats.rounds++; u.cd = 0.55 + rand() * 0.5;

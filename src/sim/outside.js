@@ -97,6 +97,7 @@ export class Outside {
   }
   leak(how, x, z) {
     this.carriers++;
+    if (this.game.virus) this.game.virus.onCarrier();
     const road = HEAD(x, z);
     const e = { t: this.time, at: this.clock(), how, road, town: TOWNS[(rand() * 3) | 0], due: this.time + HOUR * (1 + rand() * 3) };
     this.leaks.push(e);

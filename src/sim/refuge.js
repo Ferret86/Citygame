@@ -319,8 +319,8 @@ export class Refuge {
     this.arrived++;
     if (how === 'bus') this.byBus++; else if (how === 'car') this.byCar++; else this.onFoot++;
     if (bitten) {
-      if (rand() < 0.75) { this.quarantined++; this.qRise = (this.qRise || 0) + 1; return; }
-      this.slipped++;
+      if (rand() < (this.game.virus ? this.game.virus.m.screen : 0.75)) { this.quarantined++; this.qRise = (this.qRise || 0) + 1; return; }
+      this.slipped++; if (this.game.virus) this.game.virus.onSlipped();
       this.hidden.push(this.time + HOUR * (0.5 + rand() * 2.5));
     } else if (rand() < 0.012) { this.slipped++; this.hidden.push(this.time + HOUR * (1 + rand() * 3)); } // a scratch no one owned up to
     this.pop++; this.peak = Math.max(this.peak, this.pop);
@@ -387,6 +387,7 @@ export class Refuge {
       for (let k = 0; k < Math.min(30, stay); k++) { const s = this.spot(); this.rises.push({ x: s.x, z: s.z, t: this.time + rand() * 60 }); }
       this.deaths += stay; this.turned += stay; this.left += p - stay; this.pop = 0;
       this.radio('The refugee camp has been overrun. Those who could ran into the fields', true, 'bad');
+      if (G.virus) G.virus.onRefugeFell();
       G.ui.radio('news', 'Contact lost with the refugee camp outside the quarantined city');
     }
     this.health(dt);

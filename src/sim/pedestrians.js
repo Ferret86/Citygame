@@ -126,7 +126,7 @@ export class Pedestrians {
       knock: F(), kvx: F(), kvy: F(), kvz: F(), fx: F(), fz: F(), sc: F(),
       fall: F(), expo: F(), zt: F(), stam: F(), doorX: F(), doorZ: F(), hideT: F(), hb: new Int32Array(n),
       task: new Uint8Array(n), home: new Int32Array(n), dest: new Int32Array(n), taskT: F(), skill: F(), gun: F(), gcd: F(), carryF: F(), carryW: F(), carryA: F(), carryU: F(), carryM: F(), carryWd: F(), carryR: F(), carryMt: F(), carryK: new Uint8Array(n), chopT: F(), chop: new Array(n), ride: new Array(n),
-      state: new Uint8Array(n), zom: new Uint8Array(n), tgt: new Int32Array(n), link: new Array(n), ill: new Uint8Array(n),
+      state: new Uint8Array(n), zom: new Uint8Array(n), tgt: new Int32Array(n), link: new Array(n), ill: new Uint8Array(n), inc: F(),
     });
     this.hash = new SpatialHash(WORLD_HALF, 2, n);
     this.reset();
@@ -148,7 +148,7 @@ export class Pedestrians {
       this.vx[i] = 0; this.vz[i] = 0;
       this.hd[i] = Math.atan2(dx, dz);
       this.spd[i] = 1.15 + rand() * 0.5;
-      this.zom[i] = HUMAN; this.ill[i] = 0; this.tgt[i] = -1; this.zt[i] = 0; this.zomAttr.array[i] = 0; this.fall[i] = 0; this.stam[i] = 1; this.hb[i] = -1; this.hideT[i] = 0; this.task[i] = T_NONE; this.home[i] = -1; this.dest[i] = -1; this.carryF[i] = this.carryW[i] = this.carryA[i] = this.carryU[i] = this.carryM[i] = this.carryWd[i] = this.carryR[i] = this.carryMt[i] = 0; this.chop[i] = null;
+      this.zom[i] = HUMAN; this.ill[i] = 0; this.inc[i] = 0; this.tgt[i] = -1; this.zt[i] = 0; this.zomAttr.array[i] = 0; this.fall[i] = 0; this.stam[i] = 1; this.hb[i] = -1; this.hideT[i] = 0; this.task[i] = T_NONE; this.home[i] = -1; this.dest[i] = -1; this.carryF[i] = this.carryW[i] = this.carryA[i] = this.carryU[i] = this.carryM[i] = this.carryWd[i] = this.carryR[i] = this.carryMt[i] = 0; this.chop[i] = null;
       // most people have never fired a gun; a few have (hunters, veterans, police)
       this.skill[i] = rand() < 0.08 ? 0.6 + rand() * 0.35 : rand() * 0.3; this.gun[i] = 0; this.gcd[i] = 0;
       this.ph[i] = rand() * 10; this.panic[i] = 0; this.alarm[i] = 0; this.knock[i] = 0; this.state[i] = WALK;
@@ -317,6 +317,7 @@ export class Pedestrians {
 
   /** someone hiding in building b made a sound: zombies around come to check */
   makeNoise(b, x, z, r = 30, force = false) {
+    r *= this.game.virus ? this.game.virus.m.hear : 1;
     if (b >= 0) {
       if (this.noiseT[b] > 0 && !force) return;
       if (this.noiseT[b] > 5 && force) return; // a burst of noise is enough, don't re-alert every shot
@@ -428,12 +429,15 @@ export class Pedestrians {
    * thaw. Those indoors are spared. Deep snow makes everyone wade.
    */
   weather(dt) {
+    const Vm = this.game.virus ? this.game.virus.m : null;
+    this.zSpeed = Vm ? Vm.speed : 1; this.zPound = Vm ? Vm.pound : 1;
     const C = this.game.climate; if (!C) { this.zCold = 1; this.snowF = 1; return; }
     const t = C.temp;
     this.chill = Math.max(0, Math.min(2, (this.chill || 0) + (t < -8 ? dt / 160 : t > -3 ? -dt / 90 : 0)));
     const was = this.frozen;
     this.frozen = this.chill > 1 || (was && this.chill > 0.3);
-    this.zCold = this.frozen ? 0 : t >= 4 ? 1 : Math.max(0.3, 0.3 + 0.7 * (t + 10) / 14);
+    if (Vm && Vm.cold) this.frozen = false; // bred for the cold
+    this.zCold = this.frozen ? 0 : t >= 4 ? 1 : Math.max(Vm && Vm.cold ? 0.8 : 0.3, 0.3 + 0.7 * (t + 10) / 14);
     this.snowF = 1 - 0.3 * Math.max(0, C.cover - 0.3);
     if ((this.exposeT = (this.exposeT || 0) - dt) <= 0) {
       this.exposeT = 2;
@@ -506,7 +510,7 @@ export class Pedestrians {
     let h = this.headH[b.id];
     while (h >= 0 && !(this.zom[h] === HUMAN && this.home[h] === b.id)) h = this.nextH[h];
     if (h < 0) return;
-    this.zom[h] = BITTEN; this.knock[h] = 4 + rand() * 5; this.infected++;
+    this.zom[h] = BITTEN; this.knock[h] = (4 + rand() * 5) * (this.game.virus ? this.game.virus.m.incub : 1); this.infected++;
     this.game.onBite(b.sv.door.x, b.sv.door.z, true);
   }
   countZombies(x, z, r) {
@@ -527,6 +531,13 @@ export class Pedestrians {
   /** shot from (fx, fz) */
   shoot(j, fx, fz) {
     const dx = this.x[j] - fx, dz = this.z[j] - fz, d = Math.hypot(dx, dz) || 1;
+    const V = this.game.virus;
+    if (V && V.m.tough && this.zom[j] === ZOMBIE && rand() < V.m.tough) {
+      // hit, knocked down, and up again
+      if (this.state[j] !== HIDE && this.state[j] !== ENTER) { this.state[j] = DOWN; this.fall[j] = 0; this.knock[j] = 1.5 + rand(); this.kvx[j] = dx / d * 2; this.kvz[j] = dz / d * 2; this.kvy[j] = 1; }
+      this.game.stats.shot++;
+      return;
+    }
     if (this.state[j] === ENTER || this.state[j] === HIDE) this.hb[j] = -1;
     this.kill(j, (dx / d) * 2, (dz / d) * 2, 1.5);
     this.game.stats.shot++;
@@ -559,8 +570,10 @@ export class Pedestrians {
     });
     if (mate < 0) return false;
     if (this.gun[mate] > 0 && this.gcd[mate] <= 0) return this.fireAt(mate, z, true);
-    if (rand() < 0.45 + this.skill[mate] * 0.3) {
+    const V = this.game.virus;
+    if (rand() < 0.45 + this.skill[mate] * 0.3 - (V ? V.m.jaw * 0.2 : 0)) {
       this.kill(z, (this.x[z] - this.x[mate]) * 0.8, (this.z[z] - this.z[mate]) * 0.8, 0.5);
+      if (V) V.splash(mate);
       this.game.stats.melee++; this.game.stats.rescues = (this.game.stats.rescues || 0) + 1;
       if (this.game.groups) this.game.groups.saved(this.home[h]);
       this.panic[h] = Math.max(this.panic[h], 3); this.fx[h] = this.x[z]; this.fz[h] = this.z[z];
@@ -678,6 +691,9 @@ export class Pedestrians {
     this.zom[h] = BITTEN;
     if (this.state[h] !== DOWN) { this.state[h] = DOWN; this.fall[h] = 0; this.kvy[h] = 0; }
     this.knock[h] = 4 + rand() * 5; // turns when it gets up again
+    // a slow incubation: they get back up as themselves, and run for shelter
+    const V = this.game.virus;
+    if (V && V.m.walk && rand() < V.m.walk) { this.inc[h] = 40 * V.m.incub * (0.6 + rand() * 0.8); this.knock[h] = 1 + rand(); } else this.inc[h] = 0;
     this.kvx[h] = this.vx[h] * 0.3; this.kvz[h] = this.vz[h] * 0.3;
     this.zt[z] = 1.5 + rand(); this.tgt[z] = -1;
     this.infected++;
@@ -843,12 +859,15 @@ export class Pedestrians {
             this.game.onBite(this.doorX[h], this.doorZ[h], true);
           } else if (occH[b] === 0 && this.hideT[i] > 4 && rand() < dt * 0.3) { this.leave(i, false); this.alarm[i] = 0; this.hb[i] = -1; }
         } else if (zom[i] === BITTEN) {
+          if (this.inc[i] > 0) { this.knock[i] = this.inc[i]; this.inc[i] = 0; } // hid the bite and came in with the others
           this.knock[i] -= dt;
           // the others notice the bite and deal with it before it turns (camps are drilled for this)
-          if (resH[b] > 1 && rand() < dt * (bl.sv.camp ? 0.3 : 0.1)) {
+          const V = this.game.virus;
+          if (resH[b] > 1 && rand() < dt * (bl.sv.camp ? 0.3 : 0.1) * (V ? V.m.notice : 1)) {
             // a doctor can take the arm or leg off before it spreads: sometimes it works
             const SO = this.game.society;
-            if (!this.ill[i] && SO && SO.doctorB(bl) && rand() < 0.4) { this.amputate(i, bl); continue; }
+            if (!this.ill[i] && SO && SO.doctorB(bl) && rand() < (V ? V.m.amp : 0.4)) { this.amputate(i, bl); continue; }
+            if (V) V.splashIn(bl);
             this.state[i] = DOWN; this.zom[i] = DEAD; this.hb[i] = -1; this.fall[i] = 1; this.kvx[i] = this.kvz[i] = this.kvy[i] = 0;
             this.x[i] = this.doorX[i]; this.z[i] = this.doorZ[i]; this.confine(i);
             this.y[i] = this.game.rubble.get(this.x[i], this.z[i]);
@@ -905,7 +924,10 @@ export class Pedestrians {
         vx[i] = 0; vz[i] = 0;
         if (zom[i] === BITTEN) {
           const a = this.zomAttr.array; a[i] = Math.min(1, a[i] + dt * 0.18); this.zomAttr.needsUpdate = true;
-          if (this.knock[i] <= 0) { zom[i] = LURK; a[i] = 1; } // dead to the world... until someone comes close
+          if (this.knock[i] <= 0) {
+            if (this.inc[i] > 0) { this.state[i] = WALK; this.panic[i] = 5; a[i] = 0; } // the bite looks like nothing much: up again
+            else { zom[i] = LURK; a[i] = 1; } // dead to the world... until someone comes close
+          }
         } else if (zom[i] === LURK) {
           if ((i & 7) === fr && this.humanNear(x[i], z[i], WAKE_R)) { this.rise(i); this.game.onTurned(x[i], z[i]); }
         } else if (zom[i] !== DEAD && this.knock[i] <= 0) this.state[i] = WALK;
@@ -929,6 +951,12 @@ export class Pedestrians {
           this.write(i, true);
           continue;
         }
+      }
+      if (zom[i] === BITTEN && this.inc[i] > 0) {
+        // carrying it, and not yet showing it
+        this.inc[i] -= dt;
+        if (this.inc[i] <= 0) { this.inc[i] = 0; this.state[i] = DOWN; this.fall[i] = 0; this.knock[i] = 1.5; this.write(i, true); continue; }
+        if (this.task[i] === T_NONE && alert && (i & 15) === (this.frame & 15)) { const t = S.pickShelter(x[i], z[i]); if (t) { this.task[i] = T_SHELTER; this.dest[i] = t.id; } }
       }
       const isZ = zom[i] === ZOMBIE;
       if (incidents && !isZ && (i & 7) === fr) this.perceive(i);
@@ -980,7 +1008,7 @@ export class Pedestrians {
             if (b >= 0 && occH[b] > 0 && this.noiseT[b] > -6 && !B[b].collapsed && B[b].sv.barricade > 0.01) {
               // boarded up: pound on it until it gives (the racket brings more of them)
               const sv = B[b].sv;
-              sv.barricade = Math.max(0, sv.barricade - dt * 0.012 / sv.strength);
+              sv.barricade = Math.max(0, sv.barricade - dt * 0.012 * this.zPound / sv.strength);
               this.alarm[i] = 3; want = 0;
               if (rand() < dt * 0.15) this.makeNoise(b, x[i], z[i], 25, true);
             } else if (b >= 0 && occH[b] > 0 && this.noiseT[b] > -6 && !B[b].collapsed) {
@@ -988,6 +1016,7 @@ export class Pedestrians {
               // knives and crowbars first: quiet
               if (rand() < Math.min(0.45, resH[b] * 0.05)) {
                 this.kill(i, 0, 0, 0); this.game.stats.melee++;
+                if (this.game.virus) this.game.virus.splashIn(B[b]);
                 this.write(i, true); continue;
               }
               // it's inside and on top of them: now they shoot, noise or not
@@ -1103,7 +1132,7 @@ export class Pedestrians {
       }
       }
       const pan = this.panic[i] > 0;
-      want *= isZ ? this.zCold : this.snowF; // the cold stiffens the dead; snow slows the living
+      want *= isZ ? this.zCold * this.zSpeed : this.snowF; // the cold stiffens the dead; snow slows the living
       let dsx = (ex / dist) * want, dsz = (ez / dist) * want;
       // ---- personal space (separation) and slowing behind slower walkers
       let sx = 0, sz = 0, crowd = 0;
