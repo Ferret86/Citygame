@@ -633,6 +633,8 @@ export class Virus {
     const O = this.game.outside, days = this.t / DAY;
     const parts = [
       ['Run', 3],
+      // the first strain is sequenced in full: whatever happened, there is enough for a first upgrade
+      ['First strain sequenced', this.meta && this.meta.d.n === 0 ? 40 : 0],
       ['Days', Math.round(Math.min(days, 150) * 2)],
       ['Infections in the region', Math.floor(Math.min(this.infections, 3000) / 30)],
       ['Beyond the cordon', O && O.cum >= 1 ? Math.round(6 * Math.log10(1 + O.cum)) : 0],
