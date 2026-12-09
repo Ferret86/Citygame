@@ -1,18 +1,19 @@
 import { TRAITS, TREES, SPECIALS } from '../sim/virus.js';
 import { PERKS } from '../sim/meta.js';
 import { ICONS } from './icons.js';
+import { GLYPH, tierOf, ROMAN } from './glyphs.js';
 
 /** what each branch of the virus is about, in one line a newcomer can act on */
 export const TREE_META = {
-  Transmission: { icon: 'drop', color: '#ff4a3d', code: 'TX', blurb: 'More ways to pass it on: bites, scratches, blood and corpses.' },
-  Stealth: { icon: 'eye', color: '#b07cff', code: 'ST', blurb: 'The bitten walk on unnoticed and carry it into shelters.' },
-  'The dead': { icon: 'zombie', color: '#a6e22e', code: 'DX', blurb: 'Faster, tougher, keener dead that break into hideouts.' },
-  Resistance: { icon: 'shield', color: '#38b6ff', code: 'RS', blurb: 'Beat the doctors and slow down the vaccine lab.' },
-  'Beyond the cordon': { icon: 'globe', color: '#ffb020', code: 'BC', blurb: 'Spread into the county and the rest of the country. You need it to win.' },
-  'Special infected': { icon: 'star', color: '#ff3dbd', code: 'SP', blurb: 'Rare, powerful mutants. Expensive, but they turn a fight.' },
+  Transmission: { icon: 'drop', glyph: 'jaw', color: '#ff4a3d', code: 'TX', blurb: 'More ways to pass it on: bites, scratches, blood and corpses.' },
+  Stealth: { icon: 'eye', glyph: 'night', color: '#b07cff', code: 'ST', blurb: 'The bitten walk on unnoticed and carry it into shelters.' },
+  'The dead': { icon: 'zombie', glyph: 'horde', color: '#a6e22e', code: 'DX', blurb: 'Faster, tougher, keener dead that break into hideouts.' },
+  Resistance: { icon: 'shield', glyph: 'antigen', color: '#38b6ff', code: 'RS', blurb: 'Beat the doctors and slow down the vaccine lab.' },
+  'Beyond the cordon': { icon: 'globe', glyph: 'nation2', color: '#ffb020', code: 'BC', blurb: 'Spread into the county and the rest of the country. You need it to win.' },
+  'Special infected': { icon: 'star', glyph: 's8', color: '#ff3dbd', code: 'SP', blurb: 'Rare, powerful mutants. Expensive, but they turn a fight.' },
 };
 
-const CW = 196, RH = 88, NW = 170, NH = 66; // grid cell and node size in px
+const CW = 214, RH = 92, NW = 188, NH = 72; // grid cell and node size in px
 
 /**
  * Lay a branch out as a small tree that grows to the right: a chain stays on one row,
@@ -111,7 +112,7 @@ export class Evolve {
       const m = TREE_META[t], all = TRAITS.filter((q) => q.tree === t);
       const own = all.filter((q) => V.owned.has(q.id)).length, can = all.filter((q) => V.canBuy(q)).length;
       return `<button class="evo-tree ${t === this.tree ? 'on' : ''}" data-tree="${t}" style="--c:${m.color}">
-        <i>${ICONS[m.icon]}</i><span><b>${t}</b><small><u style="width:${(own / all.length) * 100}%"></u></small></span><code>${own}/${all.length}</code>${can ? `<em title="You can afford ${can}">${can}</em>` : ''}</button>`;
+        <i>${GLYPH[m.glyph]}</i><span><b>${t}</b><small><u style="width:${(own / all.length) * 100}%"></u></small></span><code>${own}/${all.length}</code>${can ? `<em title="You can afford ${can}">${can}</em>` : ''}</button>`;
     }).join('');
     // ---- the graph
     const px = (p) => ({ x: p.c * CW + 14, y: p.r * RH + 14 });
@@ -123,9 +124,11 @@ export class Evolve {
     }).join('');
     const nodes = L.list.map((t) => {
       const p = px(L.pos[t.id]), st = this.state(t), c = V.cost(t);
-      const dot = t.spec ? `<s style="--g:rgb(${SPECIALS[t.spec].glow.map((v) => Math.round(60 + v * 195)).join(',')})"></s>` : ICONS[meta.icon];
+      const glow = t.spec ? `rgb(${SPECIALS[t.spec].glow.map((v) => Math.round(60 + v * 195)).join(',')})` : '';
+      const tier = tierOf(t.id);
+      const dot = `${GLYPH[t.id] || ICONS[meta.icon]}${tier > 1 ? `<sup>${ROMAN[tier]}</sup>` : ''}`;
       const tag = st === 'own' ? `${ICONS.check}<span>evolved</span>` : st === 'lab' ? `${ICONS.lock}<span>strain lab</span>` : `<span>${c} pts</span>`;
-      return `<button class="evo-node ${st} ${t.id === this.sel ? 'sel' : ''} ${t.id === this.flash ? 'flash' : ''}" data-node="${t.id}" style="left:${p.x}px;top:${p.y}px">
+      return `<button class="evo-node ${st} ${t.id === this.sel ? 'sel' : ''} ${t.id === this.flash ? 'flash' : ''}" data-node="${t.id}" style="left:${p.x}px;top:${p.y}px;${glow ? `--g:${glow}` : ''}">
         <div class="n-b"><div class="n-in"><i>${dot}</i><b>${t.name}</b><em>${tag}</em></div></div></button>`;
     }).join('');
     this.flash = null;
@@ -160,6 +163,7 @@ export class Evolve {
           <div class="evo-key"><span class="k can">can evolve</span><span class="k poor">too expensive</span><span class="k req">needs the step before</span><span class="k lab">strain lab</span><span class="k own">evolved</span></div>
         </section>
         <aside class="evo-detail" style="--c:${meta.color}">
+          <div class="evo-hero ${st}" ${t.spec ? `style="--g:rgb(${SPECIALS[t.spec].glow.map((v) => Math.round(60 + v * 195)).join(',')})"` : ''}><i class="r1"></i><i class="r2"></i><div class="evo-art">${GLYPH[t.id] || ICONS[meta.icon]}</div>${tierOf(t.id) > 1 ? `<sup>${ROMAN[tierOf(t.id)]}</sup>` : ''}</div>
           <small class="evo-kind"><code>${meta.code}-${String(idx).padStart(2, '0')}</code>${this.tree}</small>
           <h3>${t.name}</h3>
           <p class="evo-desc">${t.desc}</p>${spec}

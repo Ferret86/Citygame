@@ -2,6 +2,7 @@ import { TRAITS, TREES, SPECIALS } from '../sim/virus.js';
 import { PERKS } from '../sim/meta.js';
 import { ICONS } from './icons.js';
 import { Evolve } from './evolve.js';
+import { GLYPH } from './glyphs.js';
 import { TOOLS } from '../game.js';
 
 const CHANNEL = { police: 'Police', fire: 'Fire', army: 'Army', news: 'News', civil: 'CB', weather: 'Weather', ems: 'EMS' };
@@ -331,7 +332,7 @@ export class UI {
         ${tip ? `<p class="vc-tip"><i>${ICONS.target}</i><span>${tip}</span></p>` : ''}</div>`;
     // ---- evolve
     const can = TRAITS.filter((t) => V.canBuy(t)).length;
-    const evolve = !V.researchOpen() ? `<button class="vc-evolve locked" data-evo><i>${ICONS.lock}</i><span><b>Evolve</b><small>Research opens after this first run</small></span></button>` : `<button class="vc-evolve ${can ? 'hot' : ''}" data-evo><i>${ICONS.dna}</i><span><b>Evolve</b><small>${can ? `${can} mutation${can === 1 ? '' : 's'} you can afford` : d.result ? 'see what the virus became' : 'more points come with every infection'}</small></span><em><b>${d.points}</b>point${d.points === 1 ? '' : 's'}</em></button>`;
+    const evolve = !V.researchOpen() ? `<button class="vc-evolve locked" data-evo><i>${ICONS.lock}</i><span><b>Evolve</b><small>Research opens after this first run</small></span></button>` : `<button class="vc-evolve ${can ? 'hot' : ''}" data-evo><i>${GLYPH.genome}</i><span><b>Evolve</b><small>${can ? `${can} mutation${can === 1 ? '' : 's'} you can afford` : d.result ? 'see what the virus became' : 'more points come with every infection'}</small></span><em><b>${d.points}</b>point${d.points === 1 ? '' : 's'}</em></button>`;
     // ---- the race
     const vPct = Math.round((vx.on && !d.goal ? 1 : d.progress) * 100);
     const vWord = !vx.on ? (d.research === 'none' ? 'not started' : vPct + '% ready') : vx.eff > 0.5 ? 'protecting people' : d.goal === 'booster' ? `update ${Math.round(d.progress * 100)}%` : 'beaten';
@@ -340,11 +341,11 @@ export class UI {
     const bars = `<div class="vc-bar vac ${vx.on && vx.eff > 0.5 ? 'bad' : ''}"><div><i>${ICONS.syringe}</i><b>Vaccine</b><em>${vWord}</em></div><span><s style="width:${vPct}%"></s></span><p>${vLine}</p></div>
       <div class="vc-bar hum"><div><i>${ICONS.people}</i><b>People alive</b><em>${num(lv.city + lv.out)}</em></div><span><s style="width:${Math.max(0, Math.min(100, left * 100))}%"></s></span><p>${lv.city.toLocaleString('en')} in the region, ${num(lv.out)} beyond it.${d.stand ? ' Last stand: nothing reaches the city any more.' : ''}</p></div>`;
     // ---- what the points can do besides mutations
-    const act = (key, icon, title, txt, cost, ok) => `<button class="vc-act" ${key} ${ok ? '' : 'disabled'}><i>${ICONS[icon]}</i><span><b>${title}</b><small>${txt}</small></span><em>${cost}</em></button>`;
+    const act = (key, icon, title, txt, cost, ok) => `<button class="vc-act" ${key} ${ok ? '' : 'disabled'}><i>${GLYPH[icon]}</i><span><b>${title}</b><small>${txt}</small></span><em>${cost}</em></button>`;
     const acts = [];
-    if (!d.result && V.started) acts.push(act('data-seed', 'plus', 'New carrier', 'Release another infected person on any street.', V.seedCost ? V.seedCost + ' pts' : 'free', d.points >= V.seedCost));
-    if (!d.result && vx.on) acts.push(act('data-shift', 'shield', 'Antigenic shift', vx.eff > 0.5 ? 'Get past the vaccine until they update it.' : 'The vaccine does not protect right now.', d.shiftCost + ' pts', d.canShift));
-    if (!d.result && d.hordeOk) acts.push(act('data-horde', 'zombie', 'Call a horde', `Draw ${d.hordeSize} of the dead in from the county towards the survivors.`, d.hordeCost + ' pts', d.canHorde));
+    if (!d.result && V.started) acts.push(act('data-seed', 'seed', 'New carrier', 'Release another infected person on any street.', V.seedCost ? V.seedCost + ' pts' : 'free', d.points >= V.seedCost));
+    if (!d.result && vx.on) acts.push(act('data-shift', 'antigen', 'Antigenic shift', vx.eff > 0.5 ? 'Get past the vaccine until they update it.' : 'The vaccine does not protect right now.', d.shiftCost + ' pts', d.canShift));
+    if (!d.result && d.hordeOk) acts.push(act('data-horde', 'horde', 'Call a horde', `Draw ${d.hordeSize} of the dead in from the county towards the survivors.`, d.hordeCost + ' pts', d.canHorde));
     const stall = d.stall > 480 * 0.5 && !d.result ? `<p class="v-stall">No new infection for ${Math.floor(d.stall / 20)} hours. After 36 the outbreak has burnt out and the run is over.</p>` : '';
     // ---- for those who want the numbers
     const specs = d.specials.map((n, k) => (n ? `${n} ${SPECIALS[k].name}${n > 1 ? 's' : ''}` : '')).filter(Boolean).join(', ');
@@ -416,20 +417,20 @@ export class UI {
     if (!this.lab || !this.lab.classList.contains('show')) return;
     const M = this.g.meta, d = M.d;
     const GROUPS = {
-      'Head start': { icon: 'play', blurb: 'Start every run stronger: more points, spare carriers, a second chance.' },
-      'Cheaper trees': { icon: 'money', blurb: 'Mutations of one branch cost less in every run.' },
-      'Deep genome': { icon: 'dna', blurb: 'Open the strongest mutations of each branch, and the one the virus needs to win.' },
-      'Innate mutations': { icon: 'zombie', blurb: 'The virus is born with these: no points needed in the run.' },
-      'Blueprints': { icon: 'star', blurb: 'New special infected you can evolve during a run.' },
-      'The army': { icon: 'shield', blurb: 'Make the army slower and weaker.' },
-      History: { icon: 'clock', blurb: 'What your earlier runs achieved.' },
+      'Head start': { glyph: 'start', icon: 'play', blurb: 'Start every run stronger: more points, spare carriers, a second chance.' },
+      'Cheaper trees': { glyph: 'discount', icon: 'money', blurb: 'Mutations of one branch cost less in every run.' },
+      'Deep genome': { glyph: 'genome', icon: 'dna', blurb: 'Open the strongest mutations of each branch, and the one the virus needs to win.' },
+      'Innate mutations': { glyph: 'blood', icon: 'zombie', blurb: 'The virus is born with these: no points needed in the run.' },
+      'Blueprints': { glyph: 's1', icon: 'star', blurb: 'New special infected you can evolve during a run.' },
+      'The army': { glyph: 'redtape', icon: 'shield', blurb: 'Make the army slower and weaker.' },
+      History: { glyph: 'history', icon: 'clock', blurb: 'What your earlier runs achieved.' },
     };
     const names = Object.keys(GROUPS).filter((g) => g === 'History' || PERKS.some((p) => p.group === g));
     const tab = this.labTab && names.includes(this.labTab) ? this.labTab : names[0];
     const nav = names.map((g) => {
       const list = PERKS.filter((p) => p.group === g), can = list.filter((p) => M.canBuy(p)).length;
       const own = list.reduce((n, p) => n + M.lvl(p.id), 0), all = list.reduce((n, p) => n + p.max, 0);
-      return `<button class="evo-tree ${g === tab ? 'on' : ''}" data-ltab="${g}" style="--c:#a6e22e"><i>${ICONS[GROUPS[g].icon]}</i><span><b>${g}</b><small>${g === 'History' ? '' : `<u style="width:${all ? (own / all) * 100 : 0}%"></u>`}</small></span><code>${g === 'History' ? d.n : `${own}/${all}`}</code>${can ? `<em>${can}</em>` : ''}</button>`;
+      return `<button class="evo-tree ${g === tab ? 'on' : ''}" data-ltab="${g}" style="--c:#a6e22e"><i>${GLYPH[GROUPS[g].glyph]}</i><span><b>${g}</b><small>${g === 'History' ? '' : `<u style="width:${all ? (own / all) * 100 : 0}%"></u>`}</small></span><code>${g === 'History' ? d.n : `${own}/${all}`}</code>${can ? `<em>${can}</em>` : ''}</button>`;
     }).join('');
     // the next thing the archive opens
     const shut = PERKS.filter((p) => !M.open(p)).sort((a, b) => a.need - b.need);
@@ -449,7 +450,7 @@ export class UI {
         const foot = max ? `<span class="l-own">${ICONS.check} ${p.max > 1 ? 'All levels' : 'Owned'}</span>`
           : !open ? `<span class="l-shut">${ICONS.lock} Opens at ${p.need} DNA earned <i><s style="width:${Math.min(100, (d.total / p.need) * 100)}%"></s></i></span>`
             : `<button class="l-buy ${can ? 'can' : ''}" ${can ? `data-perk="${p.id}"` : 'disabled'}>${can ? `Buy${p.max > 1 ? ` level ${l + 1}` : ''} · ${c} DNA` : `${c} DNA · ${c - d.dna} more needed`}</button>`;
-        return `<div class="l-perk ${max ? 'own' : !open ? 'shut' : can ? 'can' : ''}"><b>${p.name}${pips}</b><p>${p.desc}</p>${foot}</div>`;
+        return `<div class="l-perk ${max ? 'own' : !open ? 'shut' : can ? 'can' : ''}"><div class="l-top"><i class="l-art">${GLYPH[p.id] || GLYPH.genome}</i><b>${p.name}${pips}</b></div><p>${p.desc}</p>${foot}</div>`;
       }).join('')}</div>`;
     }
     const where = { account: 'Saved to your account', browser: 'Saved in this browser', memory: 'Not saved: this browser blocks storage' }[M.where];

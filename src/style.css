@@ -675,3 +675,31 @@ body.virus-mode .stat.alarm b { color: var(--blood); text-shadow: 0 0 10px rgba(
 .help-steps li { margin: 3px 0; }
 .help-virus { display: none; }
 .virus-mode .help-virus, #help.both .help-virus { display: block; }
+
+/* ================================================ pictures */
+.evo-node .n-in { grid-template-columns: 44px 1fr; padding: 8px 10px 8px 10px; }
+.evo-node .n-in > i { position: relative; width: 44px; height: 44px; padding: 5px; border-radius: 4px; border: 1px solid color-mix(in srgb, var(--c) 30%, transparent);
+  background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--g, var(--c)) 22%, transparent), transparent 75%); color: var(--g, var(--c)); filter: drop-shadow(0 0 4px color-mix(in srgb, var(--g, var(--c)) 50%, transparent)); }
+.evo-node .n-in > i sup, .evo-hero sup { position: absolute; right: -6px; bottom: -6px; font: 700 9px/1 var(--mono); padding: 2px 3px; background: #070a08; color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); }
+.evo-node.own .n-in > i { color: #fff; border-color: rgba(255,255,255,.35); background: rgba(0,0,0,.25); filter: drop-shadow(0 0 6px rgba(255,255,255,.4)); }
+.evo-node.req .n-in > i, .evo-node.lab .n-in > i { filter: grayscale(1); }
+.evo-hero { position: relative; width: 150px; height: 150px; margin: 2px auto 14px; display: grid; place-items: center; color: var(--g, var(--c)); }
+.evo-hero .r1, .evo-hero .r2 { position: absolute; inset: 0; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--g, var(--c)) 45%, transparent); }
+.evo-hero .r1 { border-style: dashed; animation: bioSpin 30s linear infinite; }
+.evo-hero .r2 { inset: 14px; border-color: color-mix(in srgb, var(--g, var(--c)) 25%, transparent); background: radial-gradient(circle, color-mix(in srgb, var(--g, var(--c)) 20%, transparent), transparent 70%); box-shadow: 0 0 40px color-mix(in srgb, var(--g, var(--c)) 20%, transparent) inset; }
+.evo-hero .r1::before, .evo-hero .r1::after { content: ''; position: absolute; width: 8px; height: 8px; border-radius: 50%; background: var(--g, var(--c)); box-shadow: 0 0 10px var(--g, var(--c)); top: -4px; left: calc(50% - 4px); }
+.evo-hero .r1::after { top: auto; bottom: -4px; opacity: .5; }
+.evo-art { position: relative; width: 84px; height: 84px; filter: drop-shadow(0 0 10px color-mix(in srgb, var(--g, var(--c)) 70%, transparent)); }
+.evo-hero sup { right: 14px; bottom: 14px; font-size: 13px; padding: 3px 6px; }
+.evo-hero.own .evo-art { color: #fff; }
+.evo-hero.req, .evo-hero.lab { filter: grayscale(.85) brightness(.75); }
+.evo-hero.can .r2 { animation: heroPulse 2.2s ease-in-out infinite; }
+@keyframes heroPulse { 50% { box-shadow: 0 0 60px color-mix(in srgb, var(--g, var(--c)) 45%, transparent) inset, 0 0 30px color-mix(in srgb, var(--g, var(--c)) 25%, transparent); } }
+.evo-tree > i { width: 34px; height: 34px; padding: 4px; }
+.l-top { display: flex; align-items: center; gap: 12px; }
+.l-art { width: 48px; height: 48px; flex: none; padding: 6px; color: var(--acid); border: 1px solid var(--edge2); background: radial-gradient(circle, rgba(166,226,46,.15), transparent 75%); filter: drop-shadow(0 0 5px rgba(166,226,46,.4)); }
+.l-perk.shut .l-art { color: var(--tx3); filter: none; }
+.l-perk.own .l-art { background: rgba(166,226,46,.2); }
+.vc-act > i { width: 28px; height: 28px; }
+.vc-evolve > i { width: 36px; height: 36px; }
+@media (max-width: 900px) { .evo-hero { width: 96px; height: 96px; margin-bottom: 6px; } .evo-art { width: 54px; height: 54px; } }
