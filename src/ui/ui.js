@@ -177,6 +177,8 @@ export class UI {
       }
       const b = e.target.closest('[data-buy]');
       if (b && this.g.virus.buy(b.dataset.buy)) this.renderVirus();
+      if (e.target.closest('[data-shift]') && this.g.virus.shift()) { this.renderVirus(); return; }
+      if (e.target.closest('[data-horde]') && this.g.virus.horde()) { this.renderVirus(); return; }
       if (e.target.closest('[data-seed]') && this.g.virus.seed()) { this.renderVirus(); this.toast('Click a street to release the new carrier.', 'warn'); }
     };
     this.s.vp.parentNode.onclick = () => { if (this.vp.classList.contains('hidden')) this.openVirus(); else this.closeVirus(); };
@@ -296,7 +298,14 @@ export class UI {
     const V = this.g.virus, d = V.info();
     const row = (k, v, bad) => `<div class="${bad ? 'bad' : ''}"><span>${k}</span><b>${v}</b></div>`;
     const pc = (f) => (f <= 0 ? '0%' : f < 0.001 ? '<0.1%' : f < 0.1 ? (f * 100).toFixed(1) + '%' : Math.round(f * 100) + '%');
-    const rs = { none: 'Not started: the army has no lab yet', lab: `In the army camp's field lab (${d.lab} virologists)`, fled: `The camp fell. ${d.fled.length} researcher${d.fled.length === 1 ? '' : 's'} hiding with survivors: ${d.fled.join(', ')}`, lost: 'Lost for good: no one left to make a vaccine' }[d.research];
+    const who = { none: 'The army has no lab yet', lab: `In the army camp's field lab (${d.lab} virologists)`, fled: `The camp fell. ${d.fled.length} researcher${d.fled.length === 1 ? '' : 's'} hiding with survivors: ${d.fled.join(', ')}`, lost: 'No researchers left' }[d.research];
+    const vx = d.vac;
+    const vtitle = !vx.on ? 'Vaccine' : d.goal === 'booster' ? 'Update' : 'Vaccine';
+    const vstate = !vx.on ? who : vx.eff > 0.5 ? `Out: the vaccinated cannot be infected. ${d.research === 'lost' ? '' : who}` : d.goal === 'booster' ? `The virus got past it. Working on an update: ${who}` : 'The virus got past it, and nobody can update it any more';
+    const shift = vx.on && !d.result ? `<button class="v-seed v-shift" data-shift ${d.canShift ? '' : 'disabled'}>${vx.eff > 0.5 ? `Antigenic shift: get past the vaccine · ${d.shiftCost} points` : 'The vaccine does not protect right now'}</button>` : '';
+    const num = (n) => (n < 1 ? '0' : n < 1000 ? Math.round(n) + '' : n < 1e6 ? (n / 1e3).toFixed(n < 1e4 ? 1 : 0) + 'k' : (n / 1e6).toFixed(1) + 'M');
+    const lv = d.living, total = 38500000 + 262000 + 1200, left = (lv.city + lv.out) / total;
+    const stall = d.stall > 480 * 0.5 && !d.result ? `<p class="v-stall">No new infection for ${Math.floor(d.stall / 20)} hours. After 36 the outbreak has burnt out and the run is over.</p>` : '';
     const head = d.result ? `<p class="v-result ${d.result}">${d.result === 'win' ? 'The virus has won.' : 'The virus has been beaten.'} ${d.reason}</p>` : '';
     const tab = this.vTab || TREES[0];
     const short = { 'Beyond the cordon': 'Beyond', 'Special infected': 'Specials' };
@@ -317,9 +326,12 @@ export class UI {
       <small>Spread only by saliva and blood: bites, scratches, blood in a cut</small>${head}
       <div class="v-points"><b>${d.points}</b><span>mutation point${d.points === 1 ? '' : 's'}</span><em>${d.infections} infected · ${d.earned} earned</em></div>
       ${d.result ? '' : V.started ? `<button class="v-seed" data-seed ${d.points >= V.seedCost ? '' : 'disabled'}>Release a new carrier elsewhere · ${V.seedCost ? V.seedCost + ' points' : `free (${V.freeSeeds} left)`}</button>` : '<p class="gp-note v-ready">A carrier is ready: click a street to release them.</p>'}
-      <div class="gp-mood v"><span>Vaccine</span><i><b style="width:${Math.round(d.progress * 100)}%"></b></i><em>${Math.round(d.progress * 100)}%</em></div>
-      <p class="gp-note">${rs}</p>
-      <div class="gp-mood o"><span>Country</span><i><b style="width:${Math.min(100, d.country * 200)}%"></b></i><em>${pc(d.country)} / 50%</em></div>
+      ${stall}
+      <div class="gp-mood v"><span>${vtitle}</span><i><b style="width:${Math.round((vx.on && !d.goal ? 1 : d.progress) * 100)}%"></b></i><em>${vx.on && !d.goal ? (vx.eff > 0.5 ? 'out' : 'beaten') : Math.round(d.progress * 100) + '%'}</em></div>
+      <p class="gp-note">${vstate}</p>${shift}
+      ${!d.result && d.hordeOk ? `<button class="v-seed v-horde" data-horde ${d.canHorde ? '' : 'disabled'}>Draw ${d.hordeSize} of the dead in from the county · ${d.hordeCost} points</button>` : ''}
+      <div class="gp-mood o"><span>Humanity</span><i><b style="width:${Math.max(0, Math.min(100, left * 100))}%"></b></i><em>${num(lv.city + lv.out)} left</em></div>
+      <p class="gp-note">The virus wins when no one is left: ${lv.city} in the region, ${num(lv.out)} beyond it.${d.floor > 0 ? ` A few always hold out somewhere: without Nowhere to hide (strain lab) the virus cannot finish them.` : ''}</p>
       <div class="gp-grid">${row('County infected', Math.round(d.county).toLocaleString('en'))}${row('Air strikes', d.strikes, d.bombing)}</div>
       ${specs ? `<p class="gp-note">Special infected about: ${specs}</p>` : ''}
       ${tr}
@@ -604,8 +616,8 @@ export class UI {
     if (V.on) {
       const d = V.info();
       this.s.vp.textContent = d.points;
-      this.s.vx.textContent = d.result ? (d.result === 'win' ? 'won' : 'beaten') : `vaccine ${Math.round(d.progress * 100)}%`;
-      this.s.vp.parentNode.classList.toggle('alarm', d.progress > 0.6);
+      this.s.vx.textContent = d.result ? (d.result === 'win' ? 'won' : 'beaten') : d.vac.on && d.vac.eff > 0.5 ? 'vaccine out' : d.goal ? `${d.goal === 'booster' ? 'update' : 'vaccine'} ${Math.round(d.progress * 100)}%` : 'spreading';
+      this.s.vp.parentNode.classList.toggle('alarm', d.progress > 0.6 || (d.vac.on && d.vac.eff > 0.5) || d.stall > 480 * 0.5);
       if (!this.vp.classList.contains('hidden') && (this.vT = (this.vT || 0) + 1) % 3 === 0 && !this.vp.matches(':hover')) this.renderVirus();
     }
     this.s.bld.textContent = bs.list.filter((b) => !b.collapsed).length;

@@ -59,6 +59,9 @@ export class Outside {
     this.time = 0;
     this.carriers = 0; this.first = null; this.leaks = [];     // infected people who got out
     this.Ir = 0; this.In = 0;                                  // infected in the county / the rest of the country
+    // playing as the virus: the living, the vaccinated, the infected and the destroyed, county and country
+    this.ar = [{ N: N_REGION, H: N_REGION, V: 0, Z: 0, K: 0, b0: 0.4, t0: -1 }, { N: N_NATION, H: N_NATION, V: 0, Z: 0, K: 0, b0: 0.3, t0: -1 }];
+    this.cum = 0;                                              // everyone infected outside so far
     this.contained = 0;                                        // outside clusters stamped out early
     this.aid = 0; this.ended = false; this.peak = 0;
     this.news = []; this.said = new Set();
@@ -111,8 +114,76 @@ export class Outside {
   }
 
   // ------------------------------------------------------------ the spread
+  /** the living outside the map (virus mode) */
+  living() { return this.ar[0].H + this.ar[0].V + this.ar[1].H + this.ar[1].V; }
+  /**
+   * Playing as the virus the outside runs until no one is left. Each area
+   * (the county, the country) has its living, its vaccinated and its
+   * infected. The infected bite the living; the living destroy the infected,
+   * harder once they are organised (a week or so after their first case) and
+   * harder still with a vaccine in their arms. Once there is a vaccine the
+   * living are vaccinated, and a bite only infects them when the virus has
+   * shifted its coat. Some always hold out (bunkers, islands, the sea) unless
+   * the virus has the mutation that finds them, and the last one in a hundred
+   * are slow to find.
+   */
+  spreadVirus(dtH) {
+    const V = this.game.virus, d = dtH / 24, A = this.ar;
+    for (let k = this.leaks.length - 1; k >= 0; k--) {
+      const e = this.leaks[k];
+      if (this.time < e.due) continue;
+      this.leaks.splice(k, 1);
+      if (A[0].Z < 25 && rand() < 0.5 * this.vm('contain')) {
+        this.contained++;
+        this.once('cont' + this.contained, () => this.radio('news', this.contained === 1
+          ? `${e.town.name}: police shot a man who attacked paramedics at a petrol station. The area has been sealed off`
+          : `Another attack near ${e.town.name}: the person was stopped and the street sealed off`, false));
+      } else {
+        const n = Math.min(A[0].H, 1 + rand() * 2);
+        A[0].Z += n; A[0].H -= n; this.cum += n;
+        if (A[0].t0 < 0) A[0].t0 = this.time;
+        this.once('case1', () => this.radio('news', `Several people attacked in ${e.town.name} (${e.town.km} km away). Police are asking residents to stay indoors`, true, 'warn'));
+      }
+    }
+    const vac = V.vac.on, eff = V.vac.eff, B = V.outB(), D = V.outD(), floor = V.m.floor;
+    for (let k = 0; k < 2; k++) {
+      const a = A[k];
+      if (a.Z < 0.05) { a.Z = 0; continue; }
+      // the living get organised: a week after their first case they fight back in earnest
+      const def = a.t0 < 0 ? 0.3 : Math.min(1, 0.3 + 0.7 * (this.time - a.t0) / (DAY * 8));
+      const live = a.H + a.V;
+      const reach = live > 0 ? Math.max(0, 1 - floor * a.N / live) : 0; // the holdouts nobody gets to
+      const fin = live < 0.01 * a.N ? 0.3 : 1;                         // the last ones are hard to find
+      const b = a.b0 * B * (k ? V.m.rN : V.m.rR) * fin * reach;
+      const inf = Math.min(a.H, b * a.Z * a.H / a.N * d);
+      const infV = Math.min(a.V, b * a.Z * a.V / a.N * (1 - eff) * d);
+      // the ones the virus cannot reach dig in, then come out and clear the dead, harder every day
+      const held = floor > 0 && live > 0 && live <= floor * a.N * 1.15;
+      a.hold = held ? (a.hold || 0) + d : Math.max(0, (a.hold || 0) - d);
+      if (held && a.hold > 2) this.once('hold' + k, () => this.radio('news', k ? 'Survivors across the country have dug in where the dead cannot reach them, and are starting to fight back' : 'Survivors in the county have dug in and are starting to clear the dead', true, 'warn'));
+      const strike = held ? 0.25 * (1 + 0.3 * a.hold) / D * a.Z * d : 0;
+      const kill = Math.min(a.Z, 0.7 / D * def * (vac ? 1.3 : 1) * a.Z * live / a.N * d + strike);
+      a.H -= inf; a.V -= infV; a.Z += inf + infV - kill; a.K += kill; this.cum += inf + infV;
+    }
+    // people fleeing the county carry it into the rest of the country
+    if (A[0].Z > 50 && A[1].H > 0) {
+      const n = Math.min(A[1].H, 0.02 * V.m.flow * A[0].Z * d * A[1].H / A[1].N);
+      A[1].Z += n; A[1].H -= n; this.cum += n;
+      if (A[1].t0 < 0 && A[1].Z >= 1) A[1].t0 = this.time;
+    }
+    // the vaccine goes into arms, as long as the country still works
+    if (vac) for (const a of A) {
+      const ok = (a.H + a.V) / a.N > 0.3 ? 1 : 0.3;
+      const n = a.H * 0.04 * ok * d;
+      a.H -= n; a.V += n;
+    }
+    for (const a of A) { a.H = Math.max(0, a.H); a.V = Math.max(0, a.V); if (a.H + a.V < 0.5) { a.H = a.V = 0; } }
+    this.Ir = A[0].Z; this.In = A[1].Z;
+  }
+
   spread(dtH) {
     const S = this.game.survival;
+    if (this.game.virus && this.game.virus.on) { this.spreadVirus(dtH); this.milestones(); this.relief(); return; }
     // carriers reach somewhere and turn: early, a cluster can be caught
     for (let k = this.leaks.length - 1; k >= 0; k--) {
       const e = this.leaks[k];
@@ -145,6 +216,10 @@ export class Outside {
     }
     this.Ir = Math.min(N_REGION, this.Ir); this.In = Math.min(N_NATION, this.In);
     this.milestones();
+    this.relief();
+  }
+  relief() {
+    const S = this.game.survival;
     // how much help the region still gets
     const fr = this.Ir / N_REGION, fn = this.In / N_NATION;
     const started = S.alert ? Math.min(1, (this.time - (this.alertT ?? this.time)) / (DAY * 0.3)) : 0;

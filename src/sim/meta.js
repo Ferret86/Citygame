@@ -31,6 +31,7 @@ export const PERKS = [
   { id: 'g_dead', group: 'Deep genome', name: 'The dead tier III', max: 1, cost: [120], need: 250, desc: 'Unlocks Frenzy, Siege and Bone armour.' },
   { id: 'g_resist', group: 'Deep genome', name: 'Resistance tier III', max: 1, cost: [140], need: 350, desc: 'Unlocks Recombinant and Untreatable.' },
   { id: 'g_beyond', group: 'Deep genome', name: 'Beyond tier III', max: 1, cost: [140], need: 350, desc: 'Unlocks Ghost clusters and Overwhelmed hospitals.' },
+  { id: 'g_end', group: 'Deep genome', name: 'Endgame genome', max: 1, cost: [450], need: 2500, desc: 'Unlocks Nowhere to hide: without it a few people always survive somewhere, and the virus can never win.' },
   { id: 'g_spec', group: 'Deep genome', name: 'Hive genome', max: 1, cost: [300], need: 1200, desc: 'Unlocks Hive: far more special infected at once.' },
   // ---- born with it
   { id: 'i_jaw', group: 'Innate mutations', name: 'Born with: Locking jaw', max: 1, cost: [70], trait: 'jaw', desc: 'Every run starts with Locking jaw for free.' },

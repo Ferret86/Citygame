@@ -342,7 +342,11 @@ export class Refuge {
     this.outbreaks++;
     // someone turns at night in a crowded tent: by the time the guards get there, others are bitten
     const p = this.spot();
-    const extra = Math.min(this.pop, 1 + Math.floor(rand() * (2 + this.pop * 0.04)));
+    let extra = Math.min(this.pop, 1 + Math.floor(rand() * (2 + this.pop * 0.04)));
+    // vaccinated refugees: the bites kill some, but they do not turn
+    const V = this.game.virus;
+    if (V && V.on && V.vac.on) { const k = Math.round(extra * V.vac.eff * Math.min(1, (V.t - V.vac.since) / 480)); this.pop -= Math.min(this.pop, Math.ceil(k / 3)); this.deaths += Math.ceil(k / 3); extra -= k; }
+    extra = Math.max(0, Math.min(this.pop, extra));
     this.pop -= extra; this.turned += extra + 1; this.deaths += extra;
     this.rises.push({ x: p.x, z: p.z, t: this.time });
     for (let k = 0; k < extra; k++) this.rises.push({ x: p.x + (rand() - 0.5) * 10, z: p.z + (rand() - 0.5) * 10, t: this.time + 4 + rand() * 50 });

@@ -6,6 +6,7 @@ const DAY = 480;
 const HUMAN = 0, BITTEN = 1, ZOMBIE = 2, LURK = 4, HIDE = 4;
 const T_SHELTER = 1;
 const N_NATION = 38500000;
+const STALL = DAY * 1.5; // no new infection anywhere for this long: the outbreak has burnt out
 
 /**
  * Mutations the player can buy. The virus only ever passes through saliva
@@ -72,6 +73,7 @@ export const TRAITS = [
   { id: 'county2', tree: 'Beyond the cordon', name: 'Market towns', cost: 12, req: 'county', desc: 'Market days and farm fairs: the county goes much faster.', m: { rR: 1.7 } },
   { id: 'nation', tree: 'Beyond the cordon', name: 'Motorway strain', cost: 10, req: 'county', desc: 'Twice as many people carry it from the county into the rest of the country.', m: { flow: 2 } },
   { id: 'nation2', tree: 'Beyond the cordon', name: 'Air traffic', cost: 14, req: 'nation', desc: 'Flights and trains: the country goes faster.', m: { rN: 1.4 } },
+  { id: 'extinct', tree: 'Beyond the cordon', name: 'Nowhere to hide', cost: 35, req: 'nation2', lock: 'g_end', desc: 'The virus finds the last holdouts: bunkers, islands, boats. Without this, a few always survive and the virus cannot win.', m: { floor: 0 } },
   { id: 'nation3', tree: 'Beyond the cordon', name: 'Overwhelmed hospitals', cost: 18, req: 'nation2', lock: 'g_beyond', desc: 'Every hospital becomes a hotbed. The country falls far faster.', m: { rN: 1.85 } },
   // ---- special infected: very expensive, only some of the newly turned become one
   { id: 's3', tree: 'Special infected', name: 'Runner', cost: 22, spec: 3, desc: 'Lean and fast: outruns anyone and hears a chase from far away.', m: { s3: 1 } },
@@ -96,11 +98,11 @@ export const SPECIALS = {
   7: { name: 'Mimic', scale: 1, glow: [0, 0, 0] },
   8: { name: 'Alpha', scale: 1.28, glow: [1, 0.05, 0.05] },
 };
-const MIN_KEYS = new Set(['notice', 'screen', 'amp', 'research', 'see', 'contain', 'rise']);
+const MIN_KEYS = new Set(['notice', 'screen', 'amp', 'research', 'see', 'contain', 'rise', 'floor']);
 const BASE = {
   jaw: 0, blood: 0, corpse: 0, scratch: 0, tend: 0, walk: 0, incub: 1, notice: 1, screen: 0.75, calm: false, lurk: 1, see: 1, night: 1,
   cold: false, speed: 1, hear: 1, sight: 1, horde: 1, pound: 1, tough: 0, fire: 1, rise: 1,
-  amp: 0.4, research: 1, labLoss: 0, escape: 1, contain: 1, rR: 1, rN: 1, flow: 1,
+  amp: 0.4, research: 1, labLoss: 0, escape: 1, contain: 1, rR: 1, rN: 1, flow: 1, floor: 0.03,
   s1: 0, s2: 0, s3: 0, s4: 0, s5: 0, s6: 0, s7: 0, s8: 0, brood: 1,
 };
 const TREE_DISC = { Transmission: 'd_trans', Stealth: 'd_stealth', 'The dead': 'd_dead', Resistance: 'd_resist', 'Beyond the cordon': 'd_beyond', 'Special infected': 'd_spec' };
@@ -134,6 +136,7 @@ export class Virus {
     this.started = false; this.zero = false;
     this.res = { state: 'none', progress: 0, lab: this.perk('cuts') ? 3 : 4, fled: [], lostT: 0, startT: 0, readyT: 0 };
     this.result = null; this.reason = ''; this.strikes = 0; this.strikeT = 0; this.bombing = false;
+    this.vac = { on: false, eff: 1, rounds: 0, shifts: 0, since: 0 }; this.lastInfT = 0; this.outPts = 0; this.lastCum = 0; this.hordes = 0; this.standT = 0; this.living = { city: 0, out: 0 };
     this.milestone = 0; this.log = []; this.retried = false; this.seeds = 0; this.dormantT = 0;
   }
 
@@ -147,6 +150,7 @@ export class Virus {
   }
 
   has(id) { return this.owned.has(id); }
+  get traits() { return TRAITS; }
   /** the price after the archive's discounts */
   cost(t) {
     const d = this.perk(TREE_DISC[t.tree]) * (t.tree === 'Special infected' ? 0.2 : 0.15);
@@ -206,7 +210,7 @@ export class Virus {
   // ------------------------------------------------------------------ hooks from the simulation
   onInfect() {
     if (!this.on) return;
-    this.infections++;
+    this.infections++; this.lastInfT = this.t;
     // the first cases are worth the most: that is where an outbreak is won or lost
     if (this.infections <= 25 || this.infections % 3 === 0) this.gain(1);
   }
@@ -215,11 +219,24 @@ export class Virus {
   onShelterFell() { this.fallen = (this.fallen || 0) + 2; this.gain(4, 'a shelter fell'); }
   onRefugeFell() { this.fallen = (this.fallen || 0) + 6; this.gain(8, 'the refugee camp fell'); }
 
+  // ------------------------------------------------------------------ beyond the cordon
+  /** how hard the infected bite outside: everything that helps in the city helps out there too */
+  outB() {
+    const m = this.m;
+    return (1 + 0.8 * (m.speed - 1)) * (1 + 0.35 * m.walk) * (m.horde > 1 ? 1.1 : 1) * (m.sight > 1 ? 1.1 : 1)
+      * (1 + 0.1 * m.jaw) * (1 + 0.4 * m.scratch) * (1 + 0.8 * m.blood) * (1 + 0.3 * (1 - m.notice));
+  }
+  /** how much harder the infected are to destroy outside */
+  outD() {
+    const m = this.m, specs = TRAITS.filter((t) => t.spec && this.owned.has(t.id)).length;
+    return (1 + 1.2 * m.tough) * (1 + 0.15 * (m.pound - 1)) * (1 + 0.07 * specs) * (1 + 0.3 * (1 - m.see)) * (m.cold ? 1.05 : 1) * (m.fire < 1 ? 1.05 : 1);
+  }
+
   /** close-quarter kill of zombie z by person h: infectious blood may get into a cut */
   splash(h, p = this.m.blood) {
     if (!this.on || !p || h < 0) return false;
     const P = this.game.peds;
-    if (P.zom[h] !== HUMAN || rand() > p) return false;
+    if (P.zom[h] !== HUMAN || rand() > p || this.immune(h)) return false;
     P.zom[h] = BITTEN; P.knock[h] = 6 + rand() * 6; P.infected++;
     if (P.state[h] !== HIDE) P.inc[h] = this.m.walk ? 40 * this.m.incub * (0.6 + rand() * 0.8) : 0;
     this.onInfect(); this.game.stats.infected++;
@@ -232,7 +249,7 @@ export class Virus {
     const P = this.game.peds;
     let h = P.headH[b.id];
     while (h >= 0 && !(P.zom[h] === HUMAN && P.state[h] === HIDE)) h = P.nextH[h];
-    if (h < 0) return false;
+    if (h < 0 || this.immune(h)) return false;
     P.zom[h] = BITTEN; P.knock[h] = 30 + rand() * 60 * this.m.incub; P.infected++;
     this.onInfect(); this.game.stats.infected++;
     this.game.stats.bloodInf = (this.game.stats.bloodInf || 0) + 1;
@@ -242,7 +259,7 @@ export class Virus {
   /** infect person h right away (a scratch, spit, a burst Bloater): they may walk on for a while */
   infect(h, why) {
     const P = this.game.peds;
-    if (h < 0 || P.zom[h] !== HUMAN) return false;
+    if (h < 0 || P.zom[h] !== HUMAN || this.immune(h)) return false;
     P.zom[h] = BITTEN; P.knock[h] = 6 + rand() * 6; P.infected++;
     if (P.state[h] !== HIDE) P.inc[h] = this.m.walk ? 40 * this.m.incub * (0.6 + rand() * 0.8) : 0;
     this.onInfect(); this.game.stats.infected++;
@@ -313,6 +330,10 @@ export class Virus {
     if (this.acc < 1) return;
     const step = this.acc; this.acc = 0;
     this.research(step);
+    this.vaccinate(step);
+    this.pursue();
+    this.lastStand(step);
+    this.outsidePoints();
     this.airstrikes(step);
     this.outsideMilestones();
     this.judge();
@@ -325,7 +346,7 @@ export class Virus {
       if (M && M.active && C && C.stage >= 2) {
         // the archive's Red tape: the paperwork takes half a day
         if (this.perk('redtape')) { if (!R.readyT) R.readyT = this.t + DAY * 0.5; if (this.t < R.readyT) return; }
-        R.state = 'lab'; R.startT = this.t;
+        R.state = 'lab'; R.startT = this.t; R.goal = 'vaccine'; R.progress = 0;
         if (this.m.labLoss && R.lab > 1) R.lab -= this.m.labLoss;
         G.ui.radio('army', 'The army has set up a field laboratory at its camp: virologists are working on a vaccine', true, 'warn');
         this.note('Vaccine research has begun at the army camp');
@@ -336,7 +357,7 @@ export class Virus {
       // the camp falls when no soldier is left to hold it
       const held = M.soldiers.some((q) => q && q.alive && q.unit === 'camp');
       if (!held && (M.alive === 0 || P.countZombies(C.x, C.z, 70) >= 2)) { this.campFell(); return; }
-      R.progress += step * this.m.research * (Math.max(0.5, R.lab) / 4) / (DAY * 6.5);
+      if (R.goal) R.progress += step * this.m.research * (Math.max(0.5, R.lab) / 4) / this.duration();
     } else if (R.state === 'fled') {
       // the ones who got away work on, slowly, wherever they ended up
       let working = 0;
@@ -346,16 +367,113 @@ export class Virus {
         if (P.state[r.i] === HIDE && P.home[r.i] >= 0) working++;
         else if (P.task[r.i] === 0 && G.survival) { const t = G.survival.pickShelter(P.x[r.i], P.z[r.i]); if (t) { P.task[r.i] = T_SHELTER; P.dest[r.i] = t.id; } }
       }
-      R.progress += step * this.m.research * working * 0.07 / (DAY * 6.5);
+      if (R.goal) R.progress += step * this.m.research * working * 0.07 / this.duration();
       if (!R.fled.some((r) => r.alive)) {
         R.state = 'lost';
-        G.ui.radio('news', 'The last of the vaccine researchers is gone. There will be no cure', true, 'bad');
+        G.ui.radio('news', this.vac.on ? 'The last of the vaccine researchers is gone. Nobody can update the vaccine any more' : 'The last of the vaccine researchers is gone. There will be no cure', true, 'bad');
         this.note('Vaccine research is lost for good');
       }
     }
-    if (R.progress >= 1 && (R.state === 'lab' || R.state === 'fled')) {
+    if (R.goal && R.progress >= 1 && (R.state === 'lab' || R.state === 'fled')) {
       R.progress = 1;
-      this.end('lose', R.state === 'lab' ? 'The army\'s virologists have a vaccine. Mass vaccination begins and the outbreak is brought under control.' : 'Against all odds, the researchers hiding with the survivors finished the vaccine.');
+      const V = this.vac;
+      if (R.goal === 'vaccine') {
+        V.on = true; V.eff = 1; V.since = this.t;
+        G.ui.radio('army', R.state === 'lab' ? 'The army\'s virologists have a vaccine. Mass vaccination begins: in the region and across the country' : 'Against all odds, the researchers hiding with the survivors have finished a vaccine. It is being flown out to be made', true, 'bad');
+        this.note('The vaccine is out: the vaccinated can no longer be infected');
+      } else {
+        V.eff = 1; V.rounds++;
+        G.ui.radio('army', 'An updated vaccine is out. The vaccinated are protected again', true, 'bad');
+        this.note('The vaccine has been updated: it protects again');
+      }
+      R.goal = null;
+    }
+  }
+  /** how long the current research takes at full strength: the first vaccine, then each update quicker */
+  duration() { return this.res.goal === 'booster' ? DAY * 5 / Math.pow(1.4, this.vac.rounds) : DAY * 6.5; }
+
+  /** the dead of the county can be drawn into the city, once there are enough of them out there */
+  get hordeCost() { return Math.min(30, 8 + 3 * this.hordes); }
+  hordeSize() { return Math.round(Math.min(50, 15 + 3 * this.hordes) * (this.m.brood > 1 ? 1.2 : 1)); }
+  canHorde() { const O = this.game.outside; return this.on && !this.result && this.started && O && O.ar[0].Z > 1000 && this.points >= this.hordeCost; }
+  horde() {
+    if (!this.canHorde()) return false;
+    const G = this.game, P = G.peds, O = G.outside;
+    this.points -= this.hordeCost; this.hordes++;
+    // they come in along one road, towards whoever is still holding out
+    const n0 = P.edgeNode(), GR = G.groups;
+    // the nearest place that still has people in it: a shelter, the army's camp or a roadblock, the refugee camp
+    const M = G.military, R = G.refuge, opts = [];
+    for (const b of G.buildings.list) if (!b.collapsed && b.sv && P.occH[b.id] > 0) opts.push({ x: b.sv.door.x, z: b.sv.door.z, b });
+    if (M) {
+      if (M.soldiers.some((q) => q && q.alive && q.unit === 'camp')) opts.push({ x: M.camp.x, z: M.camp.z, army: true });
+      for (const k of M.blocks) if (k.soldiers > 0) opts.push({ x: k.x, z: k.z, army: true });
+    }
+    if (R && R.pop > 0 && R.spot) { const p = R.spot(); opts.push({ x: p.x, z: p.z, army: true }); }
+    let goal = null, gd = 1e9;
+    for (const o of opts) { const d = Math.hypot(o.x - n0.x, o.z - n0.z) * (0.6 + rand() * 0.8); if (d < gd) { gd = d; goal = o; } }
+    let n = 0;
+    for (let k = 0; k < this.hordeSize(); k++) {
+      const i = P.walkIn(n0);
+      if (i < 0) break;
+      if (goal) { P.fx[i] = goal.x + (goal.b ? 0 : (rand() - 0.5) * 12); P.fz[i] = goal.z + (goal.b ? 0 : (rand() - 0.5) * 12); P.hb[i] = goal.b ? goal.b.id : -1; P.siege[i] = goal.b ? 1 : 2; P.alarm[i] = 300; }
+      n++;
+    }
+    O.ar[0].Z = Math.max(0, O.ar[0].Z - n);
+    G.ui.radio('news', `A crowd of the dead is coming in from the county along the ${Math.abs(n0.x) > Math.abs(n0.z) ? (n0.x < 0 ? 'west' : 'east') : n0.z < 0 ? 'north' : 'south'} road`, true, 'bad');
+    this.note(`${n} of the dead drawn in from the county`);
+    G.audio.ui();
+    return n > 0;
+  }
+
+  /** the dead sent against the army go for the nearest soldier they can find */
+  pursue() {
+    const G = this.game, P = G.peds, M = G.military;
+    if (!M) return;
+    const live = M.soldiers.filter((q) => q && q.alive);
+    for (let i = 0; i < P.count; i++) {
+      if (P.siege[i] !== 2) continue;
+      if (P.zom[i] !== ZOMBIE) { P.siege[i] = 0; continue; }
+      if (P.tgt[i] >= 0 || P.state[i] === HIDE) continue;
+      let best = null, bd = 160;
+      for (const q of live) { const d = Math.hypot(q.x - P.x[i], q.z - P.z[i]); if (d < bd) { bd = d; best = q; } }
+      if (best) { P.fx[i] = best.x; P.fz[i] = best.z; P.alarm[i] = Math.max(P.alarm[i], 20); P.hb[i] = -1; } else if (P.alarm[i] <= 0) P.siege[i] = 0;
+    }
+  }
+
+  /** the virus changes its coat: the vaccine stops working until the army updates it */
+  get shiftCost() { return 12 + 10 * this.vac.shifts; }
+  canShift() { return this.on && !this.result && this.vac.on && this.vac.eff > 0.5 && this.points >= this.shiftCost; }
+  shift() {
+    if (!this.canShift()) return false;
+    const G = this.game, R = this.res;
+    this.points -= this.shiftCost; this.vac.shifts++;
+    this.vac.eff = 0.25;
+    if (R.state === 'lab' || R.state === 'fled') { R.goal = 'booster'; R.progress = 0; }
+    G.ui.radio('news', 'Vaccinated people are turning: a new strain is getting past the vaccine', true, 'bad');
+    this.note(R.state === 'lost' ? 'Antigenic shift: nobody is left to update the vaccine' : 'Antigenic shift: the army has to update the vaccine');
+    G.audio.ui();
+    return true;
+  }
+
+  /** is person h protected against this bite? (vaccinated, and the vaccine still matches) */
+  immune(h) { return this.on && this.vac.on && this.game.peds.vac[h] === 1 && rand() < this.vac.eff; }
+
+  /** the living in the region: people on the map, soldiers, the refugee camp */
+  cityLiving() {
+    const G = this.game, P = G.peds;
+    let n = 0;
+    for (let i = 0; i < P.count; i++) if (P.zom[i] === HUMAN && P.x[i] < 9e4) n++;
+    return n + (G.military ? G.military.alive : 0) + (G.refuge ? G.refuge.pop : 0);
+  }
+  /** once there is a vaccine, the people in the region get it too: groups first */
+  vaccinate(step) {
+    if (!this.vac.on) return;
+    const G = this.game, P = G.peds, O = G.outside, M = G.military;
+    const supply = (O && O.aid > 0) || (M && M.alive > 0) ? 1 : 0.35;
+    for (let i = 0; i < P.count; i++) {
+      if (P.vac[i] || P.zom[i] !== HUMAN || P.x[i] > 9e4) continue;
+      if (rand() < step / (DAY * 1.2) * supply * (P.home[i] >= 0 ? 1 : 0.4)) P.vac[i] = 1;
     }
   }
 
@@ -422,6 +540,15 @@ export class Virus {
     G.stats.airstrikes = (G.stats.airstrikes || 0) + 1;
   }
 
+  /** every doubling of the infected beyond the cordon is worth points, all the way to the end */
+  outsidePoints() {
+    const O = this.game.outside; if (!O) return;
+    if (O.cum > (this.lastCum || 0) + 0.5) { this.lastCum = O.cum; this.lastInfT = this.t; }
+    const n = Math.floor(10 * Math.log2(1 + O.cum / 100));
+    if (n > this.outPts) { this.gain(n - this.outPts); this.outPts = n; }
+    // a dead country feeds the virus: a point every two hours once most of it has fallen
+    if (O.ar[1].Z > O.ar[1].N * 0.3) { this.feedT = (this.feedT || 0) + 1; if (this.feedT >= 40) { this.feedT = 0; this.gain(1); } }
+  }
   outsideMilestones() {
     const O = this.game.outside; if (!O) return;
     const inf = O.Ir + O.In;
@@ -432,7 +559,9 @@ export class Virus {
   judge() {
     const G = this.game, P = G.peds, O = G.outside;
     if (!this.zero) return;
-    if (O && O.In >= N_NATION * 0.5) { this.end('win', 'Half the country is infected and there is no vaccine. Nothing can stop it now.'); return; }
+    const city = this.cityLiving(), out = O ? O.living() : 0;
+    this.living = { city, out };
+    if (city === 0 && out < 1) { this.end('win', 'There is no one left. Not in the city, not in the county, not anywhere in the country.'); return; }
     const outside = O ? O.Ir + O.In + O.leaks.length : 0;
     let bitten = 0; for (let i = 0; i < P.count; i++) if (P.zom[i] === BITTEN) { bitten++; break; }
     if (P.zombies + P.lurking === 0 && !bitten && outside < 1) {
@@ -450,21 +579,65 @@ export class Virus {
         if (this.t < this.dormantT) return;
       }
       this.end('lose', 'The last of the infected is gone. The virus has died out.');
-    } else this.dormantT = 0;
+      return;
+    }
+    this.dormantT = 0;
+    // nothing outside and no one new infected for a long time: the outbreak has burnt out
+    if (outside < 1 && !this.standT && this.t - this.lastInfT > STALL) {
+      this.end('lose', city > 0 ? 'No one has been infected for days. The survivors and the army have the dead under control and start to clear the city.' : 'The city is dead, but nothing got out. The cordon holds and the country moves on.');
+    }
   }
+  /**
+   * Once there is no one left beyond the cordon, nothing comes in any more: no convoys,
+   * no food, no news. The holdouts in the city crack, a little faster every day.
+   */
+  lastStand(step) {
+    const G = this.game, O = G.outside, M = G.military, R = G.refuge;
+    if (!O || O.living() >= 1 || !this.zero) return;
+    if (!this.standT) {
+      this.standT = this.t;
+      G.ui.radio && G.ui.radio('army', 'Command does not answer any more. No convoys, no orders: the city is on its own.', true, 'bad');
+    }
+    const days = (this.t - this.standT) / DAY, rate = (1 + days) * step / DAY; // breakdowns per second, growing
+    if (M) {
+      // nothing is resupplied: stocks spoil, get traded, get used up
+      const f = Math.exp(-0.5 * step / DAY);
+      M.camp.ammo *= f; for (const b of M.blocks) b.ammo *= f;
+      const alive = M.soldiers.filter((q) => q && q.alive);
+      if (alive.length && rand() < rate) {
+        const q = alive[(rand() * alive.length) | 0];
+        M.removeSoldier(q); M.riseLater(q.x, q.z);
+        G.ui.toast && G.ui.toast('A soldier deserts their post and does not get far', 'warn');
+      }
+    }
+    // the last people in hiding: hunger, fever, despair. Every so often one of them does not make it
+    if (rand() < rate * 0.8) {
+      const P = G.peds, alive = [];
+      for (let i = 0; i < P.count; i++) if (P.zom[i] === HUMAN && P.x[i] < 9e4) alive.push(i);
+      if (alive.length) {
+        const h = alive[(rand() * alive.length) | 0], b = P.home[h] >= 0 ? G.buildings.list[P.home[h]] : null;
+        if (!(b && P.state[h] === HIDE && P.sicken(b))) { P.zom[h] = BITTEN; P.knock[h] = 20 + rand() * 30; P.infected++; P.ill[h] = 1; }
+      }
+    }
+    if (R && R.pop > 0 && rand() < rate * 0.7) {
+      if (rand() < 0.5) R.outbreak(); else R.lose(1 + ((rand() * R.pop * 0.2) | 0), 'hunger');
+    }
+  }
+  /** how long until a burnt-out outbreak ends the run (0 when it is spreading) */
+  stall() { const O = this.game.outside; return O && O.Ir + O.In + O.leaks.length >= 1 ? 0 : Math.max(0, this.t - this.lastInfT); }
 
   /** DNA for the strain archive: everything the run got done counts a bit */
   dna(result) {
     const O = this.game.outside, days = this.t / DAY;
-    const out = O ? O.Ir + O.In : 0;
     const parts = [
-      ['Run', 2],
-      ['Infections', Math.floor(Math.min(this.infections, 2000) / 40)],
-      ['Beyond the cordon', this.milestone * 2],
-      ['Days', Math.round(Math.min(days, 20))],
-      ['Shelters and camps', Math.min(15, Math.round((this.fallen || 0) / 2))],
-      ['Army camp overrun', this.res.state === 'fled' || this.res.state === 'lost' ? 6 : 0],
-      ['Victory', result === 'win' ? 25 + Math.max(0, Math.round(20 - days * 1.5)) : 0],
+      ['Run', 3],
+      ['Days', Math.round(Math.min(days, 150) * 2)],
+      ['Infections in the region', Math.floor(Math.min(this.infections, 3000) / 30)],
+      ['Beyond the cordon', O && O.cum >= 1 ? Math.round(6 * Math.log10(1 + O.cum)) : 0],
+      ['Shelters and camps', Math.min(40, this.fallen || 0)],
+      ['Army camp overrun', this.res.state === 'fled' || this.res.state === 'lost' ? 10 : 0],
+      ['Vaccine escapes', Math.min(30, this.vac.shifts * 5)],
+      ['Extinction', result === 'win' ? 150 : 0],
     ].filter((p) => p[1] > 0);
     return { parts, total: parts.reduce((a, p) => a + p[1], 0) };
   }
@@ -485,7 +658,7 @@ export class Virus {
   info() {
     const O = this.game.outside, R = this.res;
     return {
-      specials: Array.from(this.spCount),
+      specials: Array.from(this.spCount), vac: this.vac, hordeCost: this.hordeCost, canHorde: this.canHorde(), hordeOk: !!(this.game.outside && this.game.outside.ar[0].Z > 1000), hordeSize: this.hordeSize(), goal: R.goal, shiftCost: this.shiftCost, canShift: this.canShift(), living: this.living, stand: !!this.standT, stall: this.standT ? 0 : this.stall(), floor: this.m.floor,
       on: this.on, points: this.points, earned: this.earned, owned: this.owned, result: this.result, reason: this.reason,
       research: R.state, progress: R.progress, lab: R.lab, fled: R.fled.filter((r) => r.alive).map((r) => r.name),
       country: O ? O.In / N_NATION : 0, county: O ? O.Ir : 0, infections: this.infections, strikes: this.strikes, bombing: this.bombing, log: this.log,
