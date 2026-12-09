@@ -446,15 +446,75 @@ export class UI {
   virusEnd(result, reason) {
     const V = this.g.virus, dna = V.banked || { parts: [], total: 0 }, first = this.g.meta.d.n === 1;
     this.evo.close(); this.g.saver.clear();
-    const card = this.el(`<div class="v-end bio ${result}"><div class="v-card bio-frame">
+    const recap = this.recap(V);
+    const card = this.el(`<div class="v-end bio ${result}"><div class="v-card bio-frame ${recap ? 'recap' : ''}"><div class="v-main">
       <small class="v-code">${result === 'win' ? 'Extinction event' : 'Outbreak contained'} · day ${Math.floor(V.t / 480) + 1}</small>
       <h2>${result === 'win' ? 'The virus wins' : 'The virus is beaten'}</h2><p>${reason}</p>
       <div class="v-dna"><h4>DNA recovered</h4>${dna.parts.map(([k, v]) => `<div><span>${k}</span><b>+${v}</b></div>`).join('')}<div class="tot"><span>Banked</span><b>${dna.total} DNA</b></div></div>
       ${first ? `<div class="v-unlock"><i>${ICONS.flask}</i><div><b>Research unlocked</b><span>The strain lab is open. Spend DNA on permanent upgrades, and from the next run on, evolve mutations during the outbreak.</span></div></div>` : ''}
-      <div class="v-btns"><button class="v-watch">Keep watching</button><button class="v-again">${first ? 'Enter the strain lab' : 'To the strain lab'} ${ICONS.arrow}</button></div></div></div>`);
+      <div class="v-btns"><button class="v-watch">Keep watching</button><button class="v-again">${first ? 'Enter the strain lab' : 'To the strain lab'} ${ICONS.arrow}</button></div></div>${recap}</div></div>`);
     this.root.appendChild(card);
+    this.recapHover(card);
     card.querySelector('.v-watch').onclick = () => card.remove();
     card.querySelector('.v-again').onclick = () => { card.remove(); this.openLab(); };
+  }
+
+  /** the run told as a curve: how far the strain reached each day, the moments on the way, and the best run before it */
+  recap(V) {
+    const H = V.hist || [], best = V.prevBest;
+    if (H.length < 2) return '';
+    const fmt = (n) => (n < 1000 ? Math.round(n) + '' : n < 1e6 ? (n / 1e3).toFixed(n < 1e4 ? 1 : 0) + 'k' : (n / 1e6).toFixed(n < 1e7 ? 2 : 1) + 'M');
+    const B = best && best.curve && best.curve.length > 1 ? best.curve : null;
+    const W = 400, Ht = 170, L = 38, R = 10, T = 10, Bm = 24, pw = W - L - R, ph = Ht - T - Bm;
+    const days = Math.max(1, H[H.length - 1][0], B ? B[B.length - 1][0] : 0);
+    const top = Math.max(10, ...H.map((p) => p[1]), ...(B ? B.map((p) => p[1]) : [0]));
+    const ymax = Math.ceil(Math.log10(top));
+    const X = (d) => L + (d / days) * pw, Y = (n) => T + ph - (Math.log10(Math.max(1, n)) / ymax) * ph;
+    const path = (c) => c.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
+    const at = (c, d) => { let v = 0; for (const p of c) { if (p[0] > d) break; v = p[1]; } return v; };
+    const tick = (k) => ['1', '10', '100', '1k', '10k', '100k', '1M', '10M', '100M'][k] || '1e' + k;
+    const step = ymax > 6 ? 2 : 1;
+    let grid = '';
+    for (let k = 0; k <= ymax; k += step) grid += `<line x1="${L}" x2="${W - R}" y1="${Y(10 ** k)}" y2="${Y(10 ** k)}" class="rc-grid"/><text x="${L - 6}" y="${Y(10 ** k) + 3.5}" class="rc-ax" text-anchor="end">${tick(k)}</text>`;
+    const dstep = days > 60 ? 20 : days > 24 ? 10 : days > 10 ? 5 : days > 4 ? 2 : 1;
+    // days counted as the rest of the game counts them: the first day is day 1
+    for (let d = 0; d <= days + 0.01; d += dstep) grid += `<text x="${X(d)}" y="${Ht - 8}" class="rc-ax" text-anchor="${d === 0 ? 'start' : 'middle'}">${d === 0 ? 'day 1' : d + 1}</text>`;
+    // the moments: key turns as dots on the curve, mutations as ticks along the bottom
+    const M = (V.marks || []).filter((m) => m.kind !== 'mut');
+    const dots = M.map((m) => { const d = m.t / 480, n = at(H, d); return `<g class="rc-m ${m.kind}"><circle cx="${X(d).toFixed(1)}" cy="${Y(n).toFixed(1)}" r="4"/><circle class="hit" cx="${X(d).toFixed(1)}" cy="${Y(n).toFixed(1)}" r="10"><title>Day ${(d + 1) | 0}: ${m.txt}</title></circle></g>`; }).join('');
+    const muts = (V.marks || []).filter((m) => m.kind === 'mut').map((m) => `<line class="rc-mut" x1="${X(m.t / 480).toFixed(1)}" x2="${X(m.t / 480).toFixed(1)}" y1="${T + ph}" y2="${T + ph - 6}"><title>Day ${((m.t / 480) + 1) | 0}: evolved ${m.txt}</title></line>`).join('');
+    const svg = `<svg class="rc-svg" viewBox="0 0 ${W} ${Ht}" role="img" aria-label="Infected over time, this run${B ? ' and the best run before it' : ''}">
+      ${grid}${B ? `<path d="${path(B)}" class="rc-best"/>` : ''}<path d="${path(H)}" class="rc-run"/>${muts}${dots}
+      <line class="rc-cross" y1="${T}" y2="${T + ph}" x1="0" x2="0"/></svg>`;
+    // how it compares
+    const reach = V.reach(), end = H[H.length - 1][0];
+    let cmp;
+    if (!best) cmp = `<b>${fmt(reach)}</b> reached. This is the run to beat next time.`;
+    else if (reach > best.reach) cmp = `<em class="rc-rec">New record</em> <b>${fmt(reach)}</b> reached, ${fmt(reach - best.reach)} more than your best run (${fmt(best.reach)} in ${best.days} days).`;
+    else { const same = B ? at(B, end) : 0; cmp = `<b>${fmt(reach)}</b> reached. Your best run got to ${fmt(best.reach)}${B && same ? `; at the same point it had ${fmt(same)}` : ''}.`; }
+    const list = M.slice(-8).map((m) => `<li class="${m.kind}"><span>Day ${((m.t / 480) + 1) | 0}</span>${m.txt}</li>`).join('');
+    const nm = (V.marks || []).filter((m) => m.kind === 'mut').length;
+    this.recapData = { H, B, X, days, L, pw, fmt, at };
+    return `<div class="v-recap"><h4>How the strain spread</h4>
+      <div class="rc-legend"><span class="run">This run</span>${B ? '<span class="best">Best run before</span>' : ''}<span class="tick">Mutation evolved${nm ? ` (${nm})` : ''}</span></div>
+      <div class="rc-plot">${svg}<div class="rc-tip"></div></div>
+      <p class="rc-cmp">${cmp}</p>
+      ${list ? `<ol class="rc-list">${list}</ol>` : ''}</div>`;
+  }
+  /** a crosshair over the curve: the day, this run and the best run on that day */
+  recapHover(card) {
+    const plot = card.querySelector('.rc-plot'), D = this.recapData;
+    if (!plot || !D) return;
+    const svg = plot.querySelector('svg'), cross = svg.querySelector('.rc-cross'), tip = plot.querySelector('.rc-tip');
+    plot.addEventListener('pointermove', (e) => {
+      const r = svg.getBoundingClientRect(), vx = ((e.clientX - r.left) / r.width) * 400;
+      const d = Math.max(0, Math.min(D.days, ((vx - D.L) / D.pw) * D.days));
+      cross.setAttribute('x1', D.X(d)); cross.setAttribute('x2', D.X(d)); cross.style.opacity = 1;
+      tip.innerHTML = `<b>Day ${(d + 1) | 0}</b><span class="run">This run <i>${d <= D.H[D.H.length - 1][0] ? D.fmt(D.at(D.H, d)) : '—'}</i></span>${D.B ? `<span class="best">Best before <i>${d <= D.B[D.B.length - 1][0] ? D.fmt(D.at(D.B, d)) : '—'}</i></span>` : ''}`;
+      const px = e.clientX - plot.getBoundingClientRect().left;
+      tip.style.left = Math.min(px + 12, plot.clientWidth - 140) + 'px'; tip.style.opacity = 1;
+    });
+    plot.addEventListener('pointerleave', () => { cross.style.opacity = 0; tip.style.opacity = 0; });
   }
 
   // ------------------------------------------------------------ the strain lab (carries over between runs)
