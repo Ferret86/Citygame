@@ -931,7 +931,7 @@ export class Pedestrians {
       }
       H.insert(i, x[i], z[i]);
     }
-    this.zombies = zombies + lurking; this.dead = dead; this.lurking = lurking; this.hiding = hiding;
+    this.zombies = zombies + lurking; this.dead = dead; this.lurking = lurking; this.hiding = hiding; this.bitten = bitten;
     this.humans = n - zombies - dead - bitten - lurking;
     const S = this.game.survival, alert = S && S.alert, GW = this.game.groups;
     let panicking = 0;

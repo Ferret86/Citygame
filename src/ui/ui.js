@@ -188,6 +188,7 @@ export class UI {
       if (e.target.closest('.gp-x')) { this.closeVirus(); return; }
       if (e.target.closest('[data-evo]')) { this.evo.open(); return; }
       if (e.target.closest('[data-map]')) { this.toggleMap(); return; }
+      if (e.target.closest('[data-skip]')) { this.skipping = true; this.setSpeed(4); this.renderVirus(); return; }
       if (e.target.closest('[data-more]')) { this.vMore = !this.vMore; this.renderVirus(); return; }
       if (e.target.closest('[data-surrender]')) {
         if (this.vGiveUp && performance.now() - this.vGiveUp < 4000) { this.vGiveUp = 0; this.g.virus.surrender(); }
@@ -406,6 +407,10 @@ export class UI {
     if (!d.result && V.started) acts.push(act('data-seed', 'seed', 'New carrier', 'Release another infected person on any street.', V.seedCost ? V.seedCost + ' pts' : 'free', d.points >= V.seedCost));
     if (!d.result && vx.on) acts.push(act('data-shift', 'antigen', 'Antigenic shift', vx.eff > 0.5 ? 'Get past the vaccine until they update it.' : 'The vaccine does not protect right now.', d.shiftCost + ' pts', d.canShift));
     if (!d.result && d.hordeOk) acts.push(act('data-horde', 'horde', 'Call a horde', `Draw ${d.hordeSize} of the dead in from the county towards the survivors.`, d.hordeCost + ' pts', d.canHorde));
+    // nothing to watch: the bitten are hiding their wounds and nobody has turned yet
+    const P = this.g.peds, quietNow = V.started && !d.result && P.zombies === 0 && P.bitten > 0;
+    const quiet = quietNow ? `<div class="vc-quiet"><p><b>Quiet for now.</b> ${P.bitten} bitten ${P.bitten === 1 ? 'is' : 'are'} hiding the wound. ${P.bitten === 1 ? 'It turns' : 'They turn'} within hours, and then it starts.</p>
+      <button data-skip ${this.skipping ? 'disabled' : ''}>${this.skipping ? 'Skipping ahead…' : `Skip ahead ${ICONS.faster}`}</button></div>` : '';
     const stall = d.stall > 480 * 0.5 && !d.result ? `<p class="v-stall">No new infection for ${Math.floor(d.stall / 20)} hours. After 36 the outbreak has burnt out and the run is over.</p>` : '';
     // ---- for those who want the numbers
     const specs = d.specials.map((n, k) => (n ? `${n} ${SPECIALS[k].name}${n > 1 ? 's' : ''}` : '')).filter(Boolean).join(', ');
@@ -417,7 +422,7 @@ export class UI {
         ${d.log.length ? `<h4>Recent</h4><ul class="gp-ev">${d.log.map((e) => `<li>${e.txt}</li>`).join('')}</ul>` : ''}
         ${!d.result && V.zero ? `<button class="v-giveup" data-surrender>${this.vGiveUp && performance.now() - this.vGiveUp < 4000 ? 'Really end the run?' : 'End the run and bank its DNA'}</button>` : ''}</div>` : '';
     this.vp.innerHTML = `<div class="gp-head"><b>Outbreak</b><button class="gp-x" title="Close (Esc)">×</button></div>
-      ${goal}${stall}${evolve}${bars}
+      ${goal}${quiet}${stall}${evolve}${bars}
       ${acts.length ? `<div class="vc-acts">${acts.join('')}</div>` : ''}
       <button class="vc-toggle" data-more>${this.vMore ? 'Fewer details' : 'More details'}</button>${more}`;
   }
@@ -761,6 +766,16 @@ export class UI {
       const can = d.result ? 0 : TRAITS.reduce((n, t) => n + (V.canBuy(t) ? 1 : 0), 0);
       const lk = !V.researchOpen(); if (lk !== this.evoLk) { this.evoLk = lk; this.evoBtn.classList.toggle('locked', lk); this.evoBtn.querySelector('.ico').innerHTML = lk ? ICONS.lock : ICONS.dna; }
       if (can !== this.evoCan) { this.evoCan = can; const b = this.evoBtn.querySelector('.evo-badge'); b.textContent = can; b.classList.toggle('hidden', !can); this.evoBtn.classList.toggle('hot', can > 0); }
+      // skipping a quiet stretch: back to normal speed the moment something happens
+      if (this.skipping) {
+        const P = g.peds, V = g.virus;
+        if (P.zombies > 0 || this.evCard || V.result || g.speed !== 4 || !V.started) {
+          this.skipping = false;
+          if (g.speed === 4 && !V.result) this.setSpeed(1);
+          if (P.zombies > 0) this.toast('The first of them has turned.', 'warn');
+          this.renderVirus();
+        }
+      }
       if (this.smap && this.smap.isOpen && (this.smT = (this.smT || 0) + 1) % 4 === 0) this.smap.render();
       // not while a finger or the mouse is on it: rebuilding the card under a press loses the click
       if (!this.vp.classList.contains('hidden') && (this.vT = (this.vT || 0) + 1) % 3 === 0 && !this.vp.matches(':hover') && performance.now() - (this.vpDown || 0) > 900) this.renderVirus();
