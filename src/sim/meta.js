@@ -13,43 +13,43 @@ const KEY = 'crumbleton-strain-archive-v1';
 
 export const PERKS = [
   // ---- the start of a run
-  { id: 'start', group: 'Head start', name: 'Primed strain', max: 3, cost: [20, 45, 90], desc: 'Begin every run with 3 more mutation points per level.' },
-  { id: 'seed', group: 'Head start', name: 'Spare carriers', max: 2, cost: [40, 95], desc: 'Each level gives one free extra carrier per run, released anywhere.' },
-  { id: 'cheapseed', group: 'Head start', name: 'Cheap carriers', max: 1, cost: [35], desc: 'New carriers cost 3 points less.' },
-  { id: 'gain', group: 'Head start', name: 'Opportunist', max: 2, cost: [50, 110], desc: '+15% mutation points from every source, per level.' },
-  { id: 'grace', group: 'Head start', name: 'Stubborn', max: 1, cost: [30], desc: 'Patient zero is free to replace until 60 infections, and a dying virus gets twice as long to come back.' },
+  { id: 'start', group: 'Head start', name: 'Primed strain', max: 3, cost: [40, 90, 160], desc: 'Begin every run with 3 more mutation points per level.' },
+  { id: 'seed', group: 'Head start', name: 'Spare carriers', max: 2, cost: [80, 180], need: 80, desc: 'Each level gives one free extra carrier per run, released anywhere.' },
+  { id: 'cheapseed', group: 'Head start', name: 'Cheap carriers', max: 1, cost: [60], desc: 'New carriers cost 3 points less.' },
+  { id: 'gain', group: 'Head start', name: 'Opportunist', max: 2, cost: [100, 220], need: 150, desc: '+15% mutation points from every source, per level.' },
+  { id: 'grace', group: 'Head start', name: 'Stubborn', max: 1, cost: [50], desc: 'Patient zero is free to replace until 60 infections, and a dying virus gets twice as long to come back.' },
   // ---- cheaper trees
-  { id: 'd_trans', group: 'Cheaper trees', name: 'Transmission discount', max: 2, cost: [35, 80], desc: 'Transmission mutations cost 15% less per level.' },
-  { id: 'd_stealth', group: 'Cheaper trees', name: 'Stealth discount', max: 2, cost: [35, 80], desc: 'Stealth mutations cost 15% less per level.' },
-  { id: 'd_dead', group: 'Cheaper trees', name: 'The dead discount', max: 2, cost: [35, 80], desc: 'Mutations of the dead cost 15% less per level.' },
-  { id: 'd_resist', group: 'Cheaper trees', name: 'Resistance discount', max: 2, cost: [35, 80], desc: 'Resistance mutations cost 15% less per level.' },
-  { id: 'd_beyond', group: 'Cheaper trees', name: 'Beyond the cordon discount', max: 2, cost: [35, 80], desc: 'Mutations for the world outside cost 15% less per level.' },
-  { id: 'd_spec', group: 'Cheaper trees', name: 'Specialised strains', max: 2, cost: [80, 160], desc: 'Special infected cost 20% less per level.' },
+  { id: 'd_trans', group: 'Cheaper trees', name: 'Transmission discount', max: 2, cost: [50, 120], desc: 'Transmission mutations cost 15% less per level.' },
+  { id: 'd_stealth', group: 'Cheaper trees', name: 'Stealth discount', max: 2, cost: [50, 120], desc: 'Stealth mutations cost 15% less per level.' },
+  { id: 'd_dead', group: 'Cheaper trees', name: 'The dead discount', max: 2, cost: [50, 120], desc: 'Mutations of the dead cost 15% less per level.' },
+  { id: 'd_resist', group: 'Cheaper trees', name: 'Resistance discount', max: 2, cost: [50, 120], desc: 'Resistance mutations cost 15% less per level.' },
+  { id: 'd_beyond', group: 'Cheaper trees', name: 'Beyond the cordon discount', max: 2, cost: [50, 120], desc: 'Mutations for the world outside cost 15% less per level.' },
+  { id: 'd_spec', group: 'Cheaper trees', name: 'Specialised strains', max: 2, cost: [120, 250], need: 300, desc: 'Special infected cost 20% less per level.' },
   // ---- deeper tiers
-  { id: 'g_trans', group: 'Deep genome', name: 'Transmission tier III', max: 1, cost: [45], desc: 'Unlocks Claws, Arterial spray and Septic remains.' },
-  { id: 'g_stealth', group: 'Deep genome', name: 'Stealth tier III', max: 1, cost: [45], desc: 'Unlocks Silent carriers and Shadows.' },
-  { id: 'g_dead', group: 'Deep genome', name: 'The dead tier III', max: 1, cost: [50], desc: 'Unlocks Frenzy, Siege and Bone armour.' },
-  { id: 'g_resist', group: 'Deep genome', name: 'Resistance tier III', max: 1, cost: [55], desc: 'Unlocks Recombinant and Untreatable.' },
-  { id: 'g_beyond', group: 'Deep genome', name: 'Beyond tier III', max: 1, cost: [55], desc: 'Unlocks Ghost clusters and Overwhelmed hospitals.' },
-  { id: 'g_spec', group: 'Deep genome', name: 'Hive genome', max: 1, cost: [90], desc: 'Unlocks Hive: far more special infected at once.' },
+  { id: 'g_trans', group: 'Deep genome', name: 'Transmission tier III', max: 1, cost: [100], need: 150, desc: 'Unlocks Claws, Arterial spray and Septic remains.' },
+  { id: 'g_stealth', group: 'Deep genome', name: 'Stealth tier III', max: 1, cost: [100], need: 150, desc: 'Unlocks Silent carriers and Shadows.' },
+  { id: 'g_dead', group: 'Deep genome', name: 'The dead tier III', max: 1, cost: [120], need: 250, desc: 'Unlocks Frenzy, Siege and Bone armour.' },
+  { id: 'g_resist', group: 'Deep genome', name: 'Resistance tier III', max: 1, cost: [140], need: 350, desc: 'Unlocks Recombinant and Untreatable.' },
+  { id: 'g_beyond', group: 'Deep genome', name: 'Beyond tier III', max: 1, cost: [140], need: 350, desc: 'Unlocks Ghost clusters and Overwhelmed hospitals.' },
+  { id: 'g_spec', group: 'Deep genome', name: 'Hive genome', max: 1, cost: [300], need: 1200, desc: 'Unlocks Hive: far more special infected at once.' },
   // ---- born with it
-  { id: 'i_jaw', group: 'Innate mutations', name: 'Born with: Locking jaw', max: 1, cost: [35], trait: 'jaw', desc: 'Every run starts with Locking jaw for free.' },
-  { id: 'i_incub', group: 'Innate mutations', name: 'Born with: Slow incubation', max: 1, cost: [55], trait: 'incub', desc: 'Every run starts with Slow incubation for free.' },
-  { id: 'i_blood', group: 'Innate mutations', name: 'Born with: Infectious blood', max: 1, cost: [50], trait: 'blood', desc: 'Every run starts with Infectious blood for free.' },
-  { id: 'i_hidden', group: 'Innate mutations', name: 'Born with: Small wounds', max: 1, cost: [60], trait: 'hidden', desc: 'Every run starts with Small wounds for free.' },
-  { id: 'i_ears', group: 'Innate mutations', name: 'Born with: Keen hearing', max: 1, cost: [35], trait: 'ears', desc: 'Every run starts with Keen hearing for free.' },
-  { id: 'i_travel', group: 'Innate mutations', name: 'Born with: Hitchhiker', max: 1, cost: [45], trait: 'travel', desc: 'Every run starts with Hitchhiker for free.' },
-  { id: 'i_cold', group: 'Innate mutations', name: 'Born with: Cold resistance', max: 1, cost: [40], trait: 'cold', desc: 'Every run starts with Cold resistance for free.' },
+  { id: 'i_jaw', group: 'Innate mutations', name: 'Born with: Locking jaw', max: 1, cost: [70], trait: 'jaw', desc: 'Every run starts with Locking jaw for free.' },
+  { id: 'i_incub', group: 'Innate mutations', name: 'Born with: Slow incubation', max: 1, cost: [110], need: 120, trait: 'incub', desc: 'Every run starts with Slow incubation for free.' },
+  { id: 'i_blood', group: 'Innate mutations', name: 'Born with: Infectious blood', max: 1, cost: [100], need: 120, trait: 'blood', desc: 'Every run starts with Infectious blood for free.' },
+  { id: 'i_hidden', group: 'Innate mutations', name: 'Born with: Small wounds', max: 1, cost: [120], need: 200, trait: 'hidden', desc: 'Every run starts with Small wounds for free.' },
+  { id: 'i_ears', group: 'Innate mutations', name: 'Born with: Keen hearing', max: 1, cost: [70], trait: 'ears', desc: 'Every run starts with Keen hearing for free.' },
+  { id: 'i_travel', group: 'Innate mutations', name: 'Born with: Hitchhiker', max: 1, cost: [90], need: 120, trait: 'travel', desc: 'Every run starts with Hitchhiker for free.' },
+  { id: 'i_cold', group: 'Innate mutations', name: 'Born with: Cold resistance', max: 1, cost: [80], need: 80, trait: 'cold', desc: 'Every run starts with Cold resistance for free.' },
   // ---- blueprints of the special infected
-  { id: 'bp_brute', group: 'Blueprints', name: 'Blueprint: Brute', max: 1, cost: [60], desc: 'The Brute can be evolved in a run.' },
-  { id: 'bp_climber', group: 'Blueprints', name: 'Blueprint: Climber', max: 1, cost: [65], desc: 'The Climber can be evolved in a run.' },
-  { id: 'bp_bloater', group: 'Blueprints', name: 'Blueprint: Bloater', max: 1, cost: [70], desc: 'The Bloater can be evolved in a run.' },
-  { id: 'bp_spitter', group: 'Blueprints', name: 'Blueprint: Spitter', max: 1, cost: [80], desc: 'The Spitter can be evolved in a run.' },
-  { id: 'bp_mimic', group: 'Blueprints', name: 'Blueprint: Mimic', max: 1, cost: [110], desc: 'The Mimic can be evolved in a run.' },
-  { id: 'bp_alpha', group: 'Blueprints', name: 'Blueprint: Alpha', max: 1, cost: [140], desc: 'The Alpha can be evolved in a run.' },
+  { id: 'bp_brute', group: 'Blueprints', name: 'Blueprint: Brute', max: 1, cost: [120], need: 60, desc: 'The Brute can be evolved in a run.' },
+  { id: 'bp_climber', group: 'Blueprints', name: 'Blueprint: Climber', max: 1, cost: [150], need: 200, desc: 'The Climber can be evolved in a run.' },
+  { id: 'bp_bloater', group: 'Blueprints', name: 'Blueprint: Bloater', max: 1, cost: [180], need: 350, desc: 'The Bloater can be evolved in a run.' },
+  { id: 'bp_spitter', group: 'Blueprints', name: 'Blueprint: Spitter', max: 1, cost: [220], need: 500, desc: 'The Spitter can be evolved in a run.' },
+  { id: 'bp_mimic', group: 'Blueprints', name: 'Blueprint: Mimic', max: 1, cost: [300], need: 800, desc: 'The Mimic can be evolved in a run.' },
+  { id: 'bp_alpha', group: 'Blueprints', name: 'Blueprint: Alpha', max: 1, cost: [400], need: 1200, desc: 'The Alpha can be evolved in a run.' },
   // ---- the other side
-  { id: 'redtape', group: 'The army', name: 'Red tape', max: 1, cost: [70], desc: 'The army\'s lab opens half a day later than it could.' },
-  { id: 'cuts', group: 'The army', name: 'Budget cuts', max: 1, cost: [110], desc: 'The army\'s lab has 3 virologists instead of 4.' },
+  { id: 'redtape', group: 'The army', name: 'Red tape', max: 1, cost: [150], need: 250, desc: 'The army\'s lab opens half a day later than it could.' },
+  { id: 'cuts', group: 'The army', name: 'Budget cuts', max: 1, cost: [250], need: 600, desc: 'The army\'s lab has 3 virologists instead of 4.' },
 ];
 
 const blank = () => ({ dna: 0, total: 0, runs: [], perks: {}, wins: 0, best: 0, n: 0 });
@@ -105,7 +105,9 @@ export class Meta {
   lvl(id) { return this.d.perks[id] || 0; }
   perk(id) { return PERKS.find((p) => p.id === id); }
   nextCost(p) { const l = this.lvl(p.id); return l >= p.max ? 0 : p.cost[l]; }
-  canBuy(p) { const c = this.nextCost(p); return c > 0 && this.d.dna >= c; }
+  /** perks open up as the archive grows: total DNA ever earned */
+  open(p) { return !p.need || this.d.total >= p.need; }
+  canBuy(p) { const c = this.nextCost(p); return c > 0 && this.open(p) && this.d.dna >= c; }
   buy(id) {
     const p = this.perk(id);
     if (!p || !this.canBuy(p)) return false;

@@ -364,9 +364,10 @@ export class UI {
     for (const p of PERKS) (groups[p.group] = groups[p.group] || []).push(p);
     const perks = Object.entries(groups).map(([g, list]) => `<h4>${g}</h4><div class="l-perks">${list.map((p) => {
       const l = M.lvl(p.id), c = M.nextCost(p), can = M.canBuy(p);
+      const shut = l < p.max && !M.open(p);
       const pips = p.max > 1 ? `<span class="pips">${Array.from({ length: p.max }, (_, k) => `<i class="${k < l ? 'on' : ''}"></i>`).join('')}</span>` : '';
       return `<button class="l-perk ${l >= p.max ? 'own' : can ? 'can' : ''}" ${can ? `data-perk="${p.id}"` : 'disabled'}>
-        <b>${p.name}${pips}</b><em>${l >= p.max ? '✓' : c + ' DNA'}</em><small>${p.desc}</small></button>`;
+        <b>${p.name}${pips}</b><em>${l >= p.max ? '✓' : shut ? '🔒' : c + ' DNA'}</em><small>${shut ? `Opens once the archive has earned ${p.need} DNA in total (${d.total} so far). Then ${c} DNA.` : p.desc}</small></button>`;
     }).join('')}</div>`).join('');
     const date = (t) => { const x = new Date(t); return x.toLocaleDateString('en', { month: 'short', day: 'numeric' }); };
     const pc = (f) => (f <= 0 ? '0%' : f < 0.001 ? '<0.1%' : (f * 100).toFixed(f < 0.1 ? 1 : 0) + '%');
@@ -374,7 +375,7 @@ export class UI {
     const where = { account: 'Saved to your account', browser: 'Saved in this browser', memory: 'Not saved: this browser blocks storage' }[M.where];
     const inRun = this.g.virus.on && !this.g.virus.result && this.g.started;
     this.lab.innerHTML = `<div class="l-card">
-      <div class="l-head"><div><h2>Strain lab</h2><p>What the virus learned in earlier runs. Perks hold for every run after you buy them.</p></div>
+      <div class="l-head"><div><h2>Strain lab</h2><p>What the virus learned in earlier runs. Perks hold for every run after you buy them. The stronger ones open up as the archive grows.</p></div>
         <div class="l-dna"><b>${d.dna}</b><span>DNA</span><small>${d.total} earned · ${d.n} run${d.n === 1 ? '' : 's'} · ${d.wins} won</small></div></div>
       <div class="l-body">${perks}${runs}</div>
       <div class="l-foot"><small>${where}</small><button class="l-wipe" data-wipe>${this.wipeT && performance.now() - this.wipeT < 4000 ? 'Really wipe?' : 'Wipe archive'}</button>

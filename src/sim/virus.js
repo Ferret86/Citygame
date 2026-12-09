@@ -458,13 +458,13 @@ export class Virus {
     const O = this.game.outside, days = this.t / DAY;
     const out = O ? O.Ir + O.In : 0;
     const parts = [
-      ['Run', 5],
-      ['Infections', Math.floor(Math.min(this.infections, 900) / 15)],
-      ['Beyond the cordon', Math.round(this.milestone * 4 + (out > 0 ? Math.log10(1 + out) : 0))],
-      ['Days', Math.round(Math.min(days, 20) * 2)],
-      ['Shelters and camps', Math.min(30, this.fallen || 0)],
-      ['Army camp overrun', this.res.state === 'fled' || this.res.state === 'lost' ? 10 : 0],
-      ['Victory', result === 'win' ? 40 + Math.max(0, Math.round(30 - days * 2)) : 0],
+      ['Run', 2],
+      ['Infections', Math.floor(Math.min(this.infections, 2000) / 40)],
+      ['Beyond the cordon', this.milestone * 2],
+      ['Days', Math.round(Math.min(days, 20))],
+      ['Shelters and camps', Math.min(15, Math.round((this.fallen || 0) / 2))],
+      ['Army camp overrun', this.res.state === 'fled' || this.res.state === 'lost' ? 6 : 0],
+      ['Victory', result === 'win' ? 25 + Math.max(0, Math.round(20 - days * 1.5)) : 0],
     ].filter((p) => p[1] > 0);
     return { parts, total: parts.reduce((a, p) => a + p[1], 0) };
   }
