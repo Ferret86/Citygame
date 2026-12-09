@@ -784,3 +784,4 @@ body.virus-mode .stat.alarm b { color: var(--blood); text-shadow: 0 0 10px rgba(
 .ve-opt em.gain { background: none; color: var(--acid2); border: 1px solid var(--edge2); }
 .ve-opt:disabled { opacity: .4; cursor: not-allowed; } .ve-opt:disabled em { background: rgba(255,255,255,.15); color: var(--tx); }
 .ve-foot { margin: 12px 0 0; font: 500 10.5px var(--mono); color: var(--tx3); letter-spacing: .04em; }
+body.virus-mode .stats-panel .stat.sb { display: none; } /* sandbox numbers mean nothing to the virus */

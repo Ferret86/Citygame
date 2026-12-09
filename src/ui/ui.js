@@ -96,10 +96,10 @@ export class UI {
       <div class="stat mstat" title="Army" style="display:none"><i class="c-green">${ICONS.shield}</i><b id="s-mil">0</b><small id="s-milx"></small></div>
       <div class="stat ostat" title="Beyond the cordon: click for details" style="display:none"><i class="c-red">${ICONS.globe}</i><b id="s-out">0</b><small id="s-outx"></small></div>
       <div class="stat vstat" title="The virus: click to mutate" style="display:none"><i class="c-zombie">${ICONS.zombie}</i><b id="s-vp">0</b><small id="s-vx"></small></div>
-      <div class="stat" title="Buildings standing"><i class="c-green">${ICONS.building}</i><b id="s-bld">0</b></div>
-      <div class="stat" title="Destruction"><i class="c-red">${ICONS.boom}</i><b id="s-dest">0%</b>
+      <div class="stat sb" title="Buildings standing"><i class="c-green">${ICONS.building}</i><b id="s-bld">0</b></div>
+      <div class="stat sb" title="Destruction"><i class="c-red">${ICONS.boom}</i><b id="s-dest">0%</b>
         <div class="meter"><span id="s-meter"></span></div></div>
-      <div class="stat" title="Damage caused"><i class="c-orange">${ICONS.money}</i><b id="s-dmg">$0</b></div>
+      <div class="stat sb" title="Damage caused"><i class="c-orange">${ICONS.money}</i><b id="s-dmg">$0</b></div>
     </div>`);
     r.appendChild(this.statsPanel);
     addEventListener('resize', () => this.statsPanel.classList.remove('tight', 'tighter'));
