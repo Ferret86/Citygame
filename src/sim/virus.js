@@ -139,7 +139,7 @@ export class Virus {
     this.result = null; this.reason = ''; this.strikes = 0; this.strikeT = 0; this.bombing = false;
     this.vac = { on: false, eff: 1, rounds: 0, shifts: 0, since: 0 }; this.lastInfT = 0; this.outPts = 0; this.lastCum = 0; this.hordes = 0; this.standT = 0; this.living = { city: 0, out: 0 };
     this.milestone = 0; this.log = []; this.retried = false; this.seeds = 0; this.dormantT = 0; this.bought = 0;
-    this.evT = 0; this.evSeen = []; this.event = null; this.boosts = [];
+    this.evT = 0; this.evSeen = []; this.event = null; this.boosts = []; this.evQueue = [];
   }
 
   /** start a game as the virus */
@@ -187,6 +187,7 @@ export class Virus {
     if (o.pts) this.points = Math.max(0, this.points + o.pts);
     for (const [k, v, days] of o.boost || []) this.boost(k, v, days);
     if (o.do) o.do(this, this.game);
+    if (o.next) this.evQueue.push({ id: o.next[0], at: this.t + o.next[1] * DAY });
     this.note(`${e.title}: ${o.label}`);
     this.event = null;
     return true;
@@ -209,7 +210,7 @@ export class Virus {
     if (!this.evT) { this.evT = this.t + DAY * 0.9; return; }
     // an event left unanswered for half a day takes its last, safest way
     if (this.event) { if (this.t > this.event.t + DAY * 0.5) this.choose(this.eventOpts().length - 1); return; }
-    if (this.t < this.evT) return;
+    if (this.t < this.evT && !this.evQueue.some((x) => this.t >= x.at)) return;
     const e = nextEvent(this, this.game);
     if (!e) { this.evT = this.t + DAY * 0.25; return; }
     this.event = { id: e.id, t: this.t };

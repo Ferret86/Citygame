@@ -191,7 +191,7 @@ export class UI {
       if (e.target.closest('[data-skip]')) { this.skipping = true; this.setSpeed(4); this.renderVirus(); return; }
       if (e.target.closest('[data-more]')) { this.vMore = !this.vMore; this.renderVirus(); return; }
       if (e.target.closest('[data-surrender]')) {
-        if (this.vGiveUp && performance.now() - this.vGiveUp < 4000) { this.vGiveUp = 0; this.g.virus.surrender(); }
+        if (this.vGiveUp && performance.now() - this.vGiveUp < 10000) { this.vGiveUp = 0; this.g.virus.surrender(); }
         else { this.vGiveUp = performance.now(); this.toast('Click again to end this run and bank its DNA in the strain lab.', 'warn'); }
         this.renderVirus(); return;
       }
@@ -420,7 +420,7 @@ export class UI {
         ${specs ? `<p class="gp-note">Special infected about: ${specs}</p>` : ''}
         ${d.floor > 0 ? '<p class="gp-note">A few always hold out somewhere: without Nowhere to hide (strain lab) the virus cannot finish them.</p>' : ''}
         ${d.log.length ? `<h4>Recent</h4><ul class="gp-ev">${d.log.map((e) => `<li>${e.txt}</li>`).join('')}</ul>` : ''}
-        ${!d.result && V.zero ? `<button class="v-giveup" data-surrender>${this.vGiveUp && performance.now() - this.vGiveUp < 4000 ? 'Really end the run?' : 'End the run and bank its DNA'}</button>` : ''}</div>` : '';
+        ${!d.result && V.zero ? `<button class="v-giveup" data-surrender>${this.vGiveUp && performance.now() - this.vGiveUp < 10000 ? 'Really end the run?' : 'End the run and bank its DNA'}</button>` : ''}</div>` : '';
     this.vp.innerHTML = `<div class="gp-head"><b>Outbreak</b><button class="gp-x" title="Close (Esc)">×</button></div>
       ${goal}${quiet}${stall}${evolve}${bars}
       ${acts.length ? `<div class="vc-acts">${acts.join('')}</div>` : ''}
