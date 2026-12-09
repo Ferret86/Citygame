@@ -4,15 +4,15 @@ import { ICONS } from './icons.js';
 
 /** what each branch of the virus is about, in one line a newcomer can act on */
 export const TREE_META = {
-  Transmission: { icon: 'drop', color: '#c0563d', short: 'Transmission', blurb: 'More ways to pass it on: bites, scratches, blood and corpses.' },
-  Stealth: { icon: 'eye', color: '#6c5aa3', short: 'Stealth', blurb: 'The bitten walk on unnoticed and carry it into shelters.' },
-  'The dead': { icon: 'zombie', color: '#4f7a34', short: 'The dead', blurb: 'Faster, tougher, keener dead that break into hideouts.' },
-  Resistance: { icon: 'shield', color: '#2f6aa8', short: 'Resistance', blurb: 'Beat the doctors and slow down the vaccine lab.' },
-  'Beyond the cordon': { icon: 'globe', color: '#b0781a', short: 'Beyond', blurb: 'Spread into the county and the rest of the country. You need it to win.' },
-  'Special infected': { icon: 'star', color: '#8a3a6a', short: 'Specials', blurb: 'Rare, powerful mutants. Expensive, but they turn a fight.' },
+  Transmission: { icon: 'drop', color: '#ff4a3d', code: 'TX', blurb: 'More ways to pass it on: bites, scratches, blood and corpses.' },
+  Stealth: { icon: 'eye', color: '#b07cff', code: 'ST', blurb: 'The bitten walk on unnoticed and carry it into shelters.' },
+  'The dead': { icon: 'zombie', color: '#a6e22e', code: 'DX', blurb: 'Faster, tougher, keener dead that break into hideouts.' },
+  Resistance: { icon: 'shield', color: '#38b6ff', code: 'RS', blurb: 'Beat the doctors and slow down the vaccine lab.' },
+  'Beyond the cordon': { icon: 'globe', color: '#ffb020', code: 'BC', blurb: 'Spread into the county and the rest of the country. You need it to win.' },
+  'Special infected': { icon: 'star', color: '#ff3dbd', code: 'SP', blurb: 'Rare, powerful mutants. Expensive, but they turn a fight.' },
 };
 
-const CW = 186, RH = 86, NW = 160, NH = 66; // grid cell and node size in px
+const CW = 196, RH = 88, NW = 170, NH = 66; // grid cell and node size in px
 
 /**
  * Lay a branch out as a small tree that grows to the right: a chain stays on one row,
@@ -43,7 +43,7 @@ export class Evolve {
   constructor(ui) {
     this.ui = ui; this.g = ui.g;
     this.tree = TREES[0]; this.sel = null;
-    this.el = ui.el(`<div class="evo hidden"><div class="evo-card"></div></div>`);
+    this.el = ui.el(`<div class="evo bio hidden"><div class="evo-card bio-frame"></div></div>`);
     document.body.appendChild(this.el);
     this.card = this.el.firstElementChild;
     this.el.addEventListener('click', (e) => {
@@ -52,21 +52,26 @@ export class Evolve {
       if (tr) { this.tree = tr.dataset.tree; this.sel = null; this.g.audio.ui(); this.render(); return; }
       const nd = e.target.closest('[data-node]');
       if (nd) { this.sel = nd.dataset.node; this.render(); return; }
-      if (e.target.closest('[data-evolve]')) {
-        if (this.g.virus.buy(this.sel)) { this.flash = this.sel; this.render(); this.ui.renderVirus(); }
-      }
+      if (e.target.closest('[data-evolve]')) this.evolve();
     });
     addEventListener('keydown', (e) => {
       if (!this.isOpen) return;
       if (e.code === 'Escape') { this.close(); e.stopPropagation(); }
-      if (e.code === 'Enter' && this.sel && this.g.virus.buy(this.sel)) { this.flash = this.sel; this.render(); }
+      if (e.code === 'Enter' && this.sel) this.evolve();
     }, true);
   }
   get isOpen() { return !this.el.classList.contains('hidden'); }
+  evolve() {
+    if (!this.g.virus.buy(this.sel)) return;
+    this.flash = this.sel;
+    this.g.audio.tone(220, 0.18, 'sawtooth', 0.06, 2.2);
+    this.render(); this.ui.renderVirus();
+  }
   open(tree) {
+    const V = this.g.virus;
+    if (!V.researchOpen()) { this.ui.toast('Research opens after your first run. This strain is still raw: spread it as far as it goes.', 'warn'); return; }
     if (tree) this.tree = tree;
     // pick the branch with something to buy, if the current one has nothing
-    const V = this.g.virus;
     if (!tree && !TRAITS.some((t) => t.tree === this.tree && V.canBuy(t))) {
       const t = TREES.find((x) => TRAITS.some((q) => q.tree === x && V.canBuy(q))); if (t) this.tree = t;
     }
@@ -93,7 +98,7 @@ export class Evolve {
   }
   render() {
     if (!this.isOpen) return;
-    const V = this.g.virus, d = V.info();
+    const V = this.g.virus, d = V.info(), M = this.g.meta;
     const meta = TREE_META[this.tree];
     const L = layout(this.tree);
     if (!this.sel || !L.pos[this.sel]) {
@@ -106,25 +111,25 @@ export class Evolve {
       const m = TREE_META[t], all = TRAITS.filter((q) => q.tree === t);
       const own = all.filter((q) => V.owned.has(q.id)).length, can = all.filter((q) => V.canBuy(q)).length;
       return `<button class="evo-tree ${t === this.tree ? 'on' : ''}" data-tree="${t}" style="--c:${m.color}">
-        <i>${ICONS[m.icon]}</i><span><b>${t}</b><small>${own} of ${all.length} evolved</small></span>${can ? `<em title="You can afford ${can}">${can}</em>` : ''}</button>`;
+        <i>${ICONS[m.icon]}</i><span><b>${t}</b><small><u style="width:${(own / all.length) * 100}%"></u></small></span><code>${own}/${all.length}</code>${can ? `<em title="You can afford ${can}">${can}</em>` : ''}</button>`;
     }).join('');
     // ---- the graph
-    const px = (p) => ({ x: p.c * CW + 12, y: p.r * RH + 12 });
+    const px = (p) => ({ x: p.c * CW + 14, y: p.r * RH + 14 });
     const links = L.list.filter((t) => t.req && L.pos[t.req]).map((t) => {
       const a = px(L.pos[t.req]), b = px(L.pos[t.id]);
       const x1 = a.x + NW, y1 = a.y + NH / 2, x2 = b.x, y2 = b.y + NH / 2, mx = (x1 + x2) / 2;
-      const lit = V.owned.has(t.req);
-      return `<path class="${lit ? 'lit' : ''}" d="M${x1} ${y1} C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}"/>`;
+      const lit = V.owned.has(t.req) ? (V.owned.has(t.id) ? 'lit full' : 'lit') : '';
+      return `<path class="${lit}" d="M${x1} ${y1} C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}"/>`;
     }).join('');
     const nodes = L.list.map((t) => {
       const p = px(L.pos[t.id]), st = this.state(t), c = V.cost(t);
       const dot = t.spec ? `<s style="--g:rgb(${SPECIALS[t.spec].glow.map((v) => Math.round(60 + v * 195)).join(',')})"></s>` : ICONS[meta.icon];
-      const tag = st === 'own' ? ICONS.check : st === 'lab' ? ICONS.lock : `${c}`;
+      const tag = st === 'own' ? `${ICONS.check}<span>evolved</span>` : st === 'lab' ? `${ICONS.lock}<span>strain lab</span>` : `<span>${c} pts</span>`;
       return `<button class="evo-node ${st} ${t.id === this.sel ? 'sel' : ''} ${t.id === this.flash ? 'flash' : ''}" data-node="${t.id}" style="left:${p.x}px;top:${p.y}px">
-        <i>${dot}</i><b>${t.name}</b><em>${tag}</em></button>`;
+        <div class="n-b"><div class="n-in"><i>${dot}</i><b>${t.name}</b><em>${tag}</em></div></div></button>`;
     }).join('');
     this.flash = null;
-    const W = L.cols * CW + 12, H = L.rows * RH + 12;
+    const W = L.cols * CW + 14, H = L.rows * RH + 14;
     // ---- the detail of the selected mutation
     const t = TRAITS.find((q) => q.id === this.sel), st = this.state(t), c = V.cost(t);
     const req = [];
@@ -132,32 +137,34 @@ export class Evolve {
     if (t.needSpec) req.push([TRAITS.some((q) => q.spec && V.owned.has(q.id)), 'Have at least one <b>special infected</b>']);
     if (t.lock) { const p = PERKS.find((q) => q.id === t.lock); req.push([!V.locked(t), `Unlocked in the strain lab: <b>${p.name}</b>`]); }
     const btn = st === 'own' ? `<button class="evo-go done" disabled>${ICONS.check} Evolved</button>`
-      : st === 'lab' ? `<button class="evo-go" disabled>${ICONS.lock} Locked: buy it in the strain lab between runs</button>`
-        : st === 'req' ? `<button class="evo-go" disabled>Needs the step before it</button>`
+      : st === 'lab' ? `<button class="evo-go" disabled>${ICONS.lock} Buy it in the strain lab between runs</button>`
+        : st === 'req' ? `<button class="evo-go" disabled>${ICONS.lock} Needs the step before it</button>`
           : d.result ? `<button class="evo-go" disabled>The run is over</button>`
             : st === 'poor' ? `<button class="evo-go" disabled>${c - V.points} more point${c - V.points === 1 ? '' : 's'} needed</button>`
-              : `<button class="evo-go can" data-evolve>Evolve · ${c} point${c === 1 ? '' : 's'}</button>`;
-    const spec = t.spec ? `<p class="evo-spec">One in a few dozen of the newly turned becomes a ${t.name}. ${d.specials[t.spec] ? `${d.specials[t.spec]} about right now.` : ''}</p>` : '';
+              : `<button class="evo-go can" data-evolve><span>Evolve</span><code>${c} pts</code></button>`;
+    const spec = t.spec ? `<p class="evo-spec">About one in thirty of the newly turned becomes a ${t.name}.${d.specials[t.spec] ? ` ${d.specials[t.spec]} about right now.` : ''}</p>` : '';
+    const idx = L.list.indexOf(t) + 1;
     this.card.innerHTML = `
       <header class="evo-head">
-        <div class="evo-title"><i>${ICONS.dna}</i><div><h2>Evolution</h2><p>Spend mutation points to make the virus stronger. The game is paused while this is open.</p></div></div>
-        <div class="evo-pts"><b>${d.points}</b><span>point${d.points === 1 ? '' : 's'} to spend</span><small>you earn them by infecting people</small></div>
+        <div class="evo-title"><i class="bio-mark">${ICONS.bio}</i><div><small>Strain · generation ${M.d.n + 1}</small><h2>Evolution</h2></div></div>
+        <p class="evo-paused"><span></span>Simulation paused</p>
+        <div class="evo-pts"><small>Mutation points</small><b>${d.points}</b></div>
         <button class="evo-x" data-x title="Close (Esc)">${ICONS.close}</button>
       </header>
       <div class="evo-main">
         <nav class="evo-side">${side}</nav>
         <section class="evo-graph" style="--c:${meta.color}">
-          <p class="evo-blurb"><i>${ICONS[meta.icon]}</i>${meta.blurb}</p>
+          <p class="evo-blurb"><code>${meta.code}</code>${meta.blurb}</p>
           <div class="evo-scroll"><div class="evo-canvas" style="width:${W}px;height:${H}px">
             <svg class="evo-links" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${links}</svg>${nodes}</div></div>
           <div class="evo-key"><span class="k can">can evolve</span><span class="k poor">too expensive</span><span class="k req">needs the step before</span><span class="k lab">strain lab</span><span class="k own">evolved</span></div>
         </section>
         <aside class="evo-detail" style="--c:${meta.color}">
-          <small class="evo-kind">${this.tree}</small>
+          <small class="evo-kind"><code>${meta.code}-${String(idx).padStart(2, '0')}</code>${this.tree}</small>
           <h3>${t.name}</h3>
           <p class="evo-desc">${t.desc}</p>${spec}
           ${req.length ? `<ul class="evo-req">${req.map(([ok, txt]) => `<li class="${ok ? 'ok' : ''}"><i>${ok ? ICONS.check : ICONS.lock}</i><span>${txt}</span></li>`).join('')}</ul>` : ''}
-          <div class="evo-cost"><span>Cost</span><b>${st === 'own' ? '—' : c + ' points'}</b><span>You have</span><b>${d.points}</b></div>
+          <div class="evo-cost"><span>Cost</span><b>${st === 'own' ? '—' : c}</b><span>Available</span><b>${d.points}</b></div>
           ${btn}
         </aside>
       </div>`;

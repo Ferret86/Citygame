@@ -164,7 +164,9 @@ export class Virus {
     if (t.needSpec && !TRAITS.some((q) => q.spec && this.owned.has(q.id))) return 'Needs a special infected';
     return '';
   }
-  canBuy(t) { return this.on && !this.result && !this.owned.has(t.id) && !this.locked(t) && !this.needs(t) && this.points >= this.cost(t); }
+  /** mutations open up only once the strain has one lost run behind it */
+  researchOpen() { return !this.meta || this.meta.d.n > 0; }
+  canBuy(t) { return this.on && !this.result && this.researchOpen() && !this.owned.has(t.id) && !this.locked(t) && !this.needs(t) && this.points >= this.cost(t); }
   buy(id) {
     const t = TRAITS.find((q) => q.id === id);
     if (!t || !this.canBuy(t)) return false;

@@ -9,6 +9,7 @@ export const ICONS = {
   arrow: s('<path d="M5 12h14M13 6l6 6-6 6"/>'),
   target: s('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/>'),
   syringe: s('<path d="M18 2.5l3.5 3.5M19.8 4.2l-4 4M14 5l5 5M16.5 7.5l-9 9-3 .5.5-3 9-9M8 13l1.5 1.5M10.5 10.5L12 12M3 21l2.5-2.5"/>'),
+  bio: s('<circle cx="12" cy="12" r="1.8"/><path d="M12 10.2a4.6 4.6 0 0 1-.1-6.7M12 10.2a4.6 4.6 0 0 0 .1-6.7M13.6 12.9a4.6 4.6 0 0 1 5.8 3.3M13.6 12.9a4.6 4.6 0 0 0 5.9 3.2M10.4 12.9a4.6 4.6 0 0 1-5.8 3.3M10.4 12.9a4.6 4.6 0 0 0-5.9 3.2"/><path d="M8.2 6.4a7 7 0 0 0-2.4 8.7M15.8 6.4a7 7 0 0 1 2.4 8.7M8.4 18.6a7 7 0 0 0 7.2 0" opacity=".55"/>'),
   plus: s('<path d="M12 5v14M5 12h14"/>'),
   inspect: s('<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5.5 5.5"/><path d="M8 10.5h5M10.5 8v5" opacity=".5"/>'),
   charge: s('<rect x="5" y="9" width="11" height="12" rx="2.2"/><path d="M5 13h11M5 17h11" opacity=".55"/><path d="M10.5 9V6.5c0-1.4 1-2.5 2.5-2.5h1.5"/><path d="M17 2.5l1.2 1.6M19.8 4.2l-1.9.6M18.4 6.6l-.6-1.8" stroke-width="1.6"/>'),
