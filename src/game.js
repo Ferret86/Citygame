@@ -30,6 +30,7 @@ import { Post } from './fx/post.js';
 import { CameraRig } from './camera.js';
 import { Audio } from './audio.js';
 import { UI } from './ui/ui.js';
+import { SaveGame } from './save.js';
 import { uniforms, FX_LAYER } from './shared.js';
 import { BLOCK_Y, FLOOR_H, CITY_HALF } from './config.js';
 import { rand } from './util/rng.js';
@@ -86,6 +87,7 @@ export class Game {
     this.rig = new CameraRig(this.camera, canvas);
 
     const ground = generateCity(this, 11);
+    this.rubble.ground; // remember the ground as built
     this.scene.add(ground);
     this.buildings.build(this.scene);
     this.props.build(this.scene);
@@ -162,6 +164,12 @@ export class Game {
     this.clock = new THREE.Timer();
     this.frame = this.frame.bind(this);
     this.started = false;
+    // a virus run in progress is kept: every few game hours, and whenever the page is put away
+    this.saver = new SaveGame(this); this.saveT = 0;
+    const away = () => { if (this.virus.on && this.virus.started && !this.virus.result) this.saver.save(); };
+    addEventListener('pagehide', away);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) away(); });
+    this.ui.offerContinue();
     requestAnimationFrame(this.frame);
   }
 
@@ -527,7 +535,7 @@ export class Game {
     }
   }
 
-  rebuild() {
+  rebuild(quiet) {
     this.physics.clear();
     this.rubble.reset();
     this.buildings.resetInstances();
@@ -550,7 +558,7 @@ export class Game {
     this.fx.clear();
     for (const p of this.projectiles) this.scene.remove(p.mesh);
     this.projectiles.length = 0; this.timers.length = 0; this.quakes.length = 0; this.incidents.length = 0; this.endToast = false;
-    this.ui.toast('The city has been rebuilt', 'ok');
+    if (!quiet) this.ui.toast('The city has been rebuilt', 'ok');
   }
 
   // ------------------------------------------------------------ input
@@ -735,6 +743,7 @@ export class Game {
     uniforms.uTime.value += rdt;
     this.rig.update(rdt);
     this.env.hour = (this.env.hour + dt * (24 / 480)) % 24;
+    if (this.virus.on && this.virus.started && !this.virus.result && (this.saveT += dt) > 60) { this.saveT = 0; this.saver.save(); }
     this.climate.update(dt);
     const cl = this.climate;
     this.env.overcast = cl.overcast;

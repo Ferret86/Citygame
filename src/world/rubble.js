@@ -31,5 +31,7 @@ export class Rubble {
       if (t > this.h[k]) this.h[k] = t;
     }
   }
-  reset() { this.h.set(this.base); }
+  /** the ground as the city was built: where layers overlap the higher one stands, which base alone does not keep */
+  get ground() { if (!this.h0) this.h0 = this.h.slice(); return this.h0; }
+  reset() { this.h.set(this.ground); }
 }

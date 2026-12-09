@@ -235,7 +235,8 @@ export class UI {
     this.helpEl.onclick = (e) => { if (e.target === this.helpEl) this.showHelp(false); };
   }
 
-  start(mode) {
+  start(mode, resume) {
+    const c = document.getElementById('play-continue'); if (c && !resume) { c.remove(); if (mode === 'virus') this.g.saver.clear(); }
     this.g.audio.init();
     this.g.audio.ui();
     this.title.classList.add('gone');
@@ -247,10 +248,41 @@ export class UI {
       this.selectTool('zombie');
       this.s.vp.parentNode.style.display = '';
       this.vdone.clear(); this.openVirus();
+      if (resume) return;
       setTimeout(() => this.toast('You are the virus. Click a street to release patient zero.', 'warn'), 600);
       return;
     }
     setTimeout(() => this.toast('Welcome to Crumbleton. Pick a tool from the toolbar below.', 'ok'), 600);
+  }
+  /** a run that was left half way: offer it on the title screen */
+  async offerContinue() {
+    const m = await this.g.saver.info();
+    if (!m || this.g.started) return;
+    const ago = (t) => { const s = (Date.now() - t) / 1000; return s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 129600 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago'; };
+    const num = (n) => (n < 1000 ? Math.round(n) + '' : n < 1e6 ? (n / 1e3).toFixed(1) + 'k' : (n / 1e6).toFixed(1) + 'M');
+    const b = this.el(`<button id="play-continue" class="mode-card virus cont"><i class="m-ico">${ICONS.bio}</i><b>Continue the outbreak</b><span>Strain ${m.gen} · day ${m.day} · ${num(m.inf)} infected · saved ${ago(m.t)}</span><em>Resume run ${ICONS.arrow}</em></button>`);
+    const cards = document.getElementById('play').parentNode;
+    cards.insertBefore(b, cards.firstChild);
+    b.onclick = async () => {
+      b.disabled = true; b.querySelector('em').textContent = 'Loading…';
+      try {
+        this.start('virus', true);
+        await this.g.saver.load();
+        this.resumed();
+      } catch (e) {
+        console.warn('resume failed', e);
+        this.g.saver.clear(); this.g.rebuild(true); this.g.virus.enable(true); this.virusRetry();
+        this.toast('That saved run could not be loaded. A new run is starting.', 'warn');
+      }
+    };
+  }
+  /** after a run has been loaded: the HUD follows what was loaded */
+  resumed() {
+    const V = this.g.virus;
+    document.body.classList.toggle('v-started', V.started);
+    this.selectTool(V.started ? 'inspect' : 'zombie');
+    this.setSpeed(1); this.openVirus();
+    this.toast(`Run resumed: day ${Math.floor(V.t / 480) + 1}.`, 'ok');
   }
   toggleEvolve() { if (this.evo.isOpen) this.evo.close(); else if (this.g.virus.on) this.evo.open(); }
   showHelp(on) { this.helpEl.classList.toggle('show', on); if (!on) setTimeout(() => this.helpEl.classList.remove('both'), 300); }
@@ -378,7 +410,7 @@ export class UI {
   }
   virusEnd(result, reason) {
     const V = this.g.virus, dna = V.banked || { parts: [], total: 0 }, first = this.g.meta.d.n === 1;
-    this.evo.close();
+    this.evo.close(); this.g.saver.clear();
     const card = this.el(`<div class="v-end bio ${result}"><div class="v-card bio-frame">
       <small class="v-code">${result === 'win' ? 'Extinction event' : 'Outbreak contained'} · day ${Math.floor(V.t / 480) + 1}</small>
       <h2>${result === 'win' ? 'The virus wins' : 'The virus is beaten'}</h2><p>${reason}</p>
@@ -475,7 +507,7 @@ export class UI {
     const G = this.g;
     if (!G.started) { this.start('virus'); return; }
     for (const e of this.root.querySelectorAll('.v-end')) e.remove();
-    G.rebuild(); G.virus.enable(true);
+    G.rebuild(); G.virus.enable(true); G.saver.clear();
     document.body.classList.add('virus-mode'); document.body.classList.remove('v-started');
     this.s.vp.parentNode.style.display = '';
     this.selectTool('zombie'); this.vdone.clear(); this.evo.close(); this.openVirus();
