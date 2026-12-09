@@ -16,7 +16,7 @@ import * as THREE from 'three';
 const VERSION = 3;
 // keys of the modules that are fixed by the map, or rebuilt from scratch every frame
 const SKIPKEYS = {
-  rubble: ['base', 'h', 'h0'], peds: ['hash', 'nodes', 'cityNodes'], traffic: ['hash'], military: ['solid0'], fire: ['roofOf', 'near'], flood: ['data'],
+  rubble: ['base', 'h', 'h0'], peds: ['hash', 'nodes', 'cityNodes', 'lookN'], traffic: ['hash'], military: ['solid0'], fire: ['roofOf', 'near'], flood: ['data'],
 };
 const ROOTS = ['rubble', 'virus', 'outside', 'peds', 'groups', 'military', 'survival', 'services', 'armor', 'refuge', 'hygiene', 'hunting', 'climate', 'fire', 'flood', 'traffic', 'structs', 'stats'];
 // heavy, never-changing parts of indexed world objects: not written, not touched

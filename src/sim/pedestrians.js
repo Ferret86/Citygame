@@ -36,22 +36,32 @@ function personGeometry() {
   return g;
 }
 
+/**
+ * What the strain has become shows on its dead, all of them at once: x how rotten the
+ * skin is, y how much of the clothes is blood (lower is more), z how strongly the
+ * eyes and skin glow, w how charred; VEIN tints the skin (dark veins, frost).
+ */
+export const STRAIN = { value: new THREE.Vector4(1, 0.6, 1, 0) }, VEIN = { value: new THREE.Vector3() };
+
 function personMaterial() {
   const m = tintMaterial({ roughness: 0.85, snow: 0 });
   const base = m.onBeforeCompile;
   m.onBeforeCompile = (sh, r) => {
     base(sh, r);
+    sh.uniforms.uStrain = STRAIN; sh.uniforms.uVein = VEIN;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-        attribute float aSkin; attribute float aZom; attribute vec3 aSpec; varying float vZom; varying vec3 vSpec;`)
+        attribute float aSkin; attribute float aZom; attribute vec3 aSpec; varying float vZom; varying vec3 vSpec; uniform vec4 uStrain; uniform vec3 uVein;`)
       .replace('vEmit = aEmit;', `vEmit = aEmit; vZom = aZom * (0.5 + aSkin); vSpec = aSpec * (0.4 + aSkin);
-        vColor.rgb = mix(vColor.rgb, vec3(0.30, 0.42, 0.20), aSkin * aZom);        // rotten skin
+        vColor.rgb = mix(vColor.rgb, vec3(0.30, 0.42, 0.20), aSkin * aZom * uStrain.x); // rotten skin
         vColor.rgb *= mix(1.0, 0.45, aPaint * aZom);                              // filthy clothes
-        vColor.rgb = mix(vColor.rgb, vec3(0.35, 0.03, 0.02), aZom * aPaint * step(0.6, fract(sin(position.y * 41.0 + position.x * 17.0) * 43758.5))); // blood`);
+        vColor.rgb = mix(vColor.rgb, vec3(0.35, 0.03, 0.02), aZom * aPaint * step(uStrain.y, fract(sin(position.y * 41.0 + position.x * 17.0) * 43758.5))); // blood
+        vColor.rgb += uVein * aSkin * aZom * (0.55 + 0.45 * sin(position.y * 70.0 + position.x * 31.0)); // veins, frost
+        vColor.rgb *= 1.0 - 0.6 * uStrain.w * aZom;                                // charred`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('varying float vEmit;', 'varying float vEmit; varying float vZom; varying vec3 vSpec;')
+      .replace('varying float vEmit;', 'varying float vEmit; varying float vZom; varying vec3 vSpec; uniform vec4 uStrain;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += vec3(0.20, 0.55, 0.05) * vZom * (0.25 + uNight * 1.6); // sickly glow keeps them readable
+        totalEmissiveRadiance += vec3(0.20, 0.55, 0.05) * vZom * (0.25 + uNight * 1.6) * uStrain.z; // sickly glow keeps them readable
         totalEmissiveRadiance += vSpec * (0.45 + uNight * 1.4);                        // the special infected stand out`);
   };
   m.customProgramCacheKey = () => 'person-zombie';
@@ -141,6 +151,7 @@ export class Pedestrians {
   }
 
   reset() {
+    this.lookN = -1; // the dead's look is worked out again for the new strain
     const c = new THREE.Color();
     for (const n of this.nodes) for (const l of n.links) l.cut = false;
     for (let i = 0; i < this.count; i++) {
@@ -442,6 +453,7 @@ export class Pedestrians {
   weather(dt) {
     const Vm = this.game.virus ? this.game.virus.m : null;
     this.zSpeed = Vm ? Vm.speed * (this.game.env.state.night > 0.5 ? Vm.night : 1) : 1; this.zPound = Vm ? Vm.pound : 1;
+    if (this.game.virus && this.game.virus.owned && this.game.virus.owned.size !== this.lookN) this.strainLook();
     this.zSee = Vm ? Vm.see : 1; this.zSight = Vm ? Vm.sight : 1; this.zHorde = Vm ? Vm.horde : 1; this.zFire = Vm ? Vm.fire : 1; this.zLurk = Vm ? Vm.lurk : 1;
     const C = this.game.climate; if (!C) { this.zCold = 1; this.snowF = 1; return; }
     const t = C.temp;
@@ -1345,17 +1357,34 @@ export class Pedestrians {
     return this.hash.query(this.x[i], this.z[i], 9, (j) => this.zom[j] === ZOMBIE && Math.hypot(this.x[j] - this.x[i], this.z[j] - this.z[i]) < 9);
   }
 
+  /** the look and the gait of the dead follow the strain's mutations */
+  strainLook() {
+    const V = this.game.virus, o = V.on ? V.owned : new Set(), n = (...ids) => ids.reduce((a, id) => a + (o.has(id) ? 1 : 0), 0);
+    this.lookN = o.size;
+    const rot = Math.max(0.35, 1 - 0.22 * n('hidden', 'hidden2', 'calm', 'incub3'));          // stealth: they still look like people
+    const blood = Math.max(0.12, 0.6 - 0.07 * n('jaw', 'jaw2', 'scratch', 'scratch2', 'blood', 'blood2', 'blood3', 'tend', 'corpse', 'corpse2'));
+    const glow = 1 + 0.7 * n('night') + 0.35 * n('sight', 'ears', 'ears2') + 0.3 * n('quiet2') * 0;
+    STRAIN.value.set(rot, blood, glow, n('fire') ? 0.45 : 0);
+    // resistance: dark blue veins under the skin; cold resistance: frost
+    const r = n('resist', 'resist2', 'resist3', 'antigen', 'antigen2', 'antigen3');
+    VEIN.value.set(-0.04 * r + 0.1 * n('cold'), -0.03 * r + 0.12 * n('cold'), 0.05 * r + 0.16 * n('cold'));
+    // the dead tree: sprinters lean into a run, hardened bodies are bigger, the battering ones stoop lower
+    this.zLean = 0.28 + 0.1 * n('fast') + 0.08 * n('fast2') + 0.1 * n('fast3') + 0.06 * n('pound', 'pound2');
+    this.zBulk = 1 + 0.06 * n('tough') + 0.06 * n('tough2') + 0.03 * n('pound2');
+    this.zGait = 1 + 0.4 * n('fast') + 0.3 * n('fast2') + 0.4 * n('fast3');
+  }
+
   write(i, down, sp = 0, zombie = false, hidden = false) {
     if (hidden) { this.mesh.setMatrixAt(i, _m.makeScale(0, 0, 0)); return; }
     const ph = this.ph[i];
     const moving = Math.min(1, sp);
     const bob = down ? 0 : Math.abs(Math.sin(ph)) * 0.07 * moving;
     if (down) _e.set(-Math.PI / 2 * Math.min(1, this.fall[i] * 3), this.hd[i], 0, 'YXZ');
-    else if (zombie) _e.set(0.28, this.hd[i] + Math.sin(ph * 0.5) * 0.18, Math.sin(ph * 0.5) * 0.12, 'YXZ'); // hunched, lurching
+    else if (zombie) { const gp = ph * 0.5 * (this.zGait || 1); _e.set(this.zLean || 0.28, this.hd[i] + Math.sin(gp) * 0.18, Math.sin(gp) * 0.12, 'YXZ'); } // hunched, lurching
     else _e.set(0, this.hd[i] + Math.sin(ph) * 0.08 * moving, Math.sin(ph) * 0.05 * moving, 'YXZ');
     _q.setFromEuler(_e);
     const k = this.spec[i];
-    _m.compose(_v.set(this.x[i], this.y[i] + bob + (down ? 0.15 : 0), this.z[i]), _q, _s.setScalar(this.sc[i] * (k ? SPECIALS[k].scale : 1)));
+    _m.compose(_v.set(this.x[i], this.y[i] + bob + (down ? 0.15 : 0), this.z[i]), _q, _s.setScalar(this.sc[i] * (k ? SPECIALS[k].scale : zombie ? this.zBulk || 1 : 1)));
     this.mesh.setMatrixAt(i, _m);
   }
 }

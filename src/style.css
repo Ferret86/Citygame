@@ -765,3 +765,22 @@ body.virus-mode .stat.alarm b { color: var(--blood); text-shadow: 0 0 10px rgba(
 .sm-stats .z b { color: var(--blood); } .sm-stats .v b { color: #6cc9ff; }
 .sm-foot { margin: 0; padding: 10px 22px 14px; border-top: 1px solid var(--edge); font-size: 12px; font-weight: 600; color: var(--tx2); }
 @media (max-width: 760px) { .sm-main { grid-template-columns: 1fr; } .sm-key { display: none; } }
+
+/* ================================================ events with choices */
+.v-event { position: fixed; inset: 0; z-index: 210; display: grid; place-items: center; background: radial-gradient(ellipse at center, rgba(30,8,4,.55), rgba(0,0,0,.88)); backdrop-filter: blur(3px) grayscale(.6); }
+.ve-card { width: min(560px, 94vw); max-height: 92vh; overflow: auto; padding: 22px 24px 18px; animation: bioIn .45s cubic-bezier(.2,1,.3,1); }
+.ve-top { display: flex; gap: 16px; align-items: center; }
+.ve-art { width: 64px; height: 64px; flex: none; padding: 12px; color: var(--amber); border: 1px solid rgba(255,176,32,.45); border-radius: 50%; background: radial-gradient(circle, rgba(255,176,32,.18), transparent 70%); filter: drop-shadow(0 0 10px rgba(255,176,32,.45)); }
+.ve-top small { display: block; font: 500 10.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--amber); }
+.ve-top h2 { margin: 4px 0 0; font: 700 28px/1 var(--head); text-transform: uppercase; letter-spacing: .06em; color: #f4f0e6; }
+.ve-text { margin: 16px 0 14px; font-size: 14px; line-height: 1.55; font-weight: 600; color: var(--tx); border-left: 2px solid rgba(255,176,32,.5); padding-left: 12px; }
+.ve-opts { display: grid; gap: 8px; }
+.ve-opt { display: flex; align-items: center; gap: 12px; padding: 11px 13px; text-align: left; border: 1px solid var(--edge2); background: rgba(255,255,255,.03); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%); transition: background .12s, border-color .12s, transform .12s; }
+.ve-opt:not(:disabled):hover { background: rgba(166,226,46,.1); border-color: var(--acid); transform: translateX(3px); }
+.ve-opt span { display: grid; gap: 3px; flex: 1; }
+.ve-opt b { font: 700 14px var(--head); letter-spacing: .06em; text-transform: uppercase; color: #eef7e6; }
+.ve-opt small { font-size: 12px; font-weight: 600; color: var(--tx2); line-height: 1.4; }
+.ve-opt em { font: 700 12px var(--mono); font-style: normal; padding: 4px 8px; background: var(--acid); color: #071003; white-space: nowrap; }
+.ve-opt em.gain { background: none; color: var(--acid2); border: 1px solid var(--edge2); }
+.ve-opt:disabled { opacity: .4; cursor: not-allowed; } .ve-opt:disabled em { background: rgba(255,255,255,.15); color: var(--tx); }
+.ve-foot { margin: 12px 0 0; font: 500 10.5px var(--mono); color: var(--tx3); letter-spacing: .04em; }

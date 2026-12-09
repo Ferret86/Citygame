@@ -285,6 +285,29 @@ export class UI {
     this.selectTool(V.started ? 'inspect' : 'zombie');
     this.setSpeed(1); this.openVirus();
     this.toast(`Run resumed: day ${Math.floor(V.t / 480) + 1}.`, 'ok');
+    if (V.event) this.virusEvent();
+  }
+  /** something happened in the city: the strain has a choice to make */
+  virusEvent() {
+    const V = this.g.virus, e = V.eventDef(); if (!e) return;
+    if (this.evCard) this.evCard.remove();
+    this.evo.close(); if (this.smap) this.smap.close();
+    const opts = V.eventOpts();
+    const card = this.el(`<div class="v-event bio"><div class="ve-card bio-frame">
+      <div class="ve-top"><i class="ve-art">${GLYPH[e.glyph] || ICONS.bio}</i><div><small>Incident · day ${Math.floor(V.t / 480) + 1} · simulation paused</small><h2>${e.title}</h2></div></div>
+      <p class="ve-text">${e.text}</p>
+      <div class="ve-opts">${opts.map((o, i) => `<button class="ve-opt" data-opt="${i}" ${o.need && V.points < o.need ? 'disabled' : ''}><span><b>${o.label}</b><small>${o.eff}</small></span>${o.need ? `<em>${o.need} pts</em>` : o.pts > 0 ? `<em class="gain">+${o.pts}</em>` : ''}</button>`).join('')}</div>
+      <p class="ve-foot">You have ${V.points} point${V.points === 1 ? '' : 's'}. Unanswered, the last choice is taken.</p></div></div>`);
+    document.body.appendChild(card); this.evCard = card;
+    const resume = this.g.speed; if (resume) this.setSpeed(0);
+    this.g.audio.tone(140, 0.35, 'sawtooth', 0.05, 1.4);
+    card.onclick = (ev) => {
+      const b = ev.target.closest('[data-opt]'); if (!b || b.disabled) return;
+      if (!V.choose(+b.dataset.opt)) return;
+      card.remove(); this.evCard = null;
+      if (resume && this.g.speed === 0) this.setSpeed(resume);
+      this.g.audio.ui(); this.renderVirus();
+    };
   }
   toggleMap() { if (!this.smap) this.smap = new SpreadMap(this); this.smap.toggle(); }
   toggleEvolve() { if (this.evo.isOpen) this.evo.close(); else if (this.g.virus.on) this.evo.open(); }

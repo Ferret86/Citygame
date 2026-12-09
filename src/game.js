@@ -644,7 +644,7 @@ export class Game {
     c.addEventListener('pointerleave', () => { this.hover = null; });
     c.addEventListener('wheel', (e) => { e.preventDefault(); this.rig.zoom(Math.exp(e.deltaY * 0.0012)); }, { passive: false });
     addEventListener('keydown', (e) => {
-      if (e.repeat) return;
+      if (e.repeat || this.ui.evCard) return;
       if (e.code === 'KeyV' && this.virus.on && this.started) { this.ui.toggleEvolve(); return; }
       if (e.code === 'KeyM' && this.virus.on && this.started && !this.ui.evo.isOpen) { this.ui.toggleMap(); return; }
       if (this.ui.evo && this.ui.evo.isOpen) return;

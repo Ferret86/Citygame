@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { rand } from '../util/rng.js';
 import { PERKS } from './meta.js';
+import { EVENTS, nextEvent, eventDays } from './events.js';
 
 const DAY = 480;
 const HUMAN = 0, BITTEN = 1, ZOMBIE = 2, LURK = 4, HIDE = 4;
@@ -138,6 +139,7 @@ export class Virus {
     this.result = null; this.reason = ''; this.strikes = 0; this.strikeT = 0; this.bombing = false;
     this.vac = { on: false, eff: 1, rounds: 0, shifts: 0, since: 0 }; this.lastInfT = 0; this.outPts = 0; this.lastCum = 0; this.hordes = 0; this.standT = 0; this.living = { city: 0, out: 0 };
     this.milestone = 0; this.log = []; this.retried = false; this.seeds = 0; this.dormantT = 0; this.bought = 0;
+    this.evT = 0; this.evSeen = []; this.event = null; this.boosts = [];
   }
 
   /** start a game as the virus */
@@ -167,6 +169,55 @@ export class Virus {
   /** mutations open up only once the strain has one lost run behind it */
   researchOpen() { return !this.meta || this.meta.d.n > 0; }
   canBuy(t) { return this.on && !this.result && this.researchOpen() && !this.owned.has(t.id) && !this.locked(t) && !this.needs(t) && this.points >= this.cost(t); }
+  // ------------------------------------------------------------ events with choices
+  /** mutations that could be had for nothing right now */
+  freebies() { return TRAITS.filter((t) => !t.spec && !this.owned.has(t.id) && !this.locked(t) && !this.needs(t) && this.cost(t) <= 14); }
+  gift(id) { const t = TRAITS.find((q) => q.id === id); if (t && !this.owned.has(id)) this.apply(t, 'Spontaneous mutation'); }
+  eventDef() { return this.event && EVENTS.find((e) => e.id === this.event.id); }
+  /** the choices of the event that is waiting */
+  eventOpts() {
+    const e = this.eventDef(); if (!e) return [];
+    if (typeof e.opts !== 'function') return e.opts;
+    const [a, b] = this.event.gift.map((id) => TRAITS.find((q) => q.id === id));
+    return e.opts(this, a, b);
+  }
+  choose(i) {
+    const e = this.eventDef(), o = this.eventOpts()[i];
+    if (!e || !o || (o.need && this.points < o.need)) return false;
+    if (o.pts) this.points = Math.max(0, this.points + o.pts);
+    for (const [k, v, days] of o.boost || []) this.boost(k, v, days);
+    if (o.do) o.do(this, this.game);
+    this.note(`${e.title}: ${o.label}`);
+    this.event = null;
+    return true;
+  }
+  boost(k, v, days) {
+    const b = { k, until: this.t + days * DAY };
+    if (typeof v === 'object') { b.add = v.add; this.m[k] += v.add; } else { b.mul = v; this.m[k] *= v; }
+    this.boosts.push(b);
+  }
+  unboost() { for (const b of this.boosts) { if (b.add !== undefined) this.m[b.k] -= b.add; else this.m[b.k] /= b.mul; } }
+  reboost() { for (const b of this.boosts) { if (b.add !== undefined) this.m[b.k] += b.add; else this.m[b.k] *= b.mul; } }
+  events() {
+    // what has run its course
+    for (let i = this.boosts.length - 1; i >= 0; i--) {
+      const b = this.boosts[i]; if (this.t < b.until) continue;
+      if (b.add !== undefined) this.m[b.k] -= b.add; else this.m[b.k] /= b.mul;
+      this.boosts.splice(i, 1);
+    }
+    if (!this.zero || this.standT) return;
+    if (!this.evT) { this.evT = this.t + DAY * 0.9; return; }
+    // an event left unanswered for half a day takes its last, safest way
+    if (this.event) { if (this.t > this.event.t + DAY * 0.5) this.choose(this.eventOpts().length - 1); return; }
+    if (this.t < this.evT) return;
+    const e = nextEvent(this, this.game);
+    if (!e) { this.evT = this.t + DAY * 0.25; return; }
+    this.event = { id: e.id, t: this.t };
+    if (e.id === 'burst') { const f = this.freebies().sort(() => Math.random() - 0.5); this.event.gift = [f[0].id, f[1].id]; }
+    this.evSeen.push(e.id);
+    this.evT = this.t + eventDays() * DAY;
+    this.game.ui.virusEvent && this.game.ui.virusEvent();
+  }
   buy(id) {
     const t = TRAITS.find((q) => q.id === id);
     if (!t || !this.canBuy(t)) return false;
@@ -177,6 +228,7 @@ export class Virus {
   }
   apply(t, what) {
     this.owned.add(t.id);
+    this.unboost();
     // a later stage of the same mutation overrides the earlier one
     for (const [k, v] of Object.entries(t.m)) {
       if (MIN_KEYS.has(k)) this.m[k] = Math.min(this.m[k], v);
@@ -187,6 +239,7 @@ export class Virus {
       this.res.lab--;
       this.game.ui.radio('army', 'An accident in the army\'s field lab: one of the virologists has been infected', true, 'warn');
     }
+    this.reboost();
     this.note(`${what}: ${t.name}`);
   }
   get seedCost() { return this.freeSeeds > 0 ? 0 : Math.max(2, 6 + this.seeds * 3 - (this.perk('cheapseed') ? 3 : 0)); }
@@ -335,6 +388,7 @@ export class Virus {
     this.vaccinate(step);
     this.pursue();
     this.lastStand(step);
+    this.events();
     this.outsidePoints();
     this.airstrikes(step);
     this.outsideMilestones();
