@@ -1,5 +1,15 @@
 const s = (d, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
 export const ICONS = {
+  drop: s('<path d="M12 3c3.2 4.2 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 2.8-6.8 6-11z"/><path d="M9.2 14.5a2.8 2.8 0 0 0 2.8 2.8" opacity=".6"/>'),
+  eye: s('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/><path d="M4 20L20 4" opacity=".7"/>'),
+  star: s('<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>'),
+  lock: s('<rect x="5" y="10.5" width="14" height="10" rx="2.2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/><circle cx="12" cy="15.5" r="1.3" fill="currentColor"/>'),
+  dna: s('<path d="M7 3c0 6 10 6 10 12s-10 3-10 6M17 3c0 6-10 6-10 12s10 3 10 6"/><path d="M8.5 6.5h7M8.5 11.5h7M8.5 17.5h7" opacity=".55"/>'),
+  flask: s('<path d="M9.5 3h5M10.5 3v6l-5.3 9.2A2 2 0 0 0 7 21h10a2 2 0 0 0 1.8-2.8L13.5 9V3"/><path d="M7.5 15h9" opacity=".6"/>'),
+  arrow: s('<path d="M5 12h14M13 6l6 6-6 6"/>'),
+  target: s('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/>'),
+  syringe: s('<path d="M18 2.5l3.5 3.5M19.8 4.2l-4 4M14 5l5 5M16.5 7.5l-9 9-3 .5.5-3 9-9M8 13l1.5 1.5M10.5 10.5L12 12M3 21l2.5-2.5"/>'),
+  plus: s('<path d="M12 5v14M5 12h14"/>'),
   inspect: s('<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5.5 5.5"/><path d="M8 10.5h5M10.5 8v5" opacity=".5"/>'),
   charge: s('<rect x="5" y="9" width="11" height="12" rx="2.2"/><path d="M5 13h11M5 17h11" opacity=".55"/><path d="M10.5 9V6.5c0-1.4 1-2.5 2.5-2.5h1.5"/><path d="M17 2.5l1.2 1.6M19.8 4.2l-1.9.6M18.4 6.6l-.6-1.8" stroke-width="1.6"/>'),
   missile: s('<path d="M4.5 19.5l1.3-4.4 9.6-9.6c1.6-1.6 3.9-2.2 4.6-2 .2.7-.4 3-2 4.6l-9.6 9.6z"/><path d="M8.2 12.7L5 12l2.5-2.6 3.1.5M11.3 15.8l.7 3.2 2.6-2.5-.5-3.1"/><circle cx="15.6" cy="8.4" r="1.2"/>'),

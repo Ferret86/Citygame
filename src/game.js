@@ -637,6 +637,8 @@ export class Game {
     c.addEventListener('wheel', (e) => { e.preventDefault(); this.rig.zoom(Math.exp(e.deltaY * 0.0012)); }, { passive: false });
     addEventListener('keydown', (e) => {
       if (e.repeat) return;
+      if (e.code === 'KeyV' && this.virus.on && this.started) { this.ui.toggleEvolve(); return; }
+      if (this.ui.evo && this.ui.evo.isOpen) return;
       let n = parseInt(e.key, 10);
       if (n === 0) n = 10;
       if (n >= 1 && n <= TOOLS.length) this.ui.selectTool(TOOLS[n - 1].id);

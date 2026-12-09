@@ -137,7 +137,7 @@ export class Virus {
     this.res = { state: 'none', progress: 0, lab: this.perk('cuts') ? 3 : 4, fled: [], lostT: 0, startT: 0, readyT: 0 };
     this.result = null; this.reason = ''; this.strikes = 0; this.strikeT = 0; this.bombing = false;
     this.vac = { on: false, eff: 1, rounds: 0, shifts: 0, since: 0 }; this.lastInfT = 0; this.outPts = 0; this.lastCum = 0; this.hordes = 0; this.standT = 0; this.living = { city: 0, out: 0 };
-    this.milestone = 0; this.log = []; this.retried = false; this.seeds = 0; this.dormantT = 0;
+    this.milestone = 0; this.log = []; this.retried = false; this.seeds = 0; this.dormantT = 0; this.bought = 0;
   }
 
   /** start a game as the virus */
@@ -168,7 +168,7 @@ export class Virus {
   buy(id) {
     const t = TRAITS.find((q) => q.id === id);
     if (!t || !this.canBuy(t)) return false;
-    this.points -= this.cost(t);
+    this.points -= this.cost(t); this.bought++;
     this.apply(t, t.spec ? 'Special infected' : 'Mutation');
     this.game.audio.ui();
     return true;

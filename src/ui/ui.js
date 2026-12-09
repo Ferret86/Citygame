@@ -1,6 +1,7 @@
 import { TRAITS, TREES, SPECIALS } from '../sim/virus.js';
 import { PERKS } from '../sim/meta.js';
 import { ICONS } from './icons.js';
+import { Evolve } from './evolve.js';
 import { TOOLS } from '../game.js';
 
 const CHANNEL = { police: 'Police', fire: 'Fire', army: 'Army', news: 'News', civil: 'CB', weather: 'Weather', ems: 'EMS' };
@@ -32,12 +33,26 @@ const MISSIONS = [
   { id: 'level', text: 'Level 40% of the city', goal: 40, get: (g) => g.destruction, fmt: (v) => Math.floor(v) + '%' },
 ];
 
+/** the first run as the virus, one step at a time */
+const VSTEPS = [
+  { id: 'zero', text: 'Click a street to release patient zero', goal: 1, get: (g) => (g.virus.started ? 1 : 0) },
+  { id: 'inf10', text: 'Infect 10 people', goal: 10, get: (g) => g.virus.infections },
+  { id: 'evo', text: 'Open Evolve and buy a first mutation', goal: 1, get: (g) => (g.virus.bought ? 1 : 0) },
+  { id: 'inf100', text: 'Infect 100 people', goal: 100, get: (g) => g.virus.infections },
+  { id: 'out', text: 'Get an infected person out of the region', goal: 1, get: (g) => (g.outside && (g.outside.cum >= 1 || g.outside.carriers) ? 1 : 0) },
+  { id: 'shelter', text: 'Break into a shelter full of survivors', goal: 1, get: (g) => (g.virus.fallen ? 1 : 0) },
+  { id: 'county', text: 'Infect 10,000 people in the county', goal: 10000, get: (g) => (g.outside ? g.outside.ar[0].Z : 0) },
+  { id: 'country', text: 'Infect a million across the country', goal: 1e6, get: (g) => (g.outside ? g.outside.ar[1].Z : 0) },
+  { id: 'all', text: 'Leave no one alive', goal: 1, get: (g) => (g.virus.result === 'win' ? 1 : 0) },
+];
+
 export class UI {
   constructor(game) {
     this.g = game;
     this.root = document.getElementById('hud');
-    this.done = new Set();
+    this.done = new Set(); this.vdone = new Set();
     this.build();
+    this.evo = new Evolve(this);
     this.selectTool('inspect');
     this.setSpeed(1);
   }
@@ -168,15 +183,13 @@ export class UI {
     r.appendChild(this.vp);
     this.vp.onclick = (e) => {
       if (e.target.closest('.gp-x')) { this.closeVirus(); return; }
-      const tab = e.target.closest('[data-tab]');
-      if (tab) { this.vTab = tab.dataset.tab; this.renderVirus(); return; }
+      if (e.target.closest('[data-evo]')) { this.evo.open(); return; }
+      if (e.target.closest('[data-more]')) { this.vMore = !this.vMore; this.renderVirus(); return; }
       if (e.target.closest('[data-surrender]')) {
         if (this.vGiveUp && performance.now() - this.vGiveUp < 4000) { this.vGiveUp = 0; this.g.virus.surrender(); }
         else { this.vGiveUp = performance.now(); this.toast('Click again to end this run and bank its DNA in the strain lab.', 'warn'); }
         this.renderVirus(); return;
       }
-      const b = e.target.closest('[data-buy]');
-      if (b && this.g.virus.buy(b.dataset.buy)) this.renderVirus();
       if (e.target.closest('[data-shift]') && this.g.virus.shift()) { this.renderVirus(); return; }
       if (e.target.closest('[data-horde]') && this.g.virus.horde()) { this.renderVirus(); return; }
       if (e.target.closest('[data-seed]') && this.g.virus.seed()) { this.renderVirus(); this.toast('Click a street to release the new carrier.', 'warn'); }
@@ -193,6 +206,10 @@ export class UI {
       if (i === 6 || i === 7 || i === 8) this.toolbar.appendChild(this.el('<div class="tsep"></div>'));
       this.toolbar.appendChild(b);
     });
+    // playing the virus: the way into the evolution screen sits where the tools are
+    this.evoBtn = this.el(`<button class="tool evo-tool" title="Evolve (V)"><span class="ico">${ICONS.dna}</span><span class="lbl">Evolve</span><b class="evo-badge hidden">0</b><kbd>V</kbd></button>`);
+    this.evoBtn.onclick = () => this.toggleEvolve();
+    this.toolbar.appendChild(this.evoBtn);
     r.appendChild(this.toolbar);
 
     // hint + toast
@@ -208,6 +225,8 @@ export class UI {
     this.title = document.getElementById('title');
     document.getElementById('play').onclick = () => this.start();
     document.getElementById('play-virus').onclick = () => this.openLab();
+    for (const i of this.title.querySelectorAll('[data-icon]')) i.innerHTML = ICONS[i.dataset.icon];
+    document.getElementById('how').onclick = () => { this.helpEl.classList.add('both'); this.showHelp(true); };
     this.g.meta.onChange(() => { if (this.lab) this.renderLab(); });
     this.helpEl = document.getElementById('help');
     this.helpEl.querySelector('.close').innerHTML = ICONS.close;
@@ -226,12 +245,14 @@ export class UI {
       document.body.classList.add('virus-mode');
       this.selectTool('zombie');
       this.s.vp.parentNode.style.display = '';
+      this.vdone.clear(); this.openVirus();
       setTimeout(() => this.toast('You are the virus. Click a street to release patient zero.', 'warn'), 600);
       return;
     }
     setTimeout(() => this.toast('Welcome to Crumbleton. Pick a tool from the toolbar below.', 'ok'), 600);
   }
-  showHelp(on) { this.helpEl.classList.toggle('show', on); }
+  toggleEvolve() { if (this.evo.isOpen) this.evo.close(); else if (this.g.virus.on) this.evo.open(); }
+  showHelp(on) { this.helpEl.classList.toggle('show', on); if (!on) setTimeout(() => this.helpEl.classList.remove('both'), 300); }
   toggleSettings() { this.settings.classList.toggle('hidden'); this.hourSlider.value = this.g.env.hour; }
 
   /** inspect click on building b: open the group panel if it belongs to a group */
@@ -295,48 +316,63 @@ export class UI {
   }
   virusRetry() { document.body.classList.remove('v-started'); this.selectTool('zombie'); }
   renderVirus() {
-    const V = this.g.virus, d = V.info();
+    if (this.evo && this.evo.isOpen) this.evo.render();
+    if (this.vp.classList.contains('hidden')) return;
+    const V = this.g.virus, d = V.info(), O = this.g.outside;
     const row = (k, v, bad) => `<div class="${bad ? 'bad' : ''}"><span>${k}</span><b>${v}</b></div>`;
-    const pc = (f) => (f <= 0 ? '0%' : f < 0.001 ? '<0.1%' : f < 0.1 ? (f * 100).toFixed(1) + '%' : Math.round(f * 100) + '%');
-    const who = { none: 'The army has no lab yet', lab: `In the army camp's field lab (${d.lab} virologists)`, fled: `The camp fell. ${d.fled.length} researcher${d.fled.length === 1 ? '' : 's'} hiding with survivors: ${d.fled.join(', ')}`, lost: 'No researchers left' }[d.research];
-    const vx = d.vac;
-    const vtitle = !vx.on ? 'Vaccine' : d.goal === 'booster' ? 'Update' : 'Vaccine';
-    const vstate = !vx.on ? who : vx.eff > 0.5 ? `Out: the vaccinated cannot be infected. ${d.research === 'lost' ? '' : who}` : d.goal === 'booster' ? `The virus got past it. Working on an update: ${who}` : 'The virus got past it, and nobody can update it any more';
-    const shift = vx.on && !d.result ? `<button class="v-seed v-shift" data-shift ${d.canShift ? '' : 'disabled'}>${vx.eff > 0.5 ? `Antigenic shift: get past the vaccine · ${d.shiftCost} points` : 'The vaccine does not protect right now'}</button>` : '';
     const num = (n) => (n < 1 ? '0' : n < 1000 ? Math.round(n) + '' : n < 1e6 ? (n / 1e3).toFixed(n < 1e4 ? 1 : 0) + 'k' : (n / 1e6).toFixed(1) + 'M');
-    const lv = d.living, total = 38500000 + 262000 + 1200, left = (lv.city + lv.out) / total;
+    const who = { none: 'The army has no lab yet.', lab: `Researched in the army camp's field lab by ${d.lab} virologists.`, fled: `The camp fell. ${d.fled.length} researcher${d.fled.length === 1 ? '' : 's'} carry on in hiding: ${d.fled.join(', ')}.`, lost: 'No researchers are left.' }[d.research];
+    const vx = d.vac;
+    // ---- the next step, and what it means
+    const step = VSTEPS.find((s) => !this.vdone.has(s.id));
+    const tip = this.virusTip(d);
+    const goal = d.result ? `<div class="vc-result ${d.result}"><b>${d.result === 'win' ? 'The virus has won.' : 'The virus has been beaten.'}</b> ${d.reason}</div>`
+      : `<div class="vc-goal">${step ? `<div class="vc-step"><small>Next step · ${this.vdone.size + 1} of ${VSTEPS.length}</small><p>${step.text}</p>${step.goal > 1 ? `<div class="mbar"><span style="width:${Math.min(100, (step.get(this.g) / step.goal) * 100)}%"></span></div>` : ''}</div>` : ''}
+        ${tip ? `<p class="vc-tip"><i>${ICONS.target}</i><span>${tip}</span></p>` : ''}</div>`;
+    // ---- evolve
+    const can = TRAITS.filter((t) => V.canBuy(t)).length;
+    const evolve = `<button class="vc-evolve ${can ? 'hot' : ''}" data-evo><i>${ICONS.dna}</i><span><b>Evolve</b><small>${can ? `${can} mutation${can === 1 ? '' : 's'} you can afford` : d.result ? 'see what the virus became' : 'more points come with every infection'}</small></span><em><b>${d.points}</b>point${d.points === 1 ? '' : 's'}</em></button>`;
+    // ---- the race
+    const vPct = Math.round((vx.on && !d.goal ? 1 : d.progress) * 100);
+    const vWord = !vx.on ? (d.research === 'none' ? 'not started' : vPct + '% ready') : vx.eff > 0.5 ? 'protecting people' : d.goal === 'booster' ? `update ${Math.round(d.progress * 100)}%` : 'beaten';
+    const vLine = !vx.on ? who : vx.eff > 0.5 ? 'The vaccinated cannot be infected, only killed. An antigenic shift gets the virus past it.' : d.goal === 'booster' ? `The virus got past it. They are working on an update. ${who}` : 'The virus got past it for good.';
+    const total = 38500000 + 262000 + 1200, lv = V.zero ? d.living : { city: V.cityLiving(), out: O ? O.living() : 0 }, left = (lv.city + lv.out) / total;
+    const bars = `<div class="vc-bar vac ${vx.on && vx.eff > 0.5 ? 'bad' : ''}"><div><i>${ICONS.syringe}</i><b>Vaccine</b><em>${vWord}</em></div><span><s style="width:${vPct}%"></s></span><p>${vLine}</p></div>
+      <div class="vc-bar hum"><div><i>${ICONS.people}</i><b>People alive</b><em>${num(lv.city + lv.out)}</em></div><span><s style="width:${Math.max(0, Math.min(100, left * 100))}%"></s></span><p>${lv.city.toLocaleString('en')} in the region, ${num(lv.out)} beyond it.${d.stand ? ' Last stand: nothing reaches the city any more.' : ''}</p></div>`;
+    // ---- what the points can do besides mutations
+    const act = (key, icon, title, txt, cost, ok) => `<button class="vc-act" ${key} ${ok ? '' : 'disabled'}><i>${ICONS[icon]}</i><span><b>${title}</b><small>${txt}</small></span><em>${cost}</em></button>`;
+    const acts = [];
+    if (!d.result && V.started) acts.push(act('data-seed', 'plus', 'New carrier', 'Release another infected person on any street.', V.seedCost ? V.seedCost + ' pts' : 'free', d.points >= V.seedCost));
+    if (!d.result && vx.on) acts.push(act('data-shift', 'shield', 'Antigenic shift', vx.eff > 0.5 ? 'Get past the vaccine until they update it.' : 'The vaccine does not protect right now.', d.shiftCost + ' pts', d.canShift));
+    if (!d.result && d.hordeOk) acts.push(act('data-horde', 'zombie', 'Call a horde', `Draw ${d.hordeSize} of the dead in from the county towards the survivors.`, d.hordeCost + ' pts', d.canHorde));
     const stall = d.stall > 480 * 0.5 && !d.result ? `<p class="v-stall">No new infection for ${Math.floor(d.stall / 20)} hours. After 36 the outbreak has burnt out and the run is over.</p>` : '';
-    const head = d.result ? `<p class="v-result ${d.result}">${d.result === 'win' ? 'The virus has won.' : 'The virus has been beaten.'} ${d.reason}</p>` : '';
-    const tab = this.vTab || TREES[0];
-    const short = { 'Beyond the cordon': 'Beyond', 'Special infected': 'Specials' };
-    const tabs = `<div class="v-tabs">${TREES.map((t) => {
-      const n = TRAITS.filter((q) => q.tree === t && V.canBuy(q)).length;
-      return `<button data-tab="${t}" class="${t === tab ? 'on' : ''}">${short[t] || t}${n ? `<i>${n}</i>` : ''}</button>`;
-    }).join('')}</div>`;
-    const list = TRAITS.filter((t) => t.tree === tab);
-    const tr = `${tabs}<div class="v-traits">${list.map((t) => {
-      const own = d.owned.has(t.id), lock = V.locked(t), need = V.needs(t), can = V.canBuy(t), c = V.cost(t);
-      const sp = t.spec ? `<s style="background:rgb(${SPECIALS[t.spec].glow.map((v) => Math.round(60 + v * 195)).join(',')})"></s>` : '';
-      const why = lock ? 'Unlock in the strain lab: ' + PERKS.find((p) => p.id === t.lock).name : need;
-      return `<button class="v-trait ${own ? 'own' : can ? 'can' : ''} ${lock || need ? 'locked' : ''} ${t.spec ? 'spec' : ''}" ${can ? `data-buy="${t.id}"` : 'disabled'} title="${t.desc}">
-        <b>${sp}${t.name}</b><em>${own ? '✓' : lock ? '🔒' : c}</em><small>${why || t.desc}</small></button>`;
-    }).join('')}</div>`;
+    // ---- for those who want the numbers
     const specs = d.specials.map((n, k) => (n ? `${n} ${SPECIALS[k].name}${n > 1 ? 's' : ''}` : '')).filter(Boolean).join(', ');
-    this.vp.innerHTML = `<div class="gp-head"><b>The virus</b><button class="gp-x" title="Close (Esc)">×</button></div>
-      <small>Spread only by saliva and blood: bites, scratches, blood in a cut</small>${head}
-      <div class="v-points"><b>${d.points}</b><span>mutation point${d.points === 1 ? '' : 's'}</span><em>${d.infections} infected · ${d.earned} earned</em></div>
-      ${d.result ? '' : V.started ? `<button class="v-seed" data-seed ${d.points >= V.seedCost ? '' : 'disabled'}>Release a new carrier elsewhere · ${V.seedCost ? V.seedCost + ' points' : `free (${V.freeSeeds} left)`}</button>` : '<p class="gp-note v-ready">A carrier is ready: click a street to release them.</p>'}
-      ${stall}
-      <div class="gp-mood v"><span>${vtitle}</span><i><b style="width:${Math.round((vx.on && !d.goal ? 1 : d.progress) * 100)}%"></b></i><em>${vx.on && !d.goal ? (vx.eff > 0.5 ? 'out' : 'beaten') : Math.round(d.progress * 100) + '%'}</em></div>
-      <p class="gp-note">${vstate}</p>${shift}
-      ${!d.result && d.hordeOk ? `<button class="v-seed v-horde" data-horde ${d.canHorde ? '' : 'disabled'}>Draw ${d.hordeSize} of the dead in from the county · ${d.hordeCost} points</button>` : ''}
-      <div class="gp-mood o"><span>Humanity</span><i><b style="width:${Math.max(0, Math.min(100, left * 100))}%"></b></i><em>${num(lv.city + lv.out)} left</em></div>
-      <p class="gp-note">The virus wins when no one is left: ${lv.city} in the region, ${num(lv.out)} beyond it.${d.floor > 0 ? ` A few always hold out somewhere: without Nowhere to hide (strain lab) the virus cannot finish them.` : ''}</p>
-      <div class="gp-grid">${row('County infected', Math.round(d.county).toLocaleString('en'))}${row('Air strikes', d.strikes, d.bombing)}</div>
-      ${specs ? `<p class="gp-note">Special infected about: ${specs}</p>` : ''}
-      ${tr}
-      ${!d.result && V.zero ? `<button class="v-giveup" data-surrender>${this.vGiveUp && performance.now() - this.vGiveUp < 4000 ? 'Really end the run?' : 'End the run and bank its DNA'}</button>` : ''}
-      ${d.log.length ? `<h4>Recent</h4><ul class="gp-ev">${d.log.map((e) => `<li>${e.txt}</li>`).join('')}</ul>` : ''}`;
+    const more = this.vMore ? `<div class="vc-more">
+        <div class="gp-grid">${row('Infected here', d.infections.toLocaleString('en'))}${row('Points earned', d.earned)}${row('County infected', Math.round(d.county).toLocaleString('en'))}${row('Air strikes', d.strikes, d.bombing)}
+        ${row('Mutations', d.owned.size)}${row('Hordes called', V.hordes || 0)}</div>
+        ${specs ? `<p class="gp-note">Special infected about: ${specs}</p>` : ''}
+        ${d.floor > 0 ? '<p class="gp-note">A few always hold out somewhere: without Nowhere to hide (strain lab) the virus cannot finish them.</p>' : ''}
+        ${d.log.length ? `<h4>Recent</h4><ul class="gp-ev">${d.log.map((e) => `<li>${e.txt}</li>`).join('')}</ul>` : ''}
+        ${!d.result && V.zero ? `<button class="v-giveup" data-surrender>${this.vGiveUp && performance.now() - this.vGiveUp < 4000 ? 'Really end the run?' : 'End the run and bank its DNA'}</button>` : ''}</div>` : '';
+    this.vp.innerHTML = `<div class="gp-head"><b>Outbreak</b><button class="gp-x" title="Close (Esc)">×</button></div>
+      ${goal}${stall}${evolve}${bars}
+      ${acts.length ? `<div class="vc-acts">${acts.join('')}</div>` : ''}
+      <button class="vc-toggle" data-more>${this.vMore ? 'Fewer details' : 'More details'}</button>${more}`;
+  }
+  /** one plain sentence on what matters right now */
+  virusTip(d) {
+    const V = this.g.virus, O = this.g.outside, vx = d.vac;
+    if (!V.started) return 'Pick a busy street: the more people around, the faster it spreads.';
+    if (d.stall > 480 * 0.5) return 'Release a new carrier somewhere busy, or call a horde, before the outbreak burns out.';
+    if (d.infections < 10) return 'Every new infection earns a mutation point. Keep the time running and watch.';
+    if (V.bought === 0 && TRAITS.some((t) => V.canBuy(t))) return 'You have points to spend. Open Evolve and pick a first mutation.';
+    if (vx.on && vx.eff > 0.5) return 'The vaccine is out. Buy an antigenic shift so the virus can infect the vaccinated again.';
+    if (d.goal === 'vaccine' && d.progress > 0.5) return 'The vaccine is more than half done. Resistance mutations slow the lab down; overrunning the army camp stops it.';
+    if (O && O.cum < 1 && d.infections > 60) return 'Nobody infected has left the region yet. Beyond the cordon mutations help carriers slip out.';
+    if (d.floor > 0 && O && O.ar[1].Z > O.ar[1].N * 0.5) return 'A few people always hold out. Only Nowhere to hide, from the strain lab, can finish them: this run is about earning DNA.';
+    if (d.research === 'lab' && !vx.on) return 'The army is researching a vaccine. Spread as far as you can before it is ready.';
+    return '';
   }
   virusEnd(result, reason) {
     const V = this.g.virus, dna = V.banked || { parts: [], total: 0 };
@@ -357,6 +393,8 @@ export class UI {
       this.lab.onclick = (e) => {
         const p = e.target.closest('[data-perk]');
         if (p && this.g.meta.buy(p.dataset.perk)) { this.g.audio.ui(); this.renderLab(); return; }
+        const lt = e.target.closest('[data-ltab]');
+        if (lt) { this.labTab = lt.dataset.ltab; this.renderLab(); return; }
         if (e.target.closest('[data-run]')) { this.closeLab(); this.newRun(); return; }
         if (e.target.closest('[data-close]')) { this.closeLab(); return; }
         if (e.target.closest('[data-wipe]')) {
@@ -372,27 +410,57 @@ export class UI {
   renderLab() {
     if (!this.lab || !this.lab.classList.contains('show')) return;
     const M = this.g.meta, d = M.d;
-    const groups = {};
-    for (const p of PERKS) (groups[p.group] = groups[p.group] || []).push(p);
-    const perks = Object.entries(groups).map(([g, list]) => `<h4>${g}</h4><div class="l-perks">${list.map((p) => {
-      const l = M.lvl(p.id), c = M.nextCost(p), can = M.canBuy(p);
-      const shut = l < p.max && !M.open(p);
-      const pips = p.max > 1 ? `<span class="pips">${Array.from({ length: p.max }, (_, k) => `<i class="${k < l ? 'on' : ''}"></i>`).join('')}</span>` : '';
-      return `<button class="l-perk ${l >= p.max ? 'own' : can ? 'can' : ''}" ${can ? `data-perk="${p.id}"` : 'disabled'}>
-        <b>${p.name}${pips}</b><em>${l >= p.max ? '✓' : shut ? '🔒' : c + ' DNA'}</em><small>${shut ? `Opens once the archive has earned ${p.need} DNA in total (${d.total} so far). Then ${c} DNA.` : p.desc}</small></button>`;
-    }).join('')}</div>`).join('');
-    const date = (t) => { const x = new Date(t); return x.toLocaleDateString('en', { month: 'short', day: 'numeric' }); };
+    const GROUPS = {
+      'Head start': { icon: 'play', blurb: 'Start every run stronger: more points, spare carriers, a second chance.' },
+      'Cheaper trees': { icon: 'money', blurb: 'Mutations of one branch cost less in every run.' },
+      'Deep genome': { icon: 'dna', blurb: 'Open the strongest mutations of each branch, and the one the virus needs to win.' },
+      'Innate mutations': { icon: 'zombie', blurb: 'The virus is born with these: no points needed in the run.' },
+      'Blueprints': { icon: 'star', blurb: 'New special infected you can evolve during a run.' },
+      'The army': { icon: 'shield', blurb: 'Make the army slower and weaker.' },
+      History: { icon: 'clock', blurb: 'What your earlier runs achieved.' },
+    };
+    const names = Object.keys(GROUPS).filter((g) => g === 'History' || PERKS.some((p) => p.group === g));
+    const tab = this.labTab && names.includes(this.labTab) ? this.labTab : names[0];
+    const nav = names.map((g) => {
+      const list = PERKS.filter((p) => p.group === g), can = list.filter((p) => M.canBuy(p)).length;
+      const own = list.reduce((n, p) => n + M.lvl(p.id), 0), all = list.reduce((n, p) => n + p.max, 0);
+      return `<button class="evo-tree ${g === tab ? 'on' : ''}" data-ltab="${g}" style="--c:#5f7f3a"><i>${ICONS[GROUPS[g].icon]}</i><span><b>${g}</b><small>${g === 'History' ? `${d.n} run${d.n === 1 ? '' : 's'}` : `${own} of ${all} bought`}</small></span>${can ? `<em>${can}</em>` : ''}</button>`;
+    }).join('');
+    // the next thing the archive opens
+    const shut = PERKS.filter((p) => !M.open(p)).sort((a, b) => a.need - b.need);
+    const next = shut[0];
+    const prog = next ? `<div class="l-next"><div><span>Archive: <b>${d.total}</b> DNA earned in all runs</span><span>next unlock at <b>${next.need}</b>: ${shut.filter((p) => p.need === next.need).map((p) => p.name).join(', ')}</span></div><i><s style="width:${Math.min(100, (d.total / next.need) * 100)}%"></s></i></div>`
+      : `<div class="l-next"><div><span>Archive: <b>${d.total}</b> DNA earned. Everything is open.</span></div></div>`;
+    const date = (t) => new Date(t).toLocaleDateString('en', { month: 'short', day: 'numeric' });
     const pc = (f) => (f <= 0 ? '0%' : f < 0.001 ? '<0.1%' : (f * 100).toFixed(f < 0.1 ? 1 : 0) + '%');
-    const runs = d.runs.length ? `<h4>Earlier runs</h4><table class="l-runs"><tr><th></th><th>Result</th><th>Days</th><th>Infected here</th><th>Country</th><th>DNA</th></tr>${d.runs.map((r) => `<tr class="${r.result}"><td>${date(r.t)}</td><td>${r.result === 'win' ? 'Won' : 'Beaten'}</td><td>${r.days}</td><td>${r.inf}</td><td>${pc(r.country)}</td><td>+${r.dna}</td></tr>`).join('')}</table>` : '<p class="l-note">No runs yet. Every run ends with DNA, win or lose: the further the virus gets, the more.</p>';
+    let body;
+    if (tab === 'History') {
+      body = d.runs.length ? `<table class="l-runs"><tr><th></th><th>Result</th><th>Days</th><th>Infected here</th><th>Country</th><th>DNA</th></tr>${d.runs.map((r) => `<tr class="${r.result}"><td>${date(r.t)}</td><td>${r.result === 'win' ? 'Won' : 'Beaten'}</td><td>${r.days}</td><td>${r.inf}</td><td>${pc(r.country)}</td><td>+${r.dna}</td></tr>`).join('')}</table>`
+        : '<p class="l-note">No runs yet. Every run ends with DNA, win or lose: the further the virus gets, the more.</p>';
+    } else {
+      body = `<div class="l-perks">${PERKS.filter((p) => p.group === tab).map((p) => {
+        const l = M.lvl(p.id), c = M.nextCost(p), can = M.canBuy(p), max = l >= p.max, open = M.open(p);
+        const pips = p.max > 1 ? `<span class="pips">${Array.from({ length: p.max }, (_, k) => `<i class="${k < l ? 'on' : ''}"></i>`).join('')}</span>` : '';
+        const foot = max ? `<span class="l-own">${ICONS.check} ${p.max > 1 ? 'All levels' : 'Owned'}</span>`
+          : !open ? `<span class="l-shut">${ICONS.lock} Opens at ${p.need} DNA earned <i><s style="width:${Math.min(100, (d.total / p.need) * 100)}%"></s></i></span>`
+            : `<button class="l-buy ${can ? 'can' : ''}" ${can ? `data-perk="${p.id}"` : 'disabled'}>${can ? `Buy${p.max > 1 ? ` level ${l + 1}` : ''} · ${c} DNA` : `${c} DNA · ${c - d.dna} more needed`}</button>`;
+        return `<div class="l-perk ${max ? 'own' : !open ? 'shut' : can ? 'can' : ''}"><b>${p.name}${pips}</b><p>${p.desc}</p>${foot}</div>`;
+      }).join('')}</div>`;
+    }
     const where = { account: 'Saved to your account', browser: 'Saved in this browser', memory: 'Not saved: this browser blocks storage' }[M.where];
     const inRun = this.g.virus.on && !this.g.virus.result && this.g.started;
+    const how = d.n ? '' : `<ol class="l-how"><li><i>${ICONS.play}</i><b>Play a run</b><span>Infect the city and beyond. You will lose the first runs: that is expected.</span></li>
+      <li><i>${ICONS.dna}</i><b>Earn DNA</b><span>Every run pays DNA, win or lose. The further the virus gets, the more.</span></li>
+      <li><i>${ICONS.flask}</i><b>Buy perks here</b><span>They last for every later run. Strong ones open as your archive grows.</span></li></ol>`;
     this.lab.innerHTML = `<div class="l-card">
-      <div class="l-head"><div><h2>Strain lab</h2><p>What the virus learned in earlier runs. Perks hold for every run after you buy them. The stronger ones open up as the archive grows.</p></div>
-        <div class="l-dna"><b>${d.dna}</b><span>DNA</span><small>${d.total} earned · ${d.n} run${d.n === 1 ? '' : 's'} · ${d.wins} won</small></div></div>
-      <div class="l-body">${perks}${runs}</div>
+      <header class="evo-head"><div class="evo-title"><i>${ICONS.flask}</i><div><h2>Strain lab</h2><p>Permanent upgrades for the virus, bought with DNA from earlier runs.</p></div></div>
+        <div class="evo-pts"><b>${d.dna}</b><span>DNA to spend</span><small>${d.n} run${d.n === 1 ? '' : 's'} · ${d.wins} won</small></div></header>
+      ${how}${prog}
+      <div class="l-main"><nav class="evo-side">${nav}</nav>
+        <section class="l-body"><p class="evo-blurb">${GROUPS[tab].blurb}</p>${body}</section></div>
       <div class="l-foot"><small>${where}</small><button class="l-wipe" data-wipe>${this.wipeT && performance.now() - this.wipeT < 4000 ? 'Really wipe?' : 'Wipe archive'}</button>
         ${inRun ? '<button class="l-back" data-close>Back to the run</button>' : this.g.started ? '<button class="l-back" data-close>Keep watching</button>' : '<button class="l-back" data-close>Back</button>'}
-        <button class="l-run" data-run>${inRun ? 'Abandon and start a new run' : 'Start a run'}</button></div></div>`;
+        <button class="l-run" data-run>${inRun ? 'Abandon and start a new run' : 'Start a run'} ${ICONS.arrow}</button></div></div>`;
   }
   /** a fresh run as the virus, with the archive's perks */
   newRun() {
@@ -402,7 +470,7 @@ export class UI {
     G.rebuild(); G.virus.enable(true);
     document.body.classList.add('virus-mode'); document.body.classList.remove('v-started');
     this.s.vp.parentNode.style.display = '';
-    this.selectTool('zombie'); this.closeVirus();
+    this.selectTool('zombie'); this.vdone.clear(); this.evo.close(); this.openVirus();
     this.toast('A new run: click a street to release patient zero.', 'warn');
   }
 
@@ -618,6 +686,12 @@ export class UI {
       this.s.vp.textContent = d.points;
       this.s.vx.textContent = d.result ? (d.result === 'win' ? 'won' : 'beaten') : d.vac.on && d.vac.eff > 0.5 ? 'vaccine out' : d.goal ? `${d.goal === 'booster' ? 'update' : 'vaccine'} ${Math.round(d.progress * 100)}%` : 'spreading';
       this.s.vp.parentNode.classList.toggle('alarm', d.progress > 0.6 || (d.vac.on && d.vac.eff > 0.5) || d.stall > 480 * 0.5);
+      for (const st of VSTEPS) if (!this.vdone.has(st.id) && st.get(g) >= st.goal) {
+        this.vdone.add(st.id);
+        if (st.id !== 'zero' && st.id !== 'all') { this.toast(`Step done: ${st.text}`, 'ok'); g.audio.tone(660, 0.15, 'triangle', 0.1, 1.5); }
+      }
+      const can = d.result ? 0 : TRAITS.reduce((n, t) => n + (V.canBuy(t) ? 1 : 0), 0);
+      if (can !== this.evoCan) { this.evoCan = can; const b = this.evoBtn.querySelector('.evo-badge'); b.textContent = can; b.classList.toggle('hidden', !can); this.evoBtn.classList.toggle('hot', can > 0); }
       if (!this.vp.classList.contains('hidden') && (this.vT = (this.vT || 0) + 1) % 3 === 0 && !this.vp.matches(':hover')) this.renderVirus();
     }
     this.s.bld.textContent = bs.list.filter((b) => !b.collapsed).length;
