@@ -140,6 +140,8 @@ export class Virus {
     this.vac = { on: false, eff: 1, rounds: 0, shifts: 0, since: 0 }; this.lastInfT = 0; this.outPts = 0; this.lastCum = 0; this.hordes = 0; this.standT = 0; this.living = { city: 0, out: 0 };
     this.milestone = 0; this.log = []; this.retried = false; this.seeds = 0; this.dormantT = 0; this.bought = 0;
     this.evT = 0; this.evSeen = []; this.event = null; this.boosts = []; this.evQueue = [];
+    // the run's story, for the recap at the end: a curve and the moments on it
+    this.hist = []; this.marks = []; this.histT = 0; this.seen = {};
   }
 
   /** start a game as the virus */
@@ -189,6 +191,7 @@ export class Virus {
     if (o.do) o.do(this, this.game);
     if (o.next) this.evQueue.push({ id: o.next[0], at: this.t + o.next[1] * DAY });
     this.note(`${e.title}: ${o.label}`);
+    this.mark('event', `${e.title}: ${o.label}`);
     this.event = null;
     return true;
   }
@@ -242,6 +245,7 @@ export class Virus {
     }
     this.reboost();
     this.note(`${what}: ${t.name}`);
+    this.mark('mut', t.name);
   }
   get seedCost() { return this.freeSeeds > 0 ? 0 : Math.max(2, 6 + this.seeds * 3 - (this.perk('cheapseed') ? 3 : 0)); }
   /** spend points on a new carrier somewhere else in the region */
@@ -393,7 +397,35 @@ export class Virus {
     this.outsidePoints();
     this.airstrikes(step);
     this.outsideMilestones();
+    this.chronicle();
     this.judge();
+  }
+
+  // ------------------------------------------------------------------ the run's story
+  /** everyone the strain has reached so far, here and beyond the cordon */
+  reach() { const O = this.game.outside; return this.infections + (O ? Math.round(O.cum) : 0); }
+  mark(kind, txt) { if (this.zero) this.marks.push({ t: this.t, kind, txt }); }
+  chronicle() {
+    if (!this.zero) return;
+    const O = this.game.outside, R = this.res, S = this.seen;
+    if (this.t >= this.histT) {
+      this.histT = this.t + DAY / 8;
+      this.hist.push([+(this.t / DAY).toFixed(3), this.reach()]);
+      // a long run keeps every other point of its first half
+      if (this.hist.length > 600) this.hist = this.hist.filter((p, i) => i >= 300 || i % 2 === 0);
+    }
+    const once = (k, ok, txt, kind = 'key') => { if (!S[k] && ok) { S[k] = 1; this.mark(kind, txt); } };
+    once('zero', true, 'Patient zero is loose');
+    once('i100', this.infections >= 100, '100 infected in the city');
+    once('i1000', this.infections >= 1000, '1,000 infected in the city');
+    once('out', O && O.cum >= 1, 'First case beyond the cordon');
+    once('nat', O && O.ar[1].t0 >= 0, 'First cases in the rest of the country');
+    once('n1e5', O && O.In >= 1e5, '100,000 infected in the country');
+    once('lab', R.state !== 'none', 'The army opens its vaccine lab', 'bad');
+    once('fled', R.state === 'fled' || R.state === 'lost', 'The army camp is overrun');
+    once('lost', R.state === 'lost', 'The last researcher is gone');
+    once('vac', this.vac.on, 'Vaccination begins', 'bad');
+    if ((S.shift || 0) < this.vac.shifts) { S.shift = this.vac.shifts; this.mark('key', 'The strain shifts past the vaccine'); }
   }
 
   research(step) {
@@ -709,7 +741,11 @@ export class Virus {
     const G = this.game;
     const d = this.dna(result), O = G.outside;
     this.banked = d;
-    if (this.meta) this.meta.record({ result, days: +(this.t / DAY).toFixed(1), inf: this.infections, country: O ? O.In / N_NATION : 0, dna: d.total });
+    this.hist.push([+(this.t / DAY).toFixed(3), this.reach()]);
+    this.mark(result === 'win' ? 'key' : 'bad', result === 'win' ? 'Extinction' : 'The outbreak is beaten');
+    // the record to beat, as it stood before this run
+    this.prevBest = this.meta && this.meta.d.bestRun ? this.meta.d.bestRun : null;
+    if (this.meta) this.meta.record({ result, days: +(this.t / DAY).toFixed(1), inf: this.infections, country: O ? O.In / N_NATION : 0, dna: d.total, reach: this.reach(), curve: this.hist });
     G.ui.radio('news', reason, true, result === 'win' ? 'boom' : 'ok');
     G.ui.virusEnd && G.ui.virusEnd(result, reason);
   }

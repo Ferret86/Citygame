@@ -147,7 +147,7 @@ export class Evolve {
               : `<button class="evo-go can" data-evolve><span>Evolve</span><code>${c} pts</code></button>`;
     const spec = t.spec ? `<p class="evo-spec">About one in thirty of the newly turned becomes a ${t.name}.${d.specials[t.spec] ? ` ${d.specials[t.spec]} about right now.` : ''}</p>` : '';
     const idx = L.list.indexOf(t) + 1;
-    this.card.innerHTML = `
+    const html = `
       <header class="evo-head">
         <div class="evo-title"><i class="bio-mark">${ICONS.bio}</i><div><small>Strain · generation ${M.d.n + 1}</small><h2>Evolution</h2></div></div>
         <p class="evo-paused"><span></span>Simulation paused</p>
@@ -172,6 +172,9 @@ export class Evolve {
           ${btn}
         </aside>
       </div>`;
+    // only touch the page when something changed: a rebuilt node under a pressed mouse loses the click
+    if (html === this.html) return;
+    this.html = html; this.card.innerHTML = html;
     const s = this.card.querySelector('.evo-node.sel');
     if (s && this.scrollTo !== this.sel) { this.scrollTo = this.sel; s.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
   }

@@ -163,6 +163,8 @@ export class SaveGame {
     const P = G.buildings.pieces, st = new Uint8Array(P.length), dm = new Uint8Array(P.length);
     P.forEach((p, i) => { st[i] = p.state; dm[i] = Math.round(p.dmg * 255); });
     data.world.pieces = { st: packTA(st), dm: packTA(dm) };
+    const pix = new Map(P.map((p, i) => [p, i]));
+    data.world.burn = G.fire.pieces.filter((p) => p.fire).map((p) => [pix.get(p), p.fire]);
     data.world.props = {};
     for (const [k, t] of Object.entries(G.props.types)) data.world.props[k] = b64(Uint8Array.from(t.list, (p) => (p.alive ? 1 : 0)));
     data.world.structs = b64(Uint8Array.from(G.structs.pieces, (p) => (p.alive ? 1 : 0) | (Math.min(127, Math.round((p.burnt || 0) * 127)) << 1)));
@@ -244,6 +246,9 @@ export class SaveGame {
       p.state = st[i]; if (dm[i]) B.setDamage(p, dm[i] / 255);
       if (p.state !== 0) B.hidePiece(p);
     });
+    for (const b of B.list) b.fireN = 0;
+    if (W.burn) for (const [i, f] of W.burn) { const p = B.pieces[i]; if (p && f) { p.fire = f; p.b.fireN++; } }
+    if (G.fire) G.fire.pieces = G.fire.pieces.filter((p) => p.fire && typeof p.fire === 'object');
     for (const b of B.list) { b.intact = b.pieces.reduce((n, p) => n + (p.state === 0 ? 1 : 0), 0); b.dirty = false; b.inQueue = false; }
     B.stats.destroyed = B.pieces.reduce((n, p) => n + (p.state !== 0 ? 1 : 0), 0);
     B.markAttrs && B.markAttrs();

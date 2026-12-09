@@ -296,7 +296,7 @@ export class UI {
     this.evo.close(); if (this.smap) this.smap.close();
     const opts = V.eventOpts();
     const card = this.el(`<div class="v-event bio"><div class="ve-card bio-frame">
-      <div class="ve-top"><i class="ve-art">${GLYPH[e.glyph] || ICONS.bio}</i><div><small>Incident · day ${Math.floor(V.t / 480) + 1} · simulation paused</small><h2>${e.title}</h2></div></div>
+      <div class="ve-top"><i class="ve-art">${GLYPH[e.glyph] || ICONS.bio}</i><div><small>${e.follow ? "Consequence" : e.rare ? "Rare incident" : "Incident"} · day ${Math.floor(V.t / 480) + 1} · simulation paused</small><h2>${e.title}</h2></div></div>
       <p class="ve-text">${e.text}</p>
       <div class="ve-opts">${opts.map((o, i) => `<button class="ve-opt" data-opt="${i}" ${o.need && V.points < o.need ? 'disabled' : ''}><span><b>${o.label}</b><small>${o.eff}</small></span>${o.need ? `<em>${o.need} pts</em>` : o.pts > 0 ? `<em class="gain">+${o.pts}</em>` : ''}</button>`).join('')}</div>
       <p class="ve-foot">You have ${V.points} point${V.points === 1 ? '' : 's'}. Unanswered, the last choice is taken.</p></div></div>`);
@@ -421,10 +421,12 @@ export class UI {
         ${d.floor > 0 ? '<p class="gp-note">A few always hold out somewhere: without Nowhere to hide (strain lab) the virus cannot finish them.</p>' : ''}
         ${d.log.length ? `<h4>Recent</h4><ul class="gp-ev">${d.log.map((e) => `<li>${e.txt}</li>`).join('')}</ul>` : ''}
         ${!d.result && V.zero ? `<button class="v-giveup" data-surrender>${this.vGiveUp && performance.now() - this.vGiveUp < 10000 ? 'Really end the run?' : 'End the run and bank its DNA'}</button>` : ''}</div>` : '';
-    this.vp.innerHTML = `<div class="gp-head"><b>Outbreak</b><button class="gp-x" title="Close (Esc)">×</button></div>
+    const vhtml = `<div class="gp-head"><b>Outbreak</b><button class="gp-x" title="Close (Esc)">×</button></div>
       ${goal}${quiet}${stall}${evolve}${bars}
       ${acts.length ? `<div class="vc-acts">${acts.join('')}</div>` : ''}
       <button class="vc-toggle" data-more>${this.vMore ? 'Fewer details' : 'More details'}</button>${more}`;
+    // unchanged numbers leave the card alone, so a button under the pointer stays the same button
+    if (vhtml !== this.vhtml) { this.vhtml = vhtml; this.vp.innerHTML = vhtml; }
   }
   /** one plain sentence on what matters right now */
   virusTip(d) {
