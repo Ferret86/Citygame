@@ -2,6 +2,7 @@ import { TRAITS, TREES, SPECIALS } from '../sim/virus.js';
 import { PERKS } from '../sim/meta.js';
 import { ICONS } from './icons.js';
 import { Evolve } from './evolve.js';
+import { SpreadMap, MAP_GLYPH } from './spreadmap.js';
 import { GLYPH } from './glyphs.js';
 import { TOOLS } from '../game.js';
 
@@ -185,6 +186,7 @@ export class UI {
     this.vp.onclick = (e) => {
       if (e.target.closest('.gp-x')) { this.closeVirus(); return; }
       if (e.target.closest('[data-evo]')) { this.evo.open(); return; }
+      if (e.target.closest('[data-map]')) { this.toggleMap(); return; }
       if (e.target.closest('[data-more]')) { this.vMore = !this.vMore; this.renderVirus(); return; }
       if (e.target.closest('[data-surrender]')) {
         if (this.vGiveUp && performance.now() - this.vGiveUp < 4000) { this.vGiveUp = 0; this.g.virus.surrender(); }
@@ -284,6 +286,7 @@ export class UI {
     this.setSpeed(1); this.openVirus();
     this.toast(`Run resumed: day ${Math.floor(V.t / 480) + 1}.`, 'ok');
   }
+  toggleMap() { if (!this.smap) this.smap = new SpreadMap(this); this.smap.toggle(); }
   toggleEvolve() { if (this.evo.isOpen) this.evo.close(); else if (this.g.virus.on) this.evo.open(); }
   showHelp(on) { this.helpEl.classList.toggle('show', on); if (!on) setTimeout(() => this.helpEl.classList.remove('both'), 300); }
   toggleSettings() { this.settings.classList.toggle('hidden'); this.hourSlider.value = this.g.env.hour; }
@@ -371,7 +374,8 @@ export class UI {
     const vLine = !vx.on ? who : vx.eff > 0.5 ? 'The vaccinated cannot be infected, only killed. An antigenic shift gets the virus past it.' : d.goal === 'booster' ? `The virus got past it. They are working on an update. ${who}` : 'The virus got past it for good.';
     const total = 38500000 + 262000 + 1200, lv = V.zero ? d.living : { city: V.cityLiving(), out: O ? O.living() : 0 }, left = (lv.city + lv.out) / total;
     const bars = `<div class="vc-bar vac ${vx.on && vx.eff > 0.5 ? 'bad' : ''}"><div><i>${ICONS.syringe}</i><b>Vaccine</b><em>${vWord}</em></div><span><s style="width:${vPct}%"></s></span><p>${vLine}</p></div>
-      <div class="vc-bar hum"><div><i>${ICONS.people}</i><b>People alive</b><em>${num(lv.city + lv.out)}</em></div><span><s style="width:${Math.max(0, Math.min(100, left * 100))}%"></s></span><p>${lv.city.toLocaleString('en')} in the region, ${num(lv.out)} beyond it.${d.stand ? ' Last stand: nothing reaches the city any more.' : ''}</p></div>`;
+      <div class="vc-bar hum"><div><i>${ICONS.people}</i><b>People alive</b><em>${num(lv.city + lv.out)}</em></div><span><s style="width:${Math.max(0, Math.min(100, left * 100))}%"></s></span><p>${lv.city.toLocaleString('en')} in the region, ${num(lv.out)} beyond it.${d.stand ? ' Last stand: nothing reaches the city any more.' : ''}</p></div>
+      <button class="vc-map" data-map><i>${MAP_GLYPH}</i><span><b>Spread map</b><small>${O && O.ar[1].t0 >= 0 ? 'the country is infected' : O && O.ar[0].t0 >= 0 ? 'the county is infected' : 'county and country, live'}</small></span><kbd>M</kbd></button>`;
     // ---- what the points can do besides mutations
     const act = (key, icon, title, txt, cost, ok) => `<button class="vc-act" ${key} ${ok ? '' : 'disabled'}><i>${GLYPH[icon]}</i><span><b>${title}</b><small>${txt}</small></span><em>${cost}</em></button>`;
     const acts = [];
@@ -733,6 +737,7 @@ export class UI {
       const can = d.result ? 0 : TRAITS.reduce((n, t) => n + (V.canBuy(t) ? 1 : 0), 0);
       const lk = !V.researchOpen(); if (lk !== this.evoLk) { this.evoLk = lk; this.evoBtn.classList.toggle('locked', lk); this.evoBtn.querySelector('.ico').innerHTML = lk ? ICONS.lock : ICONS.dna; }
       if (can !== this.evoCan) { this.evoCan = can; const b = this.evoBtn.querySelector('.evo-badge'); b.textContent = can; b.classList.toggle('hidden', !can); this.evoBtn.classList.toggle('hot', can > 0); }
+      if (this.smap && this.smap.isOpen && (this.smT = (this.smT || 0) + 1) % 4 === 0) this.smap.render();
       if (!this.vp.classList.contains('hidden') && (this.vT = (this.vT || 0) + 1) % 3 === 0 && !this.vp.matches(':hover')) this.renderVirus();
     }
     this.s.bld.textContent = bs.list.filter((b) => !b.collapsed).length;

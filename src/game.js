@@ -646,6 +646,7 @@ export class Game {
     addEventListener('keydown', (e) => {
       if (e.repeat) return;
       if (e.code === 'KeyV' && this.virus.on && this.started) { this.ui.toggleEvolve(); return; }
+      if (e.code === 'KeyM' && this.virus.on && this.started && !this.ui.evo.isOpen) { this.ui.toggleMap(); return; }
       if (this.ui.evo && this.ui.evo.isOpen) return;
       let n = parseInt(e.key, 10);
       if (n === 0) n = 10;
