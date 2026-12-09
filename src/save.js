@@ -28,7 +28,13 @@ const STATIC = {
   sg: new Set(['pieces', 'members', 'spans', 'id']),
 };
 
-const isThree = (v) => v.isObject3D || v.isMaterial || v.isBufferGeometry || v.isTexture || v.isBufferAttribute || v.isInterleavedBufferAttribute || v.isInterleavedBuffer || v.isRenderTarget || v.isCamera || v.isLight;
+// three.js objects are never written: they belong to the live scene (raycasters, rays, planes,
+// clocks, as well as meshes and materials). Small value types are written by value instead.
+// Matched by prototype, not by name: names are minified in a build.
+const VALUE = new Set([THREE.Vector2, THREE.Vector3, THREE.Vector4, THREE.Color, THREE.Quaternion, THREE.Matrix3, THREE.Matrix4, THREE.Box3].map((C) => C.prototype));
+const THREE_PROTOS = new Set(Object.values(THREE).filter((C) => typeof C === 'function' && C.prototype && !VALUE.has(C.prototype)).map((C) => C.prototype));
+const isThree = (v) => v.isObject3D || v.isMaterial || v.isBufferGeometry || v.isTexture || v.isBufferAttribute || v.isInterleavedBufferAttribute || v.isInterleavedBuffer || v.isRenderTarget || v.isCamera || v.isLight
+  || THREE_PROTOS.has(Object.getPrototypeOf(v));
 const SKIP = Symbol('skip');
 
 function b64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
@@ -76,6 +82,8 @@ const TA = { Float32Array, Float64Array, Int8Array, Int16Array, Int32Array, Uint
 export class SaveGame {
   constructor(game) { this.game = game; }
 
+  /** class names as this build of the game spells them: a save from another build cannot be read */
+  fingerprint() { const G = this.game; return ROOTS.map((k) => (G[k] && G[k].constructor ? G[k].constructor.name : '-')).join(',') + '|' + VERSION; }
   /** every object that exists in a fresh game and is referred to by name or index */
   registry() {
     const G = this.game, reg = new Map(), add = (o, tag) => { if (o && typeof o === 'object' && !reg.has(o)) reg.set(o, tag); };
@@ -141,7 +149,7 @@ export class SaveGame {
       }
       return o;
     };
-    const data = { v: VERSION, t: Date.now(), roots: {}, world: {}, reg: {} };
+    const data = { v: VERSION, fp: this.fingerprint(), t: Date.now(), roots: {}, world: {}, reg: {} };
     for (const k of ROOTS) if (G[k]) data.roots[k] = enc(G[k], { skip: new Set(SKIPKEYS[k] || []) });
     // the ground: walls and fences the army put up, rubble piled in the streets; only what differs
     data.world.solid = G.terrain ? diff(G.terrain.solid, G.military.solid0) : null;
@@ -168,7 +176,7 @@ export class SaveGame {
   // ------------------------------------------------------------ reading
   restore(data) {
     const G = this.game;
-    if (!data || data.v !== VERSION) throw new Error('save from another version');
+    if (!data || data.v !== VERSION || data.fp !== this.fingerprint()) throw new Error('save from another version');
     G.rebuild(true);
     const M0 = G.military;
     const reg = this.registry(), byTag = new Map([...reg].map(([o, t]) => [t, o]));
@@ -299,7 +307,14 @@ export class SaveGame {
   }
 
   /** the run in progress, for the title screen: day, infections, when */
-  async info() { try { return (await this.get('meta')) || null; } catch { return null; } }
+  async info() {
+    try {
+      const m = await this.get('meta');
+      // a run saved by another version of the game cannot be read back: drop it rather than offer it
+      if (m && m.fp !== this.fingerprint()) { await this.clear(); return null; }
+      return m || null;
+    } catch { return null; }
+  }
   async save() {
     const G = this.game, V = G.virus;
     if (!V.on || V.result || !G.started || this.busy) return false;
@@ -308,7 +323,7 @@ export class SaveGame {
       const data = this.snapshot();
       const blob = await this.pack(data);
       await this.put('run', blob);
-      await this.put('meta', { t: Date.now(), day: Math.floor(V.t / 480) + 1, inf: V.infections, gen: G.meta.d.n + 1, size: blob.length || blob.byteLength });
+      await this.put('meta', { t: Date.now(), day: Math.floor(V.t / 480) + 1, inf: V.infections, gen: G.meta.d.n + 1, fp: this.fingerprint(), size: blob.length || blob.byteLength });
       return true;
     } catch (e) { console.warn('save failed', e); return false; } finally { this.busy = false; }
   }
