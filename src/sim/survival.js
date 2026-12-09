@@ -457,14 +457,14 @@ export class Survival {
         if (atDoor > 0 && rand() < step * 0.07 * Math.min(1, res / 3) * Math.min(2, atDoor)) {
           // close work through a gap in the boards: sometimes a hand gets grabbed
           if (rand() < 0.12 * (1 + (g.virus ? g.virus.m.jaw : 0))) P.biteInside(b);
-          else { const z = P.nearestZombie(door.x, door.z, 3.2); if (z >= 0) { P.kill(z, 0, 0, 0); g.stats.melee++; if (g.virus) g.virus.splashIn(b); } }
+          else { const z = P.nearestZombie(door.x, door.z, 3.2); if (z >= 0 && P.hit(z)) { g.stats.melee++; if (g.virus) g.virus.splashIn(b); } }
         }
         // guns only when it's really bad: a horde outside, or the barricade is giving way
         // a bow first: an arrow through the window makes no noise
         const hu = g.society ? g.society.lvlB(b, 'hunter') : 0;
         if (hu && around > 0 && rand() < step * 0.25 * (0.5 + hu) * (night && !powered ? 0.5 : 1)) {
           const z = P.nearestZombie(door.x, door.z, 30);
-          if (z >= 0 && rand() < 0.5 + hu * 0.4) { P.kill(z, 0, 0, 0); g.stats.arrows = (g.stats.arrows || 0) + 1; }
+          if (z >= 0 && rand() < 0.5 + hu * 0.4 && P.hit(z)) { g.stats.arrows = (g.stats.arrows || 0) + 1; }
         }
         const bad = around >= (hu ? 10 : 6) || (atDoor > 0 && s.barricade < s.maxBar * 0.35);
         s.firing = bad && s.ammo > 0;

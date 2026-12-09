@@ -877,7 +877,7 @@ export class Groups {
     const c = seg.comp;
     seg.att = c.attT = this.time;
     if (seg.stage === 0) { seg.prog = Math.max(0, seg.prog - dt * 0.01); return; }
-    seg.hp -= dt * 1.1 * (this.game.virus ? this.game.virus.m.pound : 1);
+    seg.hp -= dt * 1.1 * (this.game.virus ? this.game.virus.m.pound : 1) * (this.P.spec[i] === 1 ? 4 : 1) * (this.P.buff[i] ? 1.5 : 1);
     if (rand() < dt * 0.08) this.P.makeNoise(-1, this.P.x[i], this.P.z[i], 24, true); // the racket draws more of them
     if (seg.hp < seg.maxHp * 0.5 && !seg.hurt) { seg.hurt = true; this.dirty = true; }
     if (seg.hp <= 0) this.breach(seg);
@@ -938,7 +938,7 @@ export class Groups {
       // quiet work first: a spear through the palisade, a crowbar over the junk
       // frightened people hang back from the wall and fire too early, and wide
       const reach = seg.stage >= 2 ? 0.5 : seg.stage === 1 ? 0.3 : 0.15, fear = g.mood.fear, nerve = 1.2 - fear * 0.6;
-      if (rand() < step * Math.min(0.6, res * 0.05) * reach * 2 * nerve) { P.kill(z, 0, 0, 0); G.stats.melee++; g.kills++; if (G.virus) G.virus.splashIn(g.home); continue; }
+      if (rand() < step * Math.min(0.6, res * 0.05) * reach * 2 * nerve) { if (P.hit(z)) { G.stats.melee++; g.kills++; if (G.virus) G.virus.splashIn(g.home); } continue; }
       // guns when the wall is about to go or there are too many
       if ((n >= (fear > 0.65 ? 2 : 5) || seg.hp < seg.maxHp * 0.35) && s.ammo > 0 && fired < 2) {
         const sk = Math.min(0.95, S.skill(b) + mk + (seg.stage >= 3 ? 0.15 : 0) + (towers ? 0.05 : 0)) * (1 - Math.max(0, fear - 0.5) * 0.6);

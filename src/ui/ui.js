@@ -1,4 +1,5 @@
-import { TRAITS } from '../sim/virus.js';
+import { TRAITS, TREES, SPECIALS } from '../sim/virus.js';
+import { PERKS } from '../sim/meta.js';
 import { ICONS } from './icons.js';
 import { TOOLS } from '../game.js';
 
@@ -167,6 +168,13 @@ export class UI {
     r.appendChild(this.vp);
     this.vp.onclick = (e) => {
       if (e.target.closest('.gp-x')) { this.closeVirus(); return; }
+      const tab = e.target.closest('[data-tab]');
+      if (tab) { this.vTab = tab.dataset.tab; this.renderVirus(); return; }
+      if (e.target.closest('[data-surrender]')) {
+        if (this.vGiveUp && performance.now() - this.vGiveUp < 4000) { this.vGiveUp = 0; this.g.virus.surrender(); }
+        else { this.vGiveUp = performance.now(); this.toast('Click again to end this run and bank its DNA in the strain lab.', 'warn'); }
+        this.renderVirus(); return;
+      }
       const b = e.target.closest('[data-buy]');
       if (b && this.g.virus.buy(b.dataset.buy)) this.renderVirus();
       if (e.target.closest('[data-seed]') && this.g.virus.seed()) { this.renderVirus(); this.toast('Click a street to release the new carrier.', 'warn'); }
@@ -197,7 +205,8 @@ export class UI {
     // title / help
     this.title = document.getElementById('title');
     document.getElementById('play').onclick = () => this.start();
-    document.getElementById('play-virus').onclick = () => this.start('virus');
+    document.getElementById('play-virus').onclick = () => this.openLab();
+    this.g.meta.onChange(() => { if (this.lab) this.renderLab(); });
     this.helpEl = document.getElementById('help');
     this.helpEl.querySelector('.close').innerHTML = ICONS.close;
     this.helpEl.querySelector('.close').onclick = () => this.showHelp(false);
@@ -289,34 +298,99 @@ export class UI {
     const pc = (f) => (f <= 0 ? '0%' : f < 0.001 ? '<0.1%' : f < 0.1 ? (f * 100).toFixed(1) + '%' : Math.round(f * 100) + '%');
     const rs = { none: 'Not started: the army has no lab yet', lab: `In the army camp's field lab (${d.lab} virologists)`, fled: `The camp fell. ${d.fled.length} researcher${d.fled.length === 1 ? '' : 's'} hiding with survivors: ${d.fled.join(', ')}`, lost: 'Lost for good: no one left to make a vaccine' }[d.research];
     const head = d.result ? `<p class="v-result ${d.result}">${d.result === 'win' ? 'The virus has won.' : 'The virus has been beaten.'} ${d.reason}</p>` : '';
-    const trees = {};
-    for (const t of TRAITS) (trees[t.tree] = trees[t.tree] || []).push(t);
-    const tr = Object.entries(trees).map(([name, list]) => `<h4>${name}</h4><div class="v-traits">${list.map((t) => {
-      const own = d.owned.has(t.id), locked = t.req && !d.owned.has(t.req), can = V.canBuy(t);
-      return `<button class="v-trait ${own ? 'own' : can ? 'can' : ''} ${locked ? 'locked' : ''}" ${can ? `data-buy="${t.id}"` : 'disabled'} title="${t.desc}">
-        <b>${t.name}</b><em>${own ? '✓' : t.cost}</em><small>${locked ? 'Needs ' + TRAITS.find((q) => q.id === t.req).name : t.desc}</small></button>`;
-    }).join('')}</div>`).join('');
+    const tab = this.vTab || TREES[0];
+    const short = { 'Beyond the cordon': 'Beyond', 'Special infected': 'Specials' };
+    const tabs = `<div class="v-tabs">${TREES.map((t) => {
+      const n = TRAITS.filter((q) => q.tree === t && V.canBuy(q)).length;
+      return `<button data-tab="${t}" class="${t === tab ? 'on' : ''}">${short[t] || t}${n ? `<i>${n}</i>` : ''}</button>`;
+    }).join('')}</div>`;
+    const list = TRAITS.filter((t) => t.tree === tab);
+    const tr = `${tabs}<div class="v-traits">${list.map((t) => {
+      const own = d.owned.has(t.id), lock = V.locked(t), need = V.needs(t), can = V.canBuy(t), c = V.cost(t);
+      const sp = t.spec ? `<s style="background:rgb(${SPECIALS[t.spec].glow.map((v) => Math.round(60 + v * 195)).join(',')})"></s>` : '';
+      const why = lock ? 'Unlock in the strain lab: ' + PERKS.find((p) => p.id === t.lock).name : need;
+      return `<button class="v-trait ${own ? 'own' : can ? 'can' : ''} ${lock || need ? 'locked' : ''} ${t.spec ? 'spec' : ''}" ${can ? `data-buy="${t.id}"` : 'disabled'} title="${t.desc}">
+        <b>${sp}${t.name}</b><em>${own ? '✓' : lock ? '🔒' : c}</em><small>${why || t.desc}</small></button>`;
+    }).join('')}</div>`;
+    const specs = d.specials.map((n, k) => (n ? `${n} ${SPECIALS[k].name}${n > 1 ? 's' : ''}` : '')).filter(Boolean).join(', ');
     this.vp.innerHTML = `<div class="gp-head"><b>The virus</b><button class="gp-x" title="Close (Esc)">×</button></div>
       <small>Spread only by saliva and blood: bites, scratches, blood in a cut</small>${head}
       <div class="v-points"><b>${d.points}</b><span>mutation point${d.points === 1 ? '' : 's'}</span><em>${d.infections} infected · ${d.earned} earned</em></div>
-      ${d.result ? '' : V.started ? `<button class="v-seed" data-seed ${d.points >= V.seedCost ? '' : 'disabled'}>Release a new carrier elsewhere · ${V.seedCost} points</button>` : '<p class="gp-note v-ready">A carrier is ready: click a street to release them.</p>'}
+      ${d.result ? '' : V.started ? `<button class="v-seed" data-seed ${d.points >= V.seedCost ? '' : 'disabled'}>Release a new carrier elsewhere · ${V.seedCost ? V.seedCost + ' points' : `free (${V.freeSeeds} left)`}</button>` : '<p class="gp-note v-ready">A carrier is ready: click a street to release them.</p>'}
       <div class="gp-mood v"><span>Vaccine</span><i><b style="width:${Math.round(d.progress * 100)}%"></b></i><em>${Math.round(d.progress * 100)}%</em></div>
       <p class="gp-note">${rs}</p>
       <div class="gp-mood o"><span>Country</span><i><b style="width:${Math.min(100, d.country * 200)}%"></b></i><em>${pc(d.country)} / 50%</em></div>
       <div class="gp-grid">${row('County infected', Math.round(d.county).toLocaleString('en'))}${row('Air strikes', d.strikes, d.bombing)}</div>
+      ${specs ? `<p class="gp-note">Special infected about: ${specs}</p>` : ''}
       ${tr}
+      ${!d.result && V.zero ? `<button class="v-giveup" data-surrender>${this.vGiveUp && performance.now() - this.vGiveUp < 4000 ? 'Really end the run?' : 'End the run and bank its DNA'}</button>` : ''}
       ${d.log.length ? `<h4>Recent</h4><ul class="gp-ev">${d.log.map((e) => `<li>${e.txt}</li>`).join('')}</ul>` : ''}`;
   }
   virusEnd(result, reason) {
+    const V = this.g.virus, dna = V.banked || { parts: [], total: 0 };
     const card = this.el(`<div class="v-end ${result}"><div class="v-card"><h2>${result === 'win' ? 'The virus wins' : 'The virus is beaten'}</h2><p>${reason}</p>
-      <div class="v-btns"><button class="v-watch">Keep watching</button><button class="v-again">Play again</button></div></div></div>`);
+      <div class="v-dna"><h4>DNA for the strain lab</h4>${dna.parts.map(([k, v]) => `<div><span>${k}</span><b>+${v}</b></div>`).join('')}<div class="tot"><span>Banked</span><b>${dna.total} DNA</b></div></div>
+      <div class="v-btns"><button class="v-watch">Keep watching</button><button class="v-again">To the strain lab</button></div></div></div>`);
     this.root.appendChild(card);
     card.querySelector('.v-watch').onclick = () => card.remove();
-    card.querySelector('.v-again').onclick = () => {
-      card.remove(); this.g.rebuild(); this.g.virus.enable(true);
-      document.body.classList.remove('v-started'); this.selectTool('zombie');
-      this.toast('Click a street to release patient zero.', 'warn');
-    };
+    card.querySelector('.v-again').onclick = () => { card.remove(); this.openLab(); };
+  }
+
+  // ------------------------------------------------------------ the strain lab (carries over between runs)
+  openLab() {
+    this.g.audio.init(); this.g.audio.ui();
+    if (!this.lab) {
+      this.lab = this.el(`<div class="v-lab"></div>`);
+      document.body.appendChild(this.lab);
+      this.lab.onclick = (e) => {
+        const p = e.target.closest('[data-perk]');
+        if (p && this.g.meta.buy(p.dataset.perk)) { this.g.audio.ui(); this.renderLab(); return; }
+        if (e.target.closest('[data-run]')) { this.closeLab(); this.newRun(); return; }
+        if (e.target.closest('[data-close]')) { this.closeLab(); return; }
+        if (e.target.closest('[data-wipe]')) {
+          if (this.wipeT && performance.now() - this.wipeT < 4000) { this.g.meta.wipe(); this.wipeT = 0; } else { this.wipeT = performance.now(); this.toast('Click again to wipe the archive: all DNA and perks are lost.', 'bad'); }
+          this.renderLab();
+        }
+      };
+    }
+    this.lab.classList.add('show');
+    this.renderLab();
+  }
+  closeLab() { if (this.lab) this.lab.classList.remove('show'); }
+  renderLab() {
+    if (!this.lab || !this.lab.classList.contains('show')) return;
+    const M = this.g.meta, d = M.d;
+    const groups = {};
+    for (const p of PERKS) (groups[p.group] = groups[p.group] || []).push(p);
+    const perks = Object.entries(groups).map(([g, list]) => `<h4>${g}</h4><div class="l-perks">${list.map((p) => {
+      const l = M.lvl(p.id), c = M.nextCost(p), can = M.canBuy(p);
+      const pips = p.max > 1 ? `<span class="pips">${Array.from({ length: p.max }, (_, k) => `<i class="${k < l ? 'on' : ''}"></i>`).join('')}</span>` : '';
+      return `<button class="l-perk ${l >= p.max ? 'own' : can ? 'can' : ''}" ${can ? `data-perk="${p.id}"` : 'disabled'}>
+        <b>${p.name}${pips}</b><em>${l >= p.max ? '✓' : c + ' DNA'}</em><small>${p.desc}</small></button>`;
+    }).join('')}</div>`).join('');
+    const date = (t) => { const x = new Date(t); return x.toLocaleDateString('en', { month: 'short', day: 'numeric' }); };
+    const pc = (f) => (f <= 0 ? '0%' : f < 0.001 ? '<0.1%' : (f * 100).toFixed(f < 0.1 ? 1 : 0) + '%');
+    const runs = d.runs.length ? `<h4>Earlier runs</h4><table class="l-runs"><tr><th></th><th>Result</th><th>Days</th><th>Infected here</th><th>Country</th><th>DNA</th></tr>${d.runs.map((r) => `<tr class="${r.result}"><td>${date(r.t)}</td><td>${r.result === 'win' ? 'Won' : 'Beaten'}</td><td>${r.days}</td><td>${r.inf}</td><td>${pc(r.country)}</td><td>+${r.dna}</td></tr>`).join('')}</table>` : '<p class="l-note">No runs yet. Every run ends with DNA, win or lose: the further the virus gets, the more.</p>';
+    const where = { account: 'Saved to your account', browser: 'Saved in this browser', memory: 'Not saved: this browser blocks storage' }[M.where];
+    const inRun = this.g.virus.on && !this.g.virus.result && this.g.started;
+    this.lab.innerHTML = `<div class="l-card">
+      <div class="l-head"><div><h2>Strain lab</h2><p>What the virus learned in earlier runs. Perks hold for every run after you buy them.</p></div>
+        <div class="l-dna"><b>${d.dna}</b><span>DNA</span><small>${d.total} earned · ${d.n} run${d.n === 1 ? '' : 's'} · ${d.wins} won</small></div></div>
+      <div class="l-body">${perks}${runs}</div>
+      <div class="l-foot"><small>${where}</small><button class="l-wipe" data-wipe>${this.wipeT && performance.now() - this.wipeT < 4000 ? 'Really wipe?' : 'Wipe archive'}</button>
+        ${inRun ? '<button class="l-back" data-close>Back to the run</button>' : this.g.started ? '<button class="l-back" data-close>Keep watching</button>' : '<button class="l-back" data-close>Back</button>'}
+        <button class="l-run" data-run>${inRun ? 'Abandon and start a new run' : 'Start a run'}</button></div></div>`;
+  }
+  /** a fresh run as the virus, with the archive's perks */
+  newRun() {
+    const G = this.g;
+    if (!G.started) { this.start('virus'); return; }
+    for (const e of this.root.querySelectorAll('.v-end')) e.remove();
+    G.rebuild(); G.virus.enable(true);
+    document.body.classList.add('virus-mode'); document.body.classList.remove('v-started');
+    this.s.vp.parentNode.style.display = '';
+    this.selectTool('zombie'); this.closeVirus();
+    this.toast('A new run: click a street to release patient zero.', 'warn');
   }
 
   renderOutside() {

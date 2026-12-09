@@ -65,7 +65,7 @@ export class Hunting {
     if (rand() > dt * 0.4) return;
     const z = P.nearestZombie(P.x[i], P.z[i], 22);
     if (z < 0) return;
-    if (rand() < 0.45 + t.p.lvl * 0.45) { P.kill(z, 0, 0, 0); this.stats.arrows++; this.game.stats.arrows = (this.game.stats.arrows || 0) + 1; }
+    if (rand() < 0.45 + t.p.lvl * 0.45) { if (!P.hit(z)) return; this.stats.arrows++; this.game.stats.arrows = (this.game.stats.arrows || 0) + 1; }
   }
 
   /** back from the hunt (groups.salvaged): something to carry home, or nothing */

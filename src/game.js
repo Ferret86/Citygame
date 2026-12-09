@@ -14,6 +14,7 @@ import { Refuge } from './sim/refuge.js';
 import { Hygiene } from './sim/hygiene.js';
 import { Hunting } from './sim/hunting.js';
 import { Virus } from './sim/virus.js';
+import { Meta } from './sim/meta.js';
 import { NightLights } from './fx/lights.js';
 import { generateCity } from './world/city.js';
 import { Traffic } from './sim/traffic.js';
@@ -117,6 +118,7 @@ export class Game {
     this.hygiene.reset();
     this.hunting = new Hunting(this);
     this.hunting.reset();
+    this.meta = new Meta(); // the strain archive: carries over between games as the virus
     this.virus = new Virus(this);
     this.virus.reset();
     this.post = new Post(this.renderer, this.scene, this.camera);
@@ -235,6 +237,7 @@ export class Game {
     const x = P.x[pick], z = P.z[pick];
     if (V.on) {
       // the virus starts with someone who does not know yet: bitten, still on their feet, out among people
+      P.setSpec(pick, 0);
       P.zom[pick] = 1; P.state[pick] = 0; P.inc[pick] = 60 + rand() * 30; P.knock[pick] = 0; P.task[pick] = 0;
       const a = P.zomAttr.array; a[pick] = 0; P.zomAttr.needsUpdate = true;
       P.spd[pick] = 1.15 + rand() * 0.5;

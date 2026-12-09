@@ -3,6 +3,7 @@ import { NB, L, HALF_ROAD, CITY_HALF, SPACING, WORLD_HALF } from '../config.js';
 import { PartBuilder, tintMaterial, instancedTint } from '../util/geometry.js';
 import { SpatialHash } from '../util/spatial.js';
 import { rand } from '../util/rng.js';
+import { SPECIALS } from './virus.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 const SHIRTS = [0xd9483b, 0x3d6fb6, 0xf2c94c, 0x4f9d69, 0xf0efe9, 0x8c5aa8, 0xe07b39, 0x2c3e50, 0xe58fa8, 0x6cc3d5, 0x9b6b43];
@@ -42,15 +43,16 @@ function personMaterial() {
     base(sh, r);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-        attribute float aSkin; attribute float aZom; varying float vZom;`)
-      .replace('vEmit = aEmit;', `vEmit = aEmit; vZom = aZom * (0.5 + aSkin);
+        attribute float aSkin; attribute float aZom; attribute vec3 aSpec; varying float vZom; varying vec3 vSpec;`)
+      .replace('vEmit = aEmit;', `vEmit = aEmit; vZom = aZom * (0.5 + aSkin); vSpec = aSpec * (0.4 + aSkin);
         vColor.rgb = mix(vColor.rgb, vec3(0.30, 0.42, 0.20), aSkin * aZom);        // rotten skin
         vColor.rgb *= mix(1.0, 0.45, aPaint * aZom);                              // filthy clothes
         vColor.rgb = mix(vColor.rgb, vec3(0.35, 0.03, 0.02), aZom * aPaint * step(0.6, fract(sin(position.y * 41.0 + position.x * 17.0) * 43758.5))); // blood`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('varying float vEmit;', 'varying float vEmit; varying float vZom;')
+      .replace('varying float vEmit;', 'varying float vEmit; varying float vZom; varying vec3 vSpec;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += vec3(0.20, 0.55, 0.05) * vZom * (0.25 + uNight * 1.6); // sickly glow keeps them readable`);
+        totalEmissiveRadiance += vec3(0.20, 0.55, 0.05) * vZom * (0.25 + uNight * 1.6); // sickly glow keeps them readable
+        totalEmissiveRadiance += vSpec * (0.45 + uNight * 1.4);                        // the special infected stand out`);
   };
   m.customProgramCacheKey = () => 'person-zombie';
   return m;
@@ -115,6 +117,9 @@ export class Pedestrians {
     this.zomAttr = new THREE.InstancedBufferAttribute(new Float32Array(n), 1);
     this.zomAttr.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aZom', this.zomAttr);
+    this.specAttr = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
+    this.specAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aSpec', this.specAttr);
     this.mesh = new THREE.InstancedMesh(geo, personMaterial(), n);
     this.mesh.castShadow = true; this.mesh.frustumCulled = false;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -127,6 +132,7 @@ export class Pedestrians {
       fall: F(), expo: F(), zt: F(), stam: F(), doorX: F(), doorZ: F(), hideT: F(), hb: new Int32Array(n),
       task: new Uint8Array(n), home: new Int32Array(n), dest: new Int32Array(n), taskT: F(), skill: F(), gun: F(), gcd: F(), carryF: F(), carryW: F(), carryA: F(), carryU: F(), carryM: F(), carryWd: F(), carryR: F(), carryMt: F(), carryK: new Uint8Array(n), chopT: F(), chop: new Array(n), ride: new Array(n),
       state: new Uint8Array(n), zom: new Uint8Array(n), tgt: new Int32Array(n), link: new Array(n), ill: new Uint8Array(n), inc: F(),
+      spec: new Uint8Array(n), hp: new Uint8Array(n), buff: new Uint8Array(n), // special infected (virus mode), hits left, led by an Alpha
     });
     this.hash = new SpatialHash(WORLD_HALF, 2, n);
     this.reset();
@@ -159,6 +165,8 @@ export class Pedestrians {
     }
     this.tint.needsUpdate = true;
     this.zomAttr.needsUpdate = true;
+    this.zSee = this.zSight = this.zHorde = this.zFire = this.zLurk = 1;
+    this.spec.fill(0); this.hp.fill(0); this.buff.fill(0); this.specAttr.array.fill(0); this.specAttr.needsUpdate = true;
     this.panicking = 0;
     this.zombies = 0; this.humans = this.count; this.dead = 0; this.infected = 0; this.hiding = 0; this.lurking = 0;
     const nb = this.game.buildings.list.length;
@@ -258,10 +266,11 @@ export class Pedestrians {
   seeZombie(i) {
     const xi = this.x[i], zi = this.z[i], hx = Math.sin(this.hd[i]), hz = Math.cos(this.hd[i]);
     let best = -1, bd = 1e9;
-    this.hash.query(xi, zi, SEE_Z, (j) => {
-      if (this.zom[j] !== ZOMBIE || this.state[j] === DOWN) return false;
+    const R = SEE_Z * this.zSee;
+    this.hash.query(xi, zi, R, (j) => {
+      if (this.zom[j] !== ZOMBIE || this.state[j] === DOWN || this.spec[j] === 7) return false;
       const dx = this.x[j] - xi, dz = this.z[j] - zi, d = Math.hypot(dx, dz);
-      if (d > SEE_Z) return false;
+      if (d > R) return false;
       // you only see what's in front of you, unless it's right behind you
       if (d > 4.5 && dx * hx + dz * hz < 0 && this.panic[i] <= 0) return false;
       if (d < bd) { bd = d; best = j; }
@@ -430,7 +439,8 @@ export class Pedestrians {
    */
   weather(dt) {
     const Vm = this.game.virus ? this.game.virus.m : null;
-    this.zSpeed = Vm ? Vm.speed : 1; this.zPound = Vm ? Vm.pound : 1;
+    this.zSpeed = Vm ? Vm.speed * (this.game.env.state.night > 0.5 ? Vm.night : 1) : 1; this.zPound = Vm ? Vm.pound : 1;
+    this.zSee = Vm ? Vm.see : 1; this.zSight = Vm ? Vm.sight : 1; this.zHorde = Vm ? Vm.horde : 1; this.zFire = Vm ? Vm.fire : 1; this.zLurk = Vm ? Vm.lurk : 1;
     const C = this.game.climate; if (!C) { this.zCold = 1; this.snowF = 1; return; }
     const t = C.temp;
     this.chill = Math.max(0, Math.min(2, (this.chill || 0) + (t < -8 ? dt / 160 : t > -3 ? -dt / 90 : 0)));
@@ -532,6 +542,7 @@ export class Pedestrians {
   shoot(j, fx, fz) {
     const dx = this.x[j] - fx, dz = this.z[j] - fz, d = Math.hypot(dx, dz) || 1;
     const V = this.game.virus;
+    if (this.zom[j] === ZOMBIE && this.spec[j] === 1 && this.hp[j] > 1) { this.hp[j]--; this.game.stats.shot++; if (this.state[j] !== HIDE && this.state[j] !== ENTER) { this.state[j] = DOWN; this.fall[j] = 0; this.knock[j] = 1 + rand(); this.kvx[j] = dx / d * 1.5; this.kvz[j] = dz / d * 1.5; this.kvy[j] = 0.6; } return; }
     if (V && V.m.tough && this.zom[j] === ZOMBIE && rand() < V.m.tough) {
       // hit, knocked down, and up again
       if (this.state[j] !== HIDE && this.state[j] !== ENTER) { this.state[j] = DOWN; this.fall[j] = 0; this.knock[j] = 1.5 + rand(); this.kvx[j] = dx / d * 2; this.kvz[j] = dz / d * 2; this.kvy[j] = 1; }
@@ -569,11 +580,13 @@ export class Pedestrians {
       mate = j; return true;
     });
     if (mate < 0) return false;
-    if (this.gun[mate] > 0 && this.gcd[mate] <= 0) return this.fireAt(mate, z, true);
+    const k = this.spec[z];
+    if (k === 7) return false; // a Mimic: nobody saw it coming
+    if (this.gun[mate] > 0 && this.gcd[mate] <= 0) { const r = this.fireAt(mate, z, true); if (r && this.game.virus) this.game.virus.scratched(h); return r; }
     const V = this.game.virus;
-    if (rand() < 0.45 + this.skill[mate] * 0.3 - (V ? V.m.jaw * 0.2 : 0)) {
-      this.kill(z, (this.x[z] - this.x[mate]) * 0.8, (this.z[z] - this.z[mate]) * 0.8, 0.5);
-      if (V) V.splash(mate);
+    if (rand() < 0.45 + this.skill[mate] * 0.3 - (V ? V.m.jaw * 0.2 : 0) - (k === 1 ? 0.3 : 0)) {
+      if (!this.hit(z, (this.x[z] - this.x[mate]) * 0.8, (this.z[z] - this.z[mate]) * 0.8, 0.5)) { if (V) V.scratched(h); this.panic[h] = Math.max(this.panic[h], 3); return true; }
+      if (V) { V.splash(mate); V.scratched(h); }
       this.game.stats.melee++; this.game.stats.rescues = (this.game.stats.rescues || 0) + 1;
       if (this.game.groups) this.game.groups.saved(this.home[h]);
       this.panic[h] = Math.max(this.panic[h], 3); this.fx[h] = this.x[z]; this.fz[h] = this.z[z];
@@ -596,6 +609,7 @@ export class Pedestrians {
       pick = i;
       if (!this.game.isVisible(this.x[i], this.z[i])) break;
     }
+    if (pick >= 0) this.setSpec(pick, 0);
     return pick;
   }
   /** person i gets into vehicle c */
@@ -644,18 +658,42 @@ export class Pedestrians {
     this.panic[i] = 0; this.alarm[i] = 0;
     this.spd[i] = 2.0 + rand() * 1.8; // chase speed; some are quick
     this.zomAttr.array[i] = 1; this.zomAttr.needsUpdate = true;
+    const V = this.game.virus;
+    this.setSpec(i, V && V.on ? V.special(i) : 0);
+  }
+  /** make zombie i a special infected (k > 0), or an ordinary one */
+  setSpec(i, k) {
+    const S = k ? SPECIALS[k] : null, a = this.specAttr.array;
+    this.spec[i] = k; this.hp[i] = k === 1 ? 3 : 1; this.gcd[i] = k ? 2 + rand() * 4 : this.gcd[i];
+    a[i * 3] = S ? S.glow[0] : 0; a[i * 3 + 1] = S ? S.glow[1] : 0; a[i * 3 + 2] = S ? S.glow[2] : 0;
+    this.specAttr.needsUpdate = true;
+    if (k === 3) this.spd[i] = 4.6 + rand() * 0.8;             // Runner: faster than anyone running
+    else if (k === 1) this.spd[i] = 1.9 + rand() * 0.4;        // Brute: steady
+    else if (k === 8) this.spd[i] = 3.4 + rand() * 0.5;        // Alpha
+    if (k === 7) { this.zomAttr.array[i] = 0.08; this.zomAttr.needsUpdate = true; } // Mimic: looks like anyone
+  }
+  /** a close-quarter blow (club, knife, arrow): a Brute takes several */
+  hit(z, kx = 0, kz = 0, ky = 0) {
+    if (this.spec[z] === 1 && this.hp[z] > 1) {
+      this.hp[z]--;
+      if (this.state[z] !== HIDE && this.state[z] !== ENTER) { this.state[z] = DOWN; this.fall[z] = 0; this.knock[z] = 0.8 + rand() * 0.6; this.kvx[z] = kx; this.kvz[z] = kz; this.kvy[z] = 0.5; }
+      return false;
+    }
+    this.kill(z, kx, kz, ky);
+    return true;
   }
 
   /** nearest living human to zombie i */
   hunt(i) {
     const xi = this.x[i], zi = this.z[i];
     let best = -1, bd = 1e9;
-    const prev = this.tgt[i];
-    this.hash.query(xi, zi, HUNT_R, (j) => {
+    const prev = this.tgt[i], k = this.spec[i];
+    const hr = HUNT_R * (k === 3 || k === 8 ? 1.4 : 1), hq = HUNT_QUIET * this.zSight * (k === 7 ? 1.4 : 1);
+    this.hash.query(xi, zi, Math.max(hr, hq * 1.5), (j) => {
       if (this.zom[j] !== HUMAN) return false;
       const dx = this.x[j] - xi, dz = this.z[j] - zi, d2 = dx * dx + dz * dz;
       // running and screaming carries far; calm, quiet people are nearly invisible
-      const loud = this.panic[j] > 0 || this.state[j] === DOWN, r = loud ? HUNT_R : j === prev ? HUNT_QUIET * 1.5 : HUNT_QUIET;
+      const loud = this.panic[j] > 0 || this.state[j] === DOWN, r = loud ? hr : j === prev ? hq * 1.5 : hq;
       if (d2 < r * r && d2 < bd) { bd = d2; best = j; }
       return false;
     });
@@ -667,7 +705,7 @@ export class Pedestrians {
     if (best >= 0 && best !== prev) {
       // the chase draws in the dead around it: hordes form
       const tx = this.x[best], tz = this.z[best];
-      this.hash.query(xi, zi, HORDE_R, (j) => {
+      this.hash.query(xi, zi, HORDE_R * this.zHorde * (k === 8 ? 2.5 : 1), (j) => {
         if (j !== i && this.zom[j] === ZOMBIE && this.tgt[j] < 0 && this.state[j] === WALK && this.zt[j] <= 0) {
           this.fx[j] = tx; this.fz[j] = tz; this.alarm[j] = 8; this.hb[j] = -1;
         }
@@ -690,7 +728,7 @@ export class Pedestrians {
     if (this.state[h] === ENTER) { this.occH[this.hb[h]]--; this.hb[h] = -1; }
     this.zom[h] = BITTEN;
     if (this.state[h] !== DOWN) { this.state[h] = DOWN; this.fall[h] = 0; this.kvy[h] = 0; }
-    this.knock[h] = 4 + rand() * 5; // turns when it gets up again
+    this.knock[h] = (4 + rand() * 5) * (this.game.virus && this.game.virus.on ? this.game.virus.m.rise : 1); // turns when it gets up again
     // a slow incubation: they get back up as themselves, and run for shelter
     const V = this.game.virus;
     if (V && V.m.walk && rand() < V.m.walk) { this.inc[h] = 40 * V.m.incub * (0.6 + rand() * 0.8); this.knock[h] = 1 + rand(); } else this.inc[h] = 0;
@@ -702,7 +740,9 @@ export class Pedestrians {
   }
 
   kill(i, kx, kz, ky) {
+    const burst = this.spec[i] === 5 && (this.zom[i] === ZOMBIE || this.zom[i] === LURK);
     this.zom[i] = DEAD; this.state[i] = DOWN; this.fall[i] = 0;
+    if (burst) { this.spec[i] = 0; if (this.game.virus) this.game.virus.burst(this.x[i], this.z[i]); }
     this.kvx[i] = kx; this.kvz[i] = kz; this.kvy[i] = ky;
   }
 
@@ -758,7 +798,7 @@ export class Pedestrians {
       const dx = this.x[j] - x, dz = this.z[j] - z, d = Math.hypot(dx, dz);
       if (d > r + 6) return false;
       if (this.zom[j] === ZOMBIE || this.zom[j] === LURK) {
-        if (d < r && rand() < dt * 0.35) { this.kill(j, 0, 0, 1); n++; }
+        if (d < r && rand() < dt * 0.35 * this.zFire) { this.kill(j, 0, 0, 1); n++; }
       } else if (this.zom[j] === HUMAN) {
         if (d < r * 0.7 && rand() < dt * 0.08) { this.kill(j, 0, 0, 1); n++; }
         else { this.panic[j] = Math.max(this.panic[j], 6); this.fx[j] = x; this.fz[j] = z; if (this.state[j] === WAIT) this.state[j] = WALK; this.turnAway(j, x, z); }
@@ -863,6 +903,7 @@ export class Pedestrians {
           this.knock[i] -= dt;
           // the others notice the bite and deal with it before it turns (camps are drilled for this)
           const V = this.game.virus;
+          if (V && V.m.tend && resH[b] > 1) V.tendIn(bl, dt); // a bleeding wound: whoever dresses it
           if (resH[b] > 1 && rand() < dt * (bl.sv.camp ? 0.3 : 0.1) * (V ? V.m.notice : 1)) {
             // a doctor can take the arm or leg off before it spreads: sometimes it works
             const SO = this.game.society;
@@ -925,11 +966,11 @@ export class Pedestrians {
         if (zom[i] === BITTEN) {
           const a = this.zomAttr.array; a[i] = Math.min(1, a[i] + dt * 0.18); this.zomAttr.needsUpdate = true;
           if (this.knock[i] <= 0) {
-            if (this.inc[i] > 0) { this.state[i] = WALK; this.panic[i] = 5; a[i] = 0; } // the bite looks like nothing much: up again
+            if (this.inc[i] > 0) { this.state[i] = WALK; this.panic[i] = this.game.virus && this.game.virus.m.calm ? 0 : 5; a[i] = 0; } // the bite looks like nothing much: up again
             else { zom[i] = LURK; a[i] = 1; } // dead to the world... until someone comes close
           }
         } else if (zom[i] === LURK) {
-          if ((i & 7) === fr && this.humanNear(x[i], z[i], WAKE_R)) { this.rise(i); this.game.onTurned(x[i], z[i]); }
+          if ((i & 7) === fr && this.humanNear(x[i], z[i], WAKE_R * this.zLurk)) { this.rise(i); this.game.onTurned(x[i], z[i]); }
         } else if (zom[i] !== DEAD && this.knock[i] <= 0) this.state[i] = WALK;
         this.write(i, true);
         continue;
@@ -964,6 +1005,20 @@ export class Pedestrians {
         if (this.zt[i] > 0) this.zt[i] -= dt;            // feeding
         else if ((i & 7) === fr) this.hunt(i);
         if (this.alarm[i] > 0) this.alarm[i] -= dt;
+        const k = this.spec[i];
+        if (k && (this.gcd[i] -= dt) <= 0) {
+          const t = this.tgt[i];
+          if (k === 2 && (t >= 0 || this.alarm[i] > 0)) {
+            // Screamer: a shriek that brings everything around
+            this.gcd[i] = 9 + rand() * 5;
+            this.makeNoise(-1, x[i], z[i], 60, true);
+            this.game.onScream(x[i], z[i]);
+            this.game.stats.shrieks = (this.game.stats.shrieks || 0) + 1;
+          } else if (k === 4 && t >= 0 && zom[t] === HUMAN && this.state[t] !== HIDE) {
+            const d = Math.hypot(x[t] - x[i], z[t] - z[i]);
+            if (d > 1.4 && d < 8) { this.gcd[i] = 5 + rand() * 3; this.zt[i] = 0.6; this.game.virus.spit(i, t); }
+          }
+        }
       }
       if (this.panic[i] > 0) { this.panic[i] -= dt; panicking++; }
       else if (this.alarm[i] > 0) { this.alarm[i] -= dt; panicking++; }
@@ -1008,14 +1063,15 @@ export class Pedestrians {
             if (b >= 0 && occH[b] > 0 && this.noiseT[b] > -6 && !B[b].collapsed && B[b].sv.barricade > 0.01) {
               // boarded up: pound on it until it gives (the racket brings more of them)
               const sv = B[b].sv;
-              sv.barricade = Math.max(0, sv.barricade - dt * 0.012 * this.zPound / sv.strength);
+              const sk = this.spec[i];
+              sv.barricade = Math.max(0, sv.barricade - dt * 0.012 * this.zPound * (sk === 1 ? 4 : sk === 6 ? 3 : 1) * (this.buff[i] ? 1.5 : 1) / sv.strength);
               this.alarm[i] = 3; want = 0;
               if (rand() < dt * 0.15) this.makeNoise(b, x[i], z[i], 25, true);
             } else if (b >= 0 && occH[b] > 0 && this.noiseT[b] > -6 && !B[b].collapsed) {
               // inside: the people there fight back
               // knives and crowbars first: quiet
-              if (rand() < Math.min(0.45, resH[b] * 0.05)) {
-                this.kill(i, 0, 0, 0); this.game.stats.melee++;
+              if (rand() < Math.min(0.45, resH[b] * 0.05) && this.hit(i)) {
+                this.game.stats.melee++;
                 if (this.game.virus) this.game.virus.splashIn(B[b]);
                 this.write(i, true); continue;
               }
@@ -1132,7 +1188,7 @@ export class Pedestrians {
       }
       }
       const pan = this.panic[i] > 0;
-      want *= isZ ? this.zCold * this.zSpeed : this.snowF; // the cold stiffens the dead; snow slows the living
+      want *= isZ ? this.zCold * this.zSpeed * (this.buff[i] ? 1.25 : 1) : this.snowF; // the cold stiffens the dead; snow slows the living
       let dsx = (ex / dist) * want, dsz = (ez / dist) * want;
       // ---- personal space (separation) and slowing behind slower walkers
       let sx = 0, sz = 0, crowd = 0;
@@ -1171,7 +1227,7 @@ export class Pedestrians {
       const px = x[i], pz = z[i];
       x[i] += vx[i] * dt; z[i] += vz[i] * dt;
       // the dead can't walk through a compound wall: they pound on it
-      if (isZ && GW && GW.comps.length) {
+      if (isZ && GW && GW.comps.length && this.spec[i] !== 6) { // a Climber goes over
         const seg = GW.blockZ(i, px, pz, x[i], z[i], dt);
         if (seg) { x[i] = px; z[i] = pz; vx[i] *= -0.2; vz[i] *= -0.2; GW.pound(seg, i, dt); }
       }
@@ -1241,7 +1297,8 @@ export class Pedestrians {
     else if (zombie) _e.set(0.28, this.hd[i] + Math.sin(ph * 0.5) * 0.18, Math.sin(ph * 0.5) * 0.12, 'YXZ'); // hunched, lurching
     else _e.set(0, this.hd[i] + Math.sin(ph) * 0.08 * moving, Math.sin(ph) * 0.05 * moving, 'YXZ');
     _q.setFromEuler(_e);
-    _m.compose(_v.set(this.x[i], this.y[i] + bob + (down ? 0.15 : 0), this.z[i]), _q, _s.setScalar(this.sc[i]));
+    const k = this.spec[i];
+    _m.compose(_v.set(this.x[i], this.y[i] + bob + (down ? 0.15 : 0), this.z[i]), _q, _s.setScalar(this.sc[i] * (k ? SPECIALS[k].scale : 1)));
     this.mesh.setMatrixAt(i, _m);
   }
 }

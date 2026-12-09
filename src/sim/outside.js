@@ -72,6 +72,8 @@ export class Outside {
   get G() { return this.game; }
   clock() { const G = this.game, h = G.env.hour; return `D${G.climate.day + 1} ${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`; }
   radio(ch, text, toast = false, kind = 'info') { this.game.ui.radio(ch, text, toast, kind); this.news.unshift({ t: this.clock(), text }); if (this.news.length > 12) this.news.pop(); }
+  /** a mutation of the virus that changes the outside (1 when not playing the virus) */
+  vm(k) { const V = this.game.virus; return V && V.on ? V.m[k] : 1; }
   once(key, fn) { if (this.said.has(key)) return; this.said.add(key); fn(); }
 
   // ------------------------------------------------------------ getting out
@@ -86,13 +88,13 @@ export class Outside {
   /** a car drove off the map (kind 'car') or broke through the cordon ('breakout') */
   car(kind, x, z) {
     if (!this.game.survival || this.game.survival.outbreakT < 0) return;
-    const q = this.carrierOdds() * (kind === 'breakout' ? 1.5 : 1);
+    const q = Math.min(0.9, this.carrierOdds() * (kind === 'breakout' ? 1.5 : 1) * this.vm('escape'));
     const p = 1 - Math.pow(1 - q, 1.6); // about 1.6 people to a car
     if (rand() < p) this.leak(kind === 'breakout' ? 'in a car that broke through the cordon' : 'in a car', x, z);
   }
   /** one person out of the region: bitten (known), or maybe hiding a bite */
   person(kind, bitten, x, z) {
-    const p = bitten ? 1 : 0.03 * Math.min(1, this.carrierOdds() * 20 + 0.1);
+    const p = bitten ? 1 : 0.03 * Math.min(1, this.carrierOdds() * 20 + 0.1) * this.vm('escape');
     if (rand() < p) this.leak('with survivors who drove out', x, z);
   }
   leak(how, x, z) {
@@ -117,7 +119,7 @@ export class Outside {
       if (this.time < e.due) continue;
       this.leaks.splice(k, 1);
       const resp = 1 / (1 + this.Ir / 300);
-      if (this.Ir < 25 && rand() < 0.5 * resp) {
+      if (this.Ir < 25 && rand() < 0.5 * resp * this.vm('contain')) {
         this.contained++;
         this.once('cont' + this.contained, () => this.radio('news', this.contained === 1
           ? `${e.town.name}: police shot a man who attacked paramedics at a petrol station. The area has been sealed off`
@@ -130,16 +132,16 @@ export class Outside {
     // the county
     if (this.Ir > 0) {
       const resp = 1 / (1 + this.Ir / 400);
-      const r = 0.26 * (1 - 0.6 * resp);
+      const r = 0.26 * (1 - 0.6 * resp) * this.vm('rR');
       this.Ir += (r * this.Ir * (1 - this.Ir / (N_REGION * 0.93))) * dtH; // some always hold out
       // a handful of cases can still burn out
-      if (this.Ir < 6 && rand() < 0.06 * resp * dtH) { this.Ir = 0; this.contained++; this.radio('news', 'The authorities say the attacks outside the city have been contained', false); }
+      if (this.Ir < 6 && rand() < 0.06 * resp * dtH * this.vm('contain')) { this.Ir = 0; this.contained++; this.radio('news', 'The authorities say the attacks outside the city have been contained', false); }
     }
     // people fleeing the county carry it on
-    if (this.Ir > 50) this.In += (this.Ir / N_REGION) * 1.2 * dtH * (1 - this.In / N_NATION);
+    if (this.Ir > 50) this.In += (this.Ir / N_REGION) * 1.2 * this.vm('flow') * dtH * (1 - this.In / N_NATION);
     if (this.In > 0) {
       const resp = 1 / (1 + this.In / 25000);
-      this.In += 0.15 * (1 - 0.5 * resp) * this.In * (1 - this.In / (N_NATION * 0.9)) * dtH;
+      this.In += 0.15 * (1 - 0.5 * resp) * this.vm('rN') * this.In * (1 - this.In / (N_NATION * 0.9)) * dtH;
     }
     this.Ir = Math.min(N_REGION, this.Ir); this.In = Math.min(N_NATION, this.In);
     this.milestones();
@@ -323,7 +325,7 @@ export class Outside {
     if ((this.footT -= dt) <= 0) {
       this.footT = HOUR;
       const P = G.peds, open = M.active ? 1 - M.sealed / Math.max(1, M.blocks.length) : 1;
-      const p = (0.5 * open + 0.04) * Math.min(1, this.carrierOdds() * 6 + P.zombies / 400);
+      const p = Math.min(0.95, (0.5 * open + 0.04) * Math.min(1, this.carrierOdds() * 6 + P.zombies / 400) * this.vm('escape'));
       if (rand() < p) this.leak(open > 0.5 ? 'on foot along a road' : 'on foot across the fields', (rand() - 0.5) * 2 * WORLD_HALF, (rand() - 0.5) * 2 * WORLD_HALF);
     }
     const a = this.aid;
