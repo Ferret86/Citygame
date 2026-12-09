@@ -183,6 +183,7 @@ export class UI {
     // the virus: mutations and the race against the vaccine
     this.vp = this.el(`<div class="panel grp-panel virus-panel bio hidden"></div>`);
     r.appendChild(this.vp);
+    this.vp.addEventListener('pointerdown', () => { this.vpDown = performance.now(); });
     this.vp.onclick = (e) => {
       if (e.target.closest('.gp-x')) { this.closeVirus(); return; }
       if (e.target.closest('[data-evo]')) { this.evo.open(); return; }
@@ -761,7 +762,8 @@ export class UI {
       const lk = !V.researchOpen(); if (lk !== this.evoLk) { this.evoLk = lk; this.evoBtn.classList.toggle('locked', lk); this.evoBtn.querySelector('.ico').innerHTML = lk ? ICONS.lock : ICONS.dna; }
       if (can !== this.evoCan) { this.evoCan = can; const b = this.evoBtn.querySelector('.evo-badge'); b.textContent = can; b.classList.toggle('hidden', !can); this.evoBtn.classList.toggle('hot', can > 0); }
       if (this.smap && this.smap.isOpen && (this.smT = (this.smT || 0) + 1) % 4 === 0) this.smap.render();
-      if (!this.vp.classList.contains('hidden') && (this.vT = (this.vT || 0) + 1) % 3 === 0 && !this.vp.matches(':hover')) this.renderVirus();
+      // not while a finger or the mouse is on it: rebuilding the card under a press loses the click
+      if (!this.vp.classList.contains('hidden') && (this.vT = (this.vT || 0) + 1) % 3 === 0 && !this.vp.matches(':hover') && performance.now() - (this.vpDown || 0) > 900) this.renderVirus();
     }
     this.s.bld.textContent = bs.list.filter((b) => !b.collapsed).length;
     this.s.dest.textContent = g.destruction.toFixed(1) + '%';
