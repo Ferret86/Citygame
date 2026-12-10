@@ -126,12 +126,16 @@ export class UI {
       <label class="tog"><input type="checkbox" id="o-ink" checked><span></span>Ink outlines</label>
       <label class="tog"><input type="checkbox" id="o-ao" checked><span></span>Ambient occlusion</label>
       <label class="tog"><input type="checkbox" id="o-bloom" checked><span></span>Bloom</label>
+      <h4>Sound</h4>
+      <label class="tog"><input type="checkbox" id="o-score"><span></span>Atmosphere in virus runs</label>
       <h4>Season</h4>
       <div class="seg" id="season-seg"><button data-season="0">Spring</button><button data-season="1">Summer</button><button data-season="2">Autumn</button><button data-season="3">Winter</button></div>
       <h4>Time of day</h4>
       <input type="range" id="o-hour" min="0" max="24" step="0.1">
     </div>`);
     r.appendChild(this.settings);
+    const sc = this.settings.querySelector('#o-score'); sc.checked = this.g.audio.scoreOn;
+    sc.onchange = () => { this.g.audio.init(); this.g.audio.setScore(sc.checked); };
     this.settings.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => {
       this.g.setQuality(b.dataset.q);
     });
@@ -306,6 +310,7 @@ export class UI {
     const V = this.g.virus, e = V.eventDef(); if (!e) return;
     if (this.evCard) this.evCard.remove();
     this.evo.close(); if (this.smap) this.smap.close();
+    this.g.audio.sting(e.follow ? 'consequence' : e.rare ? 'rare' : 'event');
     const opts = V.eventOpts();
     const card = this.el(`<div class="v-event bio"><div class="ve-card bio-frame">
       <div class="ve-top"><i class="ve-art">${GLYPH[e.glyph] || ICONS.bio}</i><div><small>${e.follow ? "Consequence" : e.rare ? "Rare incident" : "Incident"} · day ${Math.floor(V.t / 480) + 1} · simulation paused</small><h2>${e.title}</h2></div></div>
@@ -459,6 +464,8 @@ export class UI {
     const V = this.g.virus, dna = V.banked || { parts: [], total: 0 }, first = this.g.meta.d.n === 1;
     this.evo.close(); this.g.saver.clear();
     const recap = this.recap({ hist: V.hist, marks: V.marks, reach: V.reach(), best: V.prevBest });
+    this.g.audio.sting(result === 'win' ? 'win' : 'lose');
+    if (V.prevBest && V.reach() > V.prevBest.reach) setTimeout(() => this.g.audio.sting('record'), 2200);
     const card = this.el(`<div class="v-end bio ${result}"><div class="v-card bio-frame ${recap ? 'recap' : ''}"><div class="v-main">
       <small class="v-code">${result === 'win' ? 'Extinction event' : 'Outbreak contained'} · day ${Math.floor(V.t / 480) + 1}</small>
       <h2>${result === 'win' ? 'The virus wins' : 'The virus is beaten'}</h2><p>${reason}</p>

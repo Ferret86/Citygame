@@ -747,6 +747,23 @@ export class Game {
    * world moves or the player does something, a few while it stands still
    * (paused, or hidden behind the lab or the evolution screen). 0 is no limit.
    */
+  /** what the score should say: how bad it is, how empty the streets are, the hour, the army */
+  scoreMood() {
+    const V = this.virus, P = this.peds, M = this.military, A = this.audio;
+    if (!A.ctx) return;
+    const on = this.started && V.on && !V.result;
+    if (!on) { A.setMood({ on: false }); return; }
+    const living = V.living && V.living.city ? V.living.city : P.count, z = P.zombies || 0;
+    const turned = z / Math.max(1, z + living);
+    const R = V.res, vax = R && R.goal ? Math.max(0, (R.progress || 0) - 0.5) * 0.8 : 0;
+    let tension = V.zero ? 0.12 + Math.min(1, turned * 1.6) * 0.6 + vax : 0.04;
+    if (V.standT) tension += 0.25;
+    if (V.vac && V.vac.on) tension += 0.15;
+    const h = this.env.hour, night = h > 20 || h < 5 ? 1 : h > 18 ? (h - 18) / 2 : h < 7 ? (7 - h) / 2 : 0;
+    // how empty: against the most people the city had this run (soldiers and the camp count too)
+    if (V.t < 1 || !this.livingMax) this.livingMax = living; this.livingMax = Math.max(this.livingMax, living);
+    A.setMood({ on: true, tension: Math.min(1, tension), empty: Math.min(1, Math.max(0, 1 - living / this.livingMax)), night, army: M && M.active ? Math.min(1, M.alive / 30) : 0, paused: this.speed === 0 });
+  }
   frameCap() {
     const now = performance.now(), U = this.ui;
     if (now - (this.lastInput || 0) < 1500 || this.rig.keys.size) return 0;
@@ -807,6 +824,7 @@ export class Game {
     this.buildings.update(dt);
     this.props.update();
     this.structs.update(dt);
+    if ((this.moodT = (this.moodT || 0) - rdt) <= 0) { this.moodT = 0.5; this.scoreMood(); }
     this.audio.update(rdt);
 
     // hover / reticle

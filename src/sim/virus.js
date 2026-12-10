@@ -414,7 +414,8 @@ export class Virus {
       // a long run keeps every other point of its first half
       if (this.hist.length > 600) this.hist = this.hist.filter((p, i) => i >= 300 || i % 2 === 0);
     }
-    const once = (k, ok, txt, kind = 'key') => { if (!S[k] && ok) { S[k] = 1; this.mark(kind, txt); } };
+    const STING = { zero: 'turned', fled: 'fell', vac: 'fell' };
+    const once = (k, ok, txt, kind = 'key') => { if (!S[k] && ok) { S[k] = 1; this.mark(kind, txt); if (STING[k]) this.game.audio.sting(STING[k]); } };
     once('zero', true, 'Patient zero is loose');
     once('i100', this.infections >= 100, '100 infected in the city');
     once('i1000', this.infections >= 1000, '1,000 infected in the city');
