@@ -458,7 +458,7 @@ export class UI {
   virusEnd(result, reason) {
     const V = this.g.virus, dna = V.banked || { parts: [], total: 0 }, first = this.g.meta.d.n === 1;
     this.evo.close(); this.g.saver.clear();
-    const recap = this.recap(V);
+    const recap = this.recap({ hist: V.hist, marks: V.marks, reach: V.reach(), best: V.prevBest });
     const card = this.el(`<div class="v-end bio ${result}"><div class="v-card bio-frame ${recap ? 'recap' : ''}"><div class="v-main">
       <small class="v-code">${result === 'win' ? 'Extinction event' : 'Outbreak contained'} · day ${Math.floor(V.t / 480) + 1}</small>
       <h2>${result === 'win' ? 'The virus wins' : 'The virus is beaten'}</h2><p>${reason}</p>
@@ -473,7 +473,7 @@ export class UI {
 
   /** the run told as a curve: how far the strain reached each day, the moments on the way, and the best run before it */
   recap(V) {
-    const H = V.hist || [], best = V.prevBest;
+    const H = V.hist || [], best = V.best;
     if (H.length < 2) return '';
     const fmt = (n) => (n < 1000 ? Math.round(n) + '' : n < 1e6 ? (n / 1e3).toFixed(n < 1e4 ? 1 : 0) + 'k' : (n / 1e6).toFixed(n < 1e7 ? 2 : 1) + 'M');
     const B = best && best.curve && best.curve.length > 1 ? best.curve : null;
@@ -483,7 +483,12 @@ export class UI {
     const ymax = Math.ceil(Math.log10(top));
     const X = (d) => L + (d / days) * pw, Y = (n) => T + ph - (Math.log10(Math.max(1, n)) / ymax) * ph;
     const path = (c) => c.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
-    const at = (c, d) => { let v = 0; for (const p of c) { if (p[0] > d) break; v = p[1]; } return v; };
+    // the value on the drawn line: between two points it runs straight (in log space, as drawn)
+    const at = (c, d) => {
+      if (!c.length || d < c[0][0]) return 0;
+      for (let i = 1; i < c.length; i++) if (c[i][0] >= d) { const [x0, y0] = c[i - 1], [x1, y1] = c[i], f = x1 > x0 ? (d - x0) / (x1 - x0) : 1, l0 = Math.log10(Math.max(1, y0)), l1 = Math.log10(Math.max(1, y1)); return Math.round(10 ** (l0 + (l1 - l0) * f)); }
+      return c[c.length - 1][1];
+    };
     const tick = (k) => ['1', '10', '100', '1k', '10k', '100k', '1M', '10M', '100M'][k] || '1e' + k;
     const step = ymax > 6 ? 2 : 1;
     let grid = '';
@@ -499,16 +504,17 @@ export class UI {
       ${grid}${B ? `<path d="${path(B)}" class="rc-best"/>` : ''}<path d="${path(H)}" class="rc-run"/>${muts}${dots}
       <line class="rc-cross" y1="${T}" y2="${T + ph}" x1="0" x2="0"/></svg>`;
     // how it compares
-    const reach = V.reach(), end = H[H.length - 1][0];
+    const reach = V.reach, end = H[H.length - 1][0];
     let cmp;
-    if (!best) cmp = `<b>${fmt(reach)}</b> reached. This is the run to beat next time.`;
+    if (V.past) cmp = !best ? `<b>${fmt(reach)}</b> reached. <em class="rc-rec">Your best run</em>` : `<b>${fmt(reach)}</b> reached. Your best run got to ${fmt(best.reach)} in ${best.days} days${B ? `; at the same point it had ${fmt(at(B, end))}` : ''}.`;
+    else if (!best) cmp = `<b>${fmt(reach)}</b> reached. This is the run to beat next time.`;
     else if (reach > best.reach) cmp = `<em class="rc-rec">New record</em> <b>${fmt(reach)}</b> reached, ${fmt(reach - best.reach)} more than your best run (${fmt(best.reach)} in ${best.days} days).`;
     else { const same = B ? at(B, end) : 0; cmp = `<b>${fmt(reach)}</b> reached. Your best run got to ${fmt(best.reach)}${B && same ? `; at the same point it had ${fmt(same)}` : ''}.`; }
     const list = M.slice(-8).map((m) => `<li class="${m.kind}"><span>Day ${((m.t / 480) + 1) | 0}</span>${m.txt}</li>`).join('');
     const nm = (V.marks || []).filter((m) => m.kind === 'mut').length;
     this.recapData = { H, B, X, days, L, pw, fmt, at };
-    return `<div class="v-recap"><h4>How the strain spread</h4>
-      <div class="rc-legend"><span class="run">This run</span>${B ? '<span class="best">Best run before</span>' : ''}<span class="tick">Mutation evolved${nm ? ` (${nm})` : ''}</span></div>
+    return `<div class="v-recap"><h4>${V.title || 'How the strain spread'}</h4>
+      <div class="rc-legend"><span class="run">This run</span>${B ? `<span class="best">${V.past ? 'Best run' : 'Best run before'}</span>` : ''}<span class="tick">Mutation evolved${nm ? ` (${nm})` : ''}</span></div>
       <div class="rc-plot">${svg}<div class="rc-tip"></div></div>
       <p class="rc-cmp">${cmp}</p>
       ${list ? `<ol class="rc-list">${list}</ol>` : ''}</div>`;
@@ -535,11 +541,14 @@ export class UI {
     if (!this.lab) {
       this.lab = this.el(`<div class="v-lab bio"></div>`);
       document.body.appendChild(this.lab);
+      this.lab.onkeydown = (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('[data-runi]')) { e.preventDefault(); e.target.click(); } };
       this.lab.onclick = (e) => {
         const p = e.target.closest('[data-perk]');
         if (p && this.g.meta.buy(p.dataset.perk)) { this.g.audio.ui(); this.renderLab(); return; }
         const lt = e.target.closest('[data-ltab]');
         if (lt) { this.labTab = lt.dataset.ltab; this.renderLab(); return; }
+        const ri = e.target.closest('[data-runi]');
+        if (ri) { this.labRun = +ri.dataset.runi; this.g.audio.ui(); this.renderLab(); return; }
         if (e.target.closest('[data-run]')) { this.closeLab(); this.runIn(); return; }
         if (e.target.closest('[data-city-new]')) { this.nextCity = cityOf(newCitySeed([this.g.city.seed, this.nextCity && this.nextCity.seed])); this.g.audio.ui(); this.renderLab(); return; }
         if (e.target.closest('[data-city-keep]')) { this.nextCity = this.g.city; this.g.audio.ui(); this.renderLab(); return; }
@@ -576,13 +585,21 @@ export class UI {
     // the next thing the archive opens
     const shut = PERKS.filter((p) => !M.open(p)).sort((a, b) => a.need - b.need);
     const next = shut[0];
-    const prog = next ? `<div class="l-next"><div><span>Archive: <b>${d.total}</b> DNA earned in all runs</span><span>next unlock at <b>${next.need}</b>: ${shut.filter((p) => p.need === next.need).map((p) => p.name).join(', ')}</span></div><i><s style="width:${Math.min(100, (d.total / next.need) * 100)}%"></s></i></div>`
-      : `<div class="l-next"><div><span>Archive: <b>${d.total}</b> DNA earned. Everything is open.</span></div></div>`;
+    const where = { account: 'Saved to your account', browser: 'Saved in this browser', memory: 'Not saved: this browser blocks storage' }[M.where];
+    const prog = next ? `<div class="l-next"><div><span>Archive: <b>${d.total}</b> DNA earned in all runs · ${where}</span><span>next unlock at <b>${next.need}</b>: ${shut.filter((p) => p.need === next.need).map((p) => p.name).join(', ')}</span></div><i><s style="width:${Math.min(100, (d.total / next.need) * 100)}%"></s></i></div>`
+      : `<div class="l-next"><div><span>Archive: <b>${d.total}</b> DNA earned. Everything is open · ${where}</span></div></div>`;
     const date = (t) => new Date(t).toLocaleDateString('en', { month: 'short', day: 'numeric' });
     const pc = (f) => (f <= 0 ? '0%' : f < 0.001 ? '<0.1%' : (f * 100).toFixed(f < 0.1 ? 1 : 0) + '%');
     let body;
     if (tab === 'History') {
-      body = d.runs.length ? `<table class="l-runs"><tr><th></th><th>City</th><th>Result</th><th>Days</th><th>Infected here</th><th>Country</th><th>DNA</th></tr>${d.runs.map((r) => `<tr class="${r.result}"><td>${date(r.t)}</td><td>${r.city || 'Crumbleton'}</td><td>${r.result === 'win' ? 'Won' : 'Beaten'}</td><td>${r.days}</td><td>${r.inf}</td><td>${pc(r.country)}</td><td>+${r.dna}</td></tr>`).join('')}</table>`
+      // a run with its curve kept can be opened again: its recap, against the best run
+      const sel = Math.min(this.labRun || 0, d.runs.length - 1), R = d.runs[sel];
+      let rc = '';
+      if (R && R.curve && R.curve.length > 1) {
+        const B = d.bestRun, own = B && B.t === R.t;
+        rc = this.recap({ hist: R.curve, marks: R.marks, reach: R.reach, best: own ? null : B, past: true, title: `${R.city || 'Crumbleton'} · ${date(R.t)} · ${R.result === 'win' ? 'won' : 'beaten'} on day ${Math.ceil(R.days) || 1}` });
+      } else if (R) rc = '<p class="l-note">This run was played before the archive kept its curve.</p>';
+      body = d.runs.length ? `<table class="l-runs"><tr><th></th><th>City</th><th>Result</th><th>Days</th><th>Infected here</th><th>Country</th><th>DNA</th></tr>${d.runs.map((r, i) => `<tr class="${r.result} ${i === sel ? 'sel' : ''} ${r.curve && r.curve.length > 1 ? 'can' : ''}" data-runi="${i}" tabindex="0"><td>${date(r.t)}</td><td>${r.city || 'Crumbleton'}</td><td>${r.result === 'win' ? 'Won' : 'Beaten'}</td><td>${r.days}</td><td>${r.inf}</td><td>${pc(r.country)}</td><td>+${r.dna}</td></tr>`).join('')}</table>${rc}`
         : '<p class="l-note">No runs yet. Every run ends with DNA, win or lose: the further the virus gets, the more.</p>';
     } else {
       body = `<div class="l-perks">${PERKS.filter((p) => p.group === tab).map((p) => {
@@ -594,7 +611,6 @@ export class UI {
         return `<div class="l-perk ${max ? 'own' : !open ? 'shut' : can ? 'can' : ''}"><div class="l-top"><i class="l-art">${GLYPH[p.id] || GLYPH.genome}</i><b>${p.name}${pips}</b></div><p>${p.desc}</p>${foot}</div>`;
       }).join('')}</div>`;
     }
-    const where = { account: 'Saved to your account', browser: 'Saved in this browser', memory: 'Not saved: this browser blocks storage' }[M.where];
     const inRun = this.g.virus.on && !this.g.virus.result && this.g.started;
     const bought = PERKS.reduce((n, p) => n + M.lvl(p.id), 0);
     const how = bought ? '' : `<ol class="l-how"><li><i>${ICONS.play}</i><b>Play a run</b><span>Infect the city and beyond. You will lose the first runs: that is expected.</span></li>
@@ -607,17 +623,17 @@ export class UI {
       ${how}${prog}
       <div class="l-main"><nav class="evo-side">${nav}</nav>
         <section class="l-body"><p class="evo-blurb">${GROUPS[tab].blurb}</p>${body}</section></div>
-      ${this.cityCard()}
-      <div class="l-foot"><small>${where}</small><button class="l-wipe" data-wipe>${this.wipeT && performance.now() - this.wipeT < 4000 ? 'Really wipe?' : 'Wipe archive'}</button>
+      <div class="l-foot">${this.cityCard()}<button class="l-wipe" data-wipe>${this.wipeT && performance.now() - this.wipeT < 4000 ? 'Really wipe?' : 'Wipe archive'}</button>
         ${inRun ? '<button class="l-back" data-close>Back to the run</button>' : this.g.started ? '<button class="l-back" data-close>Keep watching</button>' : '<button class="l-back" data-close>Back</button>'}
         <button class="l-run" data-run>${inRun ? 'Abandon and start a new run' : 'Start a run'} ${ICONS.arrow}</button></div></div>`;
+    if (tab === 'History') this.recapHover(this.lab);
   }
   /** the city the next run is played in: a new one each time, unless the player keeps this one */
   cityCard() {
     const G = this.g;
     if (!this.nextCity) this.nextCity = G.meta.d.n > 0 ? cityOf(newCitySeed([G.city.seed])) : G.city;
     const c = this.nextCity, k = KINDS[c.kind], same = c.seed === G.city.seed;
-    return `<div class="l-city"><i>${ICONS.building || ICONS.flask}</i><div><small>Next run in</small><b>${c.name}</b><span>${k.name}. ${k.blurb}</span></div>
+    return `<div class="l-city" title="${k.blurb}"><i>${ICONS.building}</i><div><small>Next run in · ${k.name}</small><b>${c.name}</b></div>
       <div class="l-city-btns"><button data-city-new>Another city</button>${same ? '' : `<button data-city-keep>Stay in ${G.city.name}</button>`}</div></div>`;
   }
   /** start the next run in the city chosen for it: another city needs a fresh page */

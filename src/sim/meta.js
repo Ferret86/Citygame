@@ -55,6 +55,13 @@ export const PERKS = [
 
 const blank = () => ({ dna: 0, total: 0, runs: [], perks: {}, wins: 0, best: 0, n: 0, bestRun: null });
 /** a run's curve thinned to at most n points, the last one kept */
+/** the moments of a run worth keeping in the archive: the turns, and the mutations as ticks */
+export function keepMarks(m) {
+  if (!Array.isArray(m)) return [];
+  const ok = m.filter((x) => x && isFinite(x.t) && typeof x.txt === 'string' && ['key', 'bad', 'event', 'mut'].includes(x.kind));
+  const turns = ok.filter((x) => x.kind !== 'mut').slice(-12), muts = ok.filter((x) => x.kind === 'mut').slice(0, 40);
+  return [...turns, ...muts].map((x) => ({ t: Math.round(x.t), kind: x.kind, txt: x.txt.slice(0, 80) }));
+}
 export function thin(c, n = 60) {
   if (!Array.isArray(c)) return [];
   c = c.filter((p) => Array.isArray(p) && isFinite(p[0]) && isFinite(p[1])).map((p) => [+p[0], +p[1]]);
@@ -67,7 +74,7 @@ function clean(o) {
   if (!o || typeof o !== 'object') return d;
   d.dna = Math.max(0, +o.dna || 0); d.total = Math.max(0, +o.total || 0);
   d.wins = +o.wins || 0; d.best = +o.best || 0; d.n = +o.n || 0;
-  if (Array.isArray(o.runs)) d.runs = o.runs.slice(0, 12).map((r) => ({ t: +r.t || 0, result: r.result === 'win' ? 'win' : 'lose', days: +r.days || 0, inf: +r.inf || 0, country: +r.country || 0, dna: +r.dna || 0, city: typeof r.city === 'string' ? r.city.slice(0, 24) : '' }));
+  if (Array.isArray(o.runs)) d.runs = o.runs.slice(0, 12).map((r) => ({ t: +r.t || 0, result: r.result === 'win' ? 'win' : 'lose', days: +r.days || 0, inf: +r.inf || 0, country: +r.country || 0, dna: +r.dna || 0, city: typeof r.city === 'string' ? r.city.slice(0, 24) : '', reach: +r.reach || 0, curve: thin(r.curve, 48), marks: keepMarks(r.marks) }));
   const b = o.bestRun; if (b && typeof b === 'object' && +b.reach > 0) d.bestRun = { reach: +b.reach, days: +b.days || 0, result: b.result === 'win' ? 'win' : 'lose', t: +b.t || 0, curve: thin(b.curve) };
   if (o.perks && typeof o.perks === 'object') for (const p of PERKS) { const v = +o.perks[p.id] || 0; if (v > 0) d.perks[p.id] = Math.min(p.max, v); }
   return d;
@@ -131,9 +138,9 @@ export class Meta {
     d.dna += run.dna; d.total += run.dna; d.n++;
     if (run.result === 'win') d.wins++;
     d.best = Math.max(d.best, run.country || 0);
-    const { curve, reach, ...row } = run;
-    if (reach > 0 && (!d.bestRun || reach > d.bestRun.reach)) d.bestRun = { reach, days: run.days, result: run.result, t: Date.now(), curve: thin(curve) };
-    d.runs.unshift({ t: Date.now(), ...row });
+    const { curve, reach, marks, ...row } = run, t = Date.now();
+    if (reach > 0 && (!d.bestRun || reach > d.bestRun.reach)) d.bestRun = { reach, days: run.days, result: run.result, t, curve: thin(curve) };
+    d.runs.unshift({ t, ...row, reach: reach || 0, curve: thin(curve, 48), marks: keepMarks(marks) });
     d.runs.length = Math.min(d.runs.length, 12);
     this.save(); this.changed();
   }
