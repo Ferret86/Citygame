@@ -593,6 +593,9 @@ export class Game {
   }
 
   setupInput() {
+    // anything the player does wakes the full frame rate
+    const wake = () => { this.lastInput = performance.now(); };
+    for (const ev of ['pointermove', 'pointerdown', 'wheel', 'keydown', 'touchstart']) addEventListener(ev, wake, { capture: true, passive: true });
     const c = this.canvas;
     const pointers = new Map();
     this.input = { firing: false, x: 0, y: 0 };
@@ -739,10 +742,29 @@ export class Game {
   }
 
   // ------------------------------------------------------------ loop
+  /**
+   * How many frames a second the scene needs right now: all of them while the
+   * world moves or the player does something, a few while it stands still
+   * (paused, or hidden behind the lab or the evolution screen). 0 is no limit.
+   */
+  frameCap() {
+    const now = performance.now(), U = this.ui;
+    if (now - (this.lastInput || 0) < 1500 || this.rig.keys.size) return 0;
+    if ((U.lab && U.lab.classList.contains('show')) || (U.evo && U.evo.isOpen) || (U.helpEl && U.helpEl.classList.contains('show'))) return 6;
+    if (this.started && this.speed === 0) return 15;
+    return 0;
+  }
   frame() {
     requestAnimationFrame(this.frame);
+    // a still world is drawn less often: the time skipped joins the next frame's step
+    const cap = this.frameCap(), now = performance.now();
+    if (cap) {
+      if (now - (this.lastDraw || 0) < 1000 / cap - 4) return;
+      this.gov.t = 0; this.gov.n = 0; this.gov.hold = Math.max(this.gov.hold, 1); // a slow still frame says nothing about the device
+    }
+    this.lastDraw = now;
     this.clock.update(); const raw = this.clock.getDelta(), rdt = Math.min(0.05, raw);
-    this.governQuality(Math.min(0.5, raw));
+    if (!cap) this.governQuality(Math.min(0.5, raw));
     const dt = rdt * this.speed;
     uniforms.uTime.value += rdt;
     this.rig.update(rdt);
