@@ -4,6 +4,7 @@ import { GroundBuilder, K } from './ground.js';
 import { mulberry32 } from '../util/rng.js';
 import { BOX } from '../util/geometry.js';
 import { buildOutskirts } from './outskirts.js';
+import { blockType } from './cities.js';
 
 export const FAC = {
   cream: 0xefe2c4, white: 0xf0eee6, gray: 0xd3d0c8, pink: 0xe9b6ad, yellow: 0xead08e, blue: 0xb5c8d6, sand: 0xd8bd94,
@@ -14,7 +15,7 @@ const TRIM = { white: 0xf6f3ea, cream: 0xe8dcc0, dgray: 0x4a4c50, green: 0x4f7c5
 
 const FIRST = ['Maple', 'Linden', 'Harbor', 'Juniper', 'Rosewood', 'Elm', 'Willow', 'Cedar', 'Aster', 'Beacon', 'Clover', 'Orchard', 'Sparrow', 'Marigold', 'Hazel', 'Foxglove', 'Primrose', 'Bramble', 'Kestrel', 'Laurel'];
 
-export function generateCity(game, seed = 7) {
+export function generateCity(game, seed = 7, kind = 'city') {
   const R = mulberry32(seed);
   const gb = new GroundBuilder();
   const bs = game.buildings, props = game.props, st = props.statics;
@@ -119,24 +120,9 @@ export function generateCity(game, seed = 7) {
   let parks = 0, civics = 0, commercials = 0;
   for (let j = 0; j < NB; j++) for (let i = 0; i < NB; i++) {
     const d = Math.max(Math.abs(i - c), Math.abs(j - c));
-    let t;
-    if (i === plazaAt[0] && j === plazaAt[1]) t = 'plaza';
-    else if (d < 1) t = R() < 0.6 ? 'downtown' : 'midrise';
-    else if (d < 2) {
-      const r = R();
-      if (civics < 1 && r < 0.12) { t = 'civic'; civics++; }
-      else if (parks < 1 && r < 0.22) { t = 'park'; parks++; }
-      else t = r < 0.5 ? 'midrise' : r < 0.8 ? 'mixed' : 'downtown';
-    } else if (d < 3) {
-      const r = R();
-      if (parks < 3 && r < 0.12) { t = 'park'; parks++; }
-      else if (commercials < 2 && r < 0.22) { t = 'commercial'; commercials++; }
-      else t = r < 0.6 ? 'mixed' : r < 0.8 ? 'midrise' : 'residential';
-    } else {
-      const r = R();
-      if (parks < 4 && r < 0.08) { t = 'park'; parks++; }
-      else t = r < 0.72 ? 'residential' : 'mixed';
-    }
+    const n = { parks, civics, commercials };
+    const t = i === plazaAt[0] && j === plazaAt[1] ? 'plaza' : blockType(kind, d, R(), n);
+    ({ parks, civics, commercials } = n);
     types.push(t);
   }
   game.blockTypes = types;
@@ -381,6 +367,19 @@ export function generateCity(game, seed = 7) {
       addB(lot, 1, 1, 10, 6, 2, S(pick([FAC.white, FAC.gray, FAC.sand]), pick([TRIM.red, TRIM.navy, TRIM.orange]), 2, 'flat', { shop: true }), { kind: 'Supermarket', name: nameOf('Mart') });
       parking(lot, 0, 8, 15, 15, true);
       addB(lot, 12, 1, 3, 5, 3, S(FAC.terra, TRIM.white, 3, 'gable', { roofColor: ROOFS.slate, roofAxis: 'z' }), { kind: 'Pub', name: `The ${pick(FIRST)} Arms` });
+    } else if (t === 'works') {
+      // a mill town's works: a long shed, a brick works hall with its chimney, a yard of lorries and pallets
+      lotQuad(lot, 0, 0, 15, 15, K.PARKING, 0x77797c);
+      const hor = R() < 0.5;
+      const shed = S(pick([FAC.gray, FAC.sand, FAC.white]), pick([TRIM.dgray, TRIM.blue, TRIM.red]), 3, 'gable', { roofColor: pick([ROOFS.blue, ROOFS.dark, ROOFS.slate]), roofAxis: hor ? 'x' : 'z' });
+      if (hor) addB(lot, 0, 0, 15, 5, 2, shed, { kind: 'Warehouse', name: nameOf('Warehouse') });
+      else addB(lot, 0, 0, 5, 15, 2, shed, { kind: 'Warehouse', name: nameOf('Warehouse') });
+      const hx = hor ? 1 : 7, hz = hor ? 7 : 1;
+      const hall = addB(lot, hx, hz, 7, 6, 3 + Math.floor(R() * 2), S(pick([FAC.brick, FAC.dbrick]), TRIM.white, 3, 'flat'), { kind: 'Works', name: nameOf('Works'), props: [{ ix: 1, iz: 1, ox: 1.2, oz: 1.2, w: 1.6, h: 9, d: 1.6, color: FAC.dbrick, win: 4 }] });
+      void hall;
+      const yx = hor ? 9 : 7, yz = hor ? 7 : 8;
+      for (let k = 0; k < 6; k++) st.add(BOX, { color: pick([0xa0783c, 0x8c6a3a, 0x6b6e73]), pos: [lot.x0 + (yx + 0.5 + R() * 4.5) * CELL, BLOCK_Y + 0.5, lot.z0 + (yz + 0.5 + R() * (hor ? 3.5 : 5.5)) * CELL], scale: [1.4, 1, 1.4], rot: [0, R() * 0.6, 0] });
+      addB(lot, hor ? 12 : 13, hor ? 12 : 13, hor ? 3 : 2, hor ? 3 : 2, 1, S(FAC.white, TRIM.dgray, 0, 'flat'), { kind: 'Shop', name: nameOf('Canteen') });
     }
   }
 
@@ -391,9 +390,13 @@ export function generateCity(game, seed = 7) {
   {
     const city = bs.list.filter((b) => !b.rural);
     const take = (filter, n) => { const out = []; const c = city.filter(filter); while (out.length < n && c.length) out.push(c.splice(Math.floor(R() * c.length), 1)[0]); return out; };
-    for (const b of take((b) => (b.type === 'Apartment Slab' || b.type === 'Office Tower') && b.ny >= 5, 1)) { b.type = 'Hospital'; b.name = `${pick(FIRST)} General Hospital`; }
-    for (const b of take((b) => b.type === 'Apartments' && b.ny >= 3 && b.ny <= 7, 1)) { b.type = 'Police Station'; b.name = `${pick(FIRST)} Police Station`; }
-    for (const b of take((b) => b.type === 'Apartments' && b.ny >= 2 && b.ny <= 4 && Math.max(Math.abs(b.min.x + b.max.x), Math.abs(b.min.z + b.max.z)) < 500, 1)) { b.type = 'Fire Station'; b.name = `${pick(FIRST)} Fire Station`; }
+    // every city has its hospital and its stations: a low town gives them the nearest it has
+    const SPECIAL = ['Hospital', 'Police Station', 'Fire Station'];
+    const takeOr = (n, ...filters) => { for (const f of filters) { const out = take((b) => !SPECIAL.includes(b.type) && f(b), n); if (out.length) return out; } return []; };
+    const central = (b) => Math.max(Math.abs(b.min.x + b.max.x), Math.abs(b.min.z + b.max.z)) < 500;
+    for (const b of takeOr(1, (b) => (b.type === 'Apartment Slab' || b.type === 'Office Tower') && b.ny >= 5, (b) => b.ny >= 3 && b.nx * b.nz >= 20 && central(b), (b) => b.ny >= 2 && central(b))) { b.type = 'Hospital'; b.name = `${pick(FIRST)} General Hospital`; }
+    for (const b of takeOr(1, (b) => b.type === 'Apartments' && b.ny >= 3 && b.ny <= 7, (b) => ['Townhouse', 'Apartments'].includes(b.type) && b.ny >= 2 && central(b))) { b.type = 'Police Station'; b.name = `${pick(FIRST)} Police Station`; }
+    for (const b of takeOr(1, (b) => b.type === 'Apartments' && b.ny >= 2 && b.ny <= 4 && central(b), (b) => ['Townhouse', 'Apartments', 'Warehouse'].includes(b.type) && b.ny >= 2 && central(b))) { b.type = 'Fire Station'; b.name = `${pick(FIRST)} Fire Station`; }
     for (const b of take((b) => ['Shop', 'Shops', 'Café', 'Kiosk'].includes(b.type), 3)) { b.type = 'Pharmacy'; b.name = `${pick(FIRST)} Pharmacy`; }
     for (const b of city) if (b.type === 'Shop' || b.type === 'Shops') b.type = 'Grocery';
   }

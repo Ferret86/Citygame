@@ -829,3 +829,16 @@ body.virus-mode .stats-panel .stat.sb { display: none; } /* sandbox numbers mean
 .rc-list li.bad { border-color: var(--blood); } .rc-list li.event { border-color: var(--amber); }
 .rc-list li span { color: var(--tx3); }
 .v-card.recap .v-dna { max-width: none; margin: 10px 0 0; }
+
+/* ---- the city of the next run, in the strain lab */
+.l-city { display: flex; align-items: center; gap: 14px; margin: 0 22px 12px; padding: 12px 14px; border: 1px solid var(--edge); background: rgba(166,226,46,.04); }
+.l-city > i { width: 34px; height: 34px; flex: none; display: grid; place-items: center; color: var(--acid); border: 1px solid rgba(166,226,46,.3); border-radius: 50%; }
+.l-city > i svg { width: 18px; height: 18px; }
+.l-city > div:first-of-type { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.l-city small { font: 500 10px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--tx3); }
+.l-city b { font: 700 18px/1.1 var(--head); text-transform: uppercase; letter-spacing: .05em; color: var(--tx); }
+.l-city span { font-size: 12.5px; color: var(--tx2); line-height: 1.4; }
+.l-city-btns { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.l-city-btns button { padding: 7px 12px; font: 600 11px var(--head); text-transform: uppercase; letter-spacing: .08em; color: var(--tx); background: rgba(255,255,255,.04); border: 1px solid var(--edge); cursor: pointer; }
+.l-city-btns button:hover { border-color: var(--acid); color: var(--acid2); }
+@media (max-width: 640px) { .l-city { flex-wrap: wrap; } .l-city-btns { flex-direction: row; width: 100%; } }

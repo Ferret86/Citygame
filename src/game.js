@@ -17,6 +17,7 @@ import { Virus } from './sim/virus.js';
 import { Meta } from './sim/meta.js';
 import { NightLights } from './fx/lights.js';
 import { generateCity } from './world/city.js';
+import { pendingCity } from './world/cities.js';
 import { Traffic } from './sim/traffic.js';
 import { Pedestrians } from './sim/pedestrians.js';
 import { Survival } from './sim/survival.js';
@@ -86,7 +87,9 @@ export class Game {
     this.env = new Environment(this.scene, this.renderer);
     this.rig = new CameraRig(this.camera, canvas);
 
-    const ground = generateCity(this, 11);
+    // which city: the home city, or the one a reload was asked to build
+    this.city = pendingCity();
+    const ground = generateCity(this, this.city.seed, this.city.kind);
     this.rubble.ground; // remember the ground as built
     this.scene.add(ground);
     this.buildings.build(this.scene);
@@ -169,7 +172,7 @@ export class Game {
     const away = () => { if (this.virus.on && this.virus.started && !this.virus.result) this.saver.save(); };
     addEventListener('pagehide', away);
     document.addEventListener('visibilitychange', () => { if (document.hidden) away(); });
-    this.ui.offerContinue();
+    this.ui.boot(this.city.then);
     requestAnimationFrame(this.frame);
   }
 

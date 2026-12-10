@@ -745,7 +745,7 @@ export class Virus {
     this.mark(result === 'win' ? 'key' : 'bad', result === 'win' ? 'Extinction' : 'The outbreak is beaten');
     // the record to beat, as it stood before this run
     this.prevBest = this.meta && this.meta.d.bestRun ? this.meta.d.bestRun : null;
-    if (this.meta) this.meta.record({ result, days: +(this.t / DAY).toFixed(1), inf: this.infections, country: O ? O.In / N_NATION : 0, dna: d.total, reach: this.reach(), curve: this.hist });
+    if (this.meta) this.meta.record({ result, days: +(this.t / DAY).toFixed(1), inf: this.infections, country: O ? O.In / N_NATION : 0, dna: d.total, reach: this.reach(), curve: this.hist, city: G.city ? G.city.name : '' });
     G.ui.radio('news', reason, true, result === 'win' ? 'boom' : 'ok');
     G.ui.virusEnd && G.ui.virusEnd(result, reason);
   }

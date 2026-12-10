@@ -101,7 +101,7 @@ export class SpreadMap {
       <g class="sm-hex" data-map="0">${hexes(C)}</g>
       <g class="sm-rings"><circle cx="${C.cx}" cy="${C.cy}" r="${(C.R / 60) * 10}"/><circle cx="${C.cx}" cy="${C.cy}" r="${(C.R / 60) * 30}"/><text x="${C.cx + 4}" y="${C.cy - (C.R / 60) * 30 - 4}">30 km</text></g>
       ${C.towns.map((t, i) => lbl(t, 'town', '') .replace('<circle', `<circle data-town="${i}"`)).join('')}
-      <g class="sm-place city" transform="translate(${C.cx},${C.cy})"><circle class="pulse" r="14"/><rect x="-6" y="-6" width="12" height="12" transform="rotate(45)"/><text x="12" y="16">Crumbleton</text></g>
+      <g class="sm-place city" transform="translate(${C.cx},${C.cy})"><circle class="pulse" r="14"/><rect x="-6" y="-6" width="12" height="12" transform="rotate(45)"/><text x="12" y="16">${this.g.city.name}</text></g>
     </svg>`;
     const nation = `<svg class="sm-svg" viewBox="0 0 ${N.W} ${N.H}">
       <rect width="100%" height="100%" fill="url(#sm-grid)"/>

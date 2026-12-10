@@ -149,7 +149,7 @@ export class SaveGame {
       }
       return o;
     };
-    const data = { v: VERSION, fp: this.fingerprint(), t: Date.now(), roots: {}, world: {}, reg: {} };
+    const data = { v: VERSION, fp: this.fingerprint(), t: Date.now(), city: G.city.seed, roots: {}, world: {}, reg: {} };
     for (const k of ROOTS) if (G[k]) data.roots[k] = enc(G[k], { skip: new Set(SKIPKEYS[k] || []) });
     // the ground: walls and fences the army put up, rubble piled in the streets; only what differs
     data.world.solid = G.terrain ? diff(G.terrain.solid, G.military.solid0) : null;
@@ -328,7 +328,7 @@ export class SaveGame {
       const data = this.snapshot();
       const blob = await this.pack(data);
       await this.put('run', blob);
-      await this.put('meta', { t: Date.now(), day: Math.floor(V.t / 480) + 1, inf: V.infections, gen: G.meta.d.n + 1, fp: this.fingerprint(), size: blob.length || blob.byteLength });
+      await this.put('meta', { t: Date.now(), day: Math.floor(V.t / 480) + 1, inf: V.infections, gen: G.meta.d.n + 1, fp: this.fingerprint(), city: G.city.seed, cityName: G.city.name, size: blob.length || blob.byteLength });
       return true;
     } catch (e) { console.warn('save failed', e); return false; } finally { this.busy = false; }
   }
@@ -336,6 +336,8 @@ export class SaveGame {
     const t0 = performance.now(), v = await this.get('run');
     if (!v) return false;
     const t1 = performance.now(), data = await this.unpack(v), t2 = performance.now();
+    // a run is tied to the city it was played in
+    if ((data.city || 11) !== this.game.city.seed) throw new Error('saved in another city');
     this.restore(data);
     this.timing = { read: t1 - t0, unpack: t2 - t1, restore: performance.now() - t2 };
     return true;

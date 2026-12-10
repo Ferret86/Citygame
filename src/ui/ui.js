@@ -5,6 +5,7 @@ import { Evolve } from './evolve.js';
 import { SpreadMap, MAP_GLYPH } from './spreadmap.js';
 import { GLYPH } from './glyphs.js';
 import { TOOLS } from '../game.js';
+import { KINDS, cityOf, newCitySeed, goToCity } from '../world/cities.js';
 
 const CHANNEL = { police: 'Police', fire: 'Fire', army: 'Army', news: 'News', civil: 'CB', weather: 'Weather', ems: 'EMS' };
 const TOOL_ICON = { inspect: 'inspect', charge: 'charge', missile: 'missile', meteor: 'meteor', laser: 'laser', fire: 'fire', demolish: 'demolish', quake: 'quake', zombie: 'zombie', rebuild: 'rebuild' };
@@ -253,22 +254,32 @@ export class UI {
       this.s.vp.parentNode.style.display = '';
       this.vdone.clear(); this.openVirus();
       if (resume) return;
-      setTimeout(() => this.toast('You are the virus. Click a street to release patient zero.', 'warn'), 600);
+      setTimeout(() => this.toast(`You are the virus, loose in ${this.g.city.name}. Click a street to release patient zero.`, 'warn'), 600);
       return;
     }
-    setTimeout(() => this.toast('Welcome to Crumbleton. Pick a tool from the toolbar below.', 'ok'), 600);
+    setTimeout(() => this.toast(`Welcome to ${this.g.city.name}. Pick a tool from the toolbar below.`, 'ok'), 600);
+  }
+  /** the page is up: go on with what a reload into another city was asked to do */
+  boot(then) {
+    if (then === 'run') { this.start('virus'); return; }
+    this.offerContinue(then === 'continue');
   }
   /** a run that was left half way: offer it on the title screen */
-  async offerContinue() {
+  async offerContinue(go) {
     const m = await this.g.saver.info();
     if (!m || this.g.started) return;
     const ago = (t) => { const s = (Date.now() - t) / 1000; return s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 129600 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago'; };
     const num = (n) => (n < 1000 ? Math.round(n) + '' : n < 1e6 ? (n / 1e3).toFixed(1) + 'k' : (n / 1e6).toFixed(1) + 'M');
-    const b = this.el(`<button id="play-continue" class="mode-card virus cont"><i class="m-ico">${ICONS.bio}</i><b>Continue the outbreak</b><span>Strain ${m.gen} · day ${m.day} · ${num(m.inf)} infected · saved ${ago(m.t)}</span><em>Resume run ${ICONS.arrow}</em></button>`);
+    const b = this.el(`<button id="play-continue" class="mode-card virus cont"><i class="m-ico">${ICONS.bio}</i><b>Continue the outbreak</b><span>${m.cityName || 'Crumbleton'} · strain ${m.gen} · day ${m.day} · ${num(m.inf)} infected · saved ${ago(m.t)}</span><em>Resume run ${ICONS.arrow}</em></button>`);
     const cards = document.getElementById('play').parentNode;
     cards.insertBefore(b, cards.firstChild);
     b.onclick = async () => {
       b.disabled = true; b.querySelector('em').textContent = 'Loading…';
+      // the run was played in another city: build that one first
+      if ((m.city || 11) !== this.g.city.seed) {
+        if (goToCity(m.city || 11, 'continue')) return;
+        b.disabled = false; b.querySelector('em').textContent = 'Cannot load here'; this.toast('This browser cannot switch cities: the saved run is in another one.', 'bad'); return;
+      }
       try {
         this.start('virus', true);
         await this.g.saver.load();
@@ -279,6 +290,7 @@ export class UI {
         this.toast('That saved run could not be loaded. A new run is starting.', 'warn');
       }
     };
+    if (go) b.click();
   }
   /** after a run has been loaded: the HUD follows what was loaded */
   resumed() {
@@ -528,7 +540,9 @@ export class UI {
         if (p && this.g.meta.buy(p.dataset.perk)) { this.g.audio.ui(); this.renderLab(); return; }
         const lt = e.target.closest('[data-ltab]');
         if (lt) { this.labTab = lt.dataset.ltab; this.renderLab(); return; }
-        if (e.target.closest('[data-run]')) { this.closeLab(); this.newRun(); return; }
+        if (e.target.closest('[data-run]')) { this.closeLab(); this.runIn(); return; }
+        if (e.target.closest('[data-city-new]')) { this.nextCity = cityOf(newCitySeed([this.g.city.seed, this.nextCity && this.nextCity.seed])); this.g.audio.ui(); this.renderLab(); return; }
+        if (e.target.closest('[data-city-keep]')) { this.nextCity = this.g.city; this.g.audio.ui(); this.renderLab(); return; }
         if (e.target.closest('[data-close]')) { this.closeLab(); return; }
         if (e.target.closest('[data-wipe]')) {
           if (this.wipeT && performance.now() - this.wipeT < 4000) { this.g.meta.wipe(); this.wipeT = 0; } else { this.wipeT = performance.now(); this.toast('Click again to wipe the archive: all DNA and perks are lost.', 'bad'); }
@@ -568,7 +582,7 @@ export class UI {
     const pc = (f) => (f <= 0 ? '0%' : f < 0.001 ? '<0.1%' : (f * 100).toFixed(f < 0.1 ? 1 : 0) + '%');
     let body;
     if (tab === 'History') {
-      body = d.runs.length ? `<table class="l-runs"><tr><th></th><th>Result</th><th>Days</th><th>Infected here</th><th>Country</th><th>DNA</th></tr>${d.runs.map((r) => `<tr class="${r.result}"><td>${date(r.t)}</td><td>${r.result === 'win' ? 'Won' : 'Beaten'}</td><td>${r.days}</td><td>${r.inf}</td><td>${pc(r.country)}</td><td>+${r.dna}</td></tr>`).join('')}</table>`
+      body = d.runs.length ? `<table class="l-runs"><tr><th></th><th>City</th><th>Result</th><th>Days</th><th>Infected here</th><th>Country</th><th>DNA</th></tr>${d.runs.map((r) => `<tr class="${r.result}"><td>${date(r.t)}</td><td>${r.city || 'Crumbleton'}</td><td>${r.result === 'win' ? 'Won' : 'Beaten'}</td><td>${r.days}</td><td>${r.inf}</td><td>${pc(r.country)}</td><td>+${r.dna}</td></tr>`).join('')}</table>`
         : '<p class="l-note">No runs yet. Every run ends with DNA, win or lose: the further the virus gets, the more.</p>';
     } else {
       body = `<div class="l-perks">${PERKS.filter((p) => p.group === tab).map((p) => {
@@ -593,9 +607,30 @@ export class UI {
       ${how}${prog}
       <div class="l-main"><nav class="evo-side">${nav}</nav>
         <section class="l-body"><p class="evo-blurb">${GROUPS[tab].blurb}</p>${body}</section></div>
+      ${this.cityCard()}
       <div class="l-foot"><small>${where}</small><button class="l-wipe" data-wipe>${this.wipeT && performance.now() - this.wipeT < 4000 ? 'Really wipe?' : 'Wipe archive'}</button>
         ${inRun ? '<button class="l-back" data-close>Back to the run</button>' : this.g.started ? '<button class="l-back" data-close>Keep watching</button>' : '<button class="l-back" data-close>Back</button>'}
         <button class="l-run" data-run>${inRun ? 'Abandon and start a new run' : 'Start a run'} ${ICONS.arrow}</button></div></div>`;
+  }
+  /** the city the next run is played in: a new one each time, unless the player keeps this one */
+  cityCard() {
+    const G = this.g;
+    if (!this.nextCity) this.nextCity = G.meta.d.n > 0 ? cityOf(newCitySeed([G.city.seed])) : G.city;
+    const c = this.nextCity, k = KINDS[c.kind], same = c.seed === G.city.seed;
+    return `<div class="l-city"><i>${ICONS.building || ICONS.flask}</i><div><small>Next run in</small><b>${c.name}</b><span>${k.name}. ${k.blurb}</span></div>
+      <div class="l-city-btns"><button data-city-new>Another city</button>${same ? '' : `<button data-city-keep>Stay in ${G.city.name}</button>`}</div></div>`;
+  }
+  /** start the next run in the city chosen for it: another city needs a fresh page */
+  runIn() {
+    const c = this.nextCity || this.g.city;
+    this.nextCity = null;
+    if (c.seed !== this.g.city.seed) {
+      if (this.g.started && this.g.virus.on && this.g.virus.started && !this.g.virus.result) this.g.saver.clear(); // the abandoned run
+      this.toast(`Building ${c.name}…`, 'ok');
+      if (goToCity(c.seed, 'run')) return;
+      this.toast('This browser cannot switch cities: the run starts here again.', 'warn');
+    }
+    this.newRun();
   }
   /** a fresh run as the virus, with the archive's perks */
   newRun() {

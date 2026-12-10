@@ -67,7 +67,7 @@ function clean(o) {
   if (!o || typeof o !== 'object') return d;
   d.dna = Math.max(0, +o.dna || 0); d.total = Math.max(0, +o.total || 0);
   d.wins = +o.wins || 0; d.best = +o.best || 0; d.n = +o.n || 0;
-  if (Array.isArray(o.runs)) d.runs = o.runs.slice(0, 12).map((r) => ({ t: +r.t || 0, result: r.result === 'win' ? 'win' : 'lose', days: +r.days || 0, inf: +r.inf || 0, country: +r.country || 0, dna: +r.dna || 0 }));
+  if (Array.isArray(o.runs)) d.runs = o.runs.slice(0, 12).map((r) => ({ t: +r.t || 0, result: r.result === 'win' ? 'win' : 'lose', days: +r.days || 0, inf: +r.inf || 0, country: +r.country || 0, dna: +r.dna || 0, city: typeof r.city === 'string' ? r.city.slice(0, 24) : '' }));
   const b = o.bestRun; if (b && typeof b === 'object' && +b.reach > 0) d.bestRun = { reach: +b.reach, days: +b.days || 0, result: b.result === 'win' ? 'win' : 'lose', t: +b.t || 0, curve: thin(b.curve) };
   if (o.perks && typeof o.perks === 'object') for (const p of PERKS) { const v = +o.perks[p.id] || 0; if (v > 0) d.perks[p.id] = Math.min(p.max, v); }
   return d;
