@@ -14,11 +14,26 @@ import { mulberry32 } from '../util/rng.js';
 export const HOME = 11; // the city the game has always had: Crumbleton
 
 export const KINDS = {
-  city: { name: 'County city', blurb: 'A tower or two downtown, flats and terraces around them, houses at the edge.' },
-  town: { name: 'Market town', blurb: 'Low and close: terraces, shops and gardens. Few places high enough to hold out in.' },
-  metro: { name: 'Tower city', blurb: 'Tall blocks far out from the centre. Many floors to clear, many doors to hold.' },
-  mill: { name: 'Mill town', blurb: 'Works, depots and warehouses among the terraces: big floors, few walls.' },
+  city: { name: 'County city', blurb: 'A tower or two downtown, flats and terraces around them, houses at the edge.',
+    mod: {}, traits: [] },
+  town: { name: 'Market town', blurb: 'Low and close: terraces, shops and gardens. Few places high enough to hold out in.',
+    mod: { notice: 1.6, research: 0.8, rR: 0.85 },
+    traits: [['-', 'Bites noticed sooner', 'Everyone knows everyone: a hidden bite is noticed and dealt with sooner'], ['+', 'Vaccine slower', 'Only a cottage hospital: the vaccine takes longer'], ['-', 'County slower', 'Few commuters: the county outside catches it slower']] },
+  metro: { name: 'Tower city', blurb: 'Tall blocks far out from the centre. Many floors to clear, many doors to hold.',
+    mod: { notice: 0.75, research: 1.25, rR: 1.2 },
+    traits: [['+', 'Bites unnoticed longer', 'Nobody knows their neighbours: a hidden bite goes unnoticed longer'], ['-', 'Vaccine faster', 'A university clinic: the vaccine comes sooner'], ['+', 'County faster', 'A commuter belt: the county outside catches it faster']] },
+  mill: { name: 'Mill town', blurb: 'Works, depots and warehouses among the terraces: big floors, few walls.',
+    mod: { escape: 1.5, research: 0.85, notice: 1.2 },
+    traits: [['+', 'More carriers get out', 'Lorries and vans leave day and night: more of the infected get out of the region'], ['+', 'Vaccine slower', 'No lab nearer than the county town: the vaccine takes longer'], ['-', 'Bites noticed sooner', 'Shift crews look out for each other: a hidden bite is noticed sooner']] },
 };
+/** what the kind means for the virus, in a few words: '' when nothing */
+export function kindLine(kind) {
+  const k = KINDS[kind]; if (!k || !k.traits.length) return '';
+  const say = (c) => k.traits.filter((t) => t[0] === c).map((t) => t[1].toLowerCase()).join(', ');
+  return [say('+') && 'in your favour: ' + say('+'), say('-') && 'against you: ' + say('-')].filter(Boolean).join(' · ');
+}
+/** how the kind of city tilts one of the virus's odds (1: not at all) */
+export function kindMod(kind, k) { const m = KINDS[kind] && KINDS[kind].mod[k]; return m || 1; }
 
 const A = ['Ash', 'Brack', 'Cold', 'Elm', 'Fen', 'Gall', 'Hart', 'Ivers', 'Kel', 'Lang', 'Mar', 'Nor', 'Oak', 'Pen', 'Rad', 'Shaw', 'Thorn', 'Wal', 'Whit', 'Wyck', 'Brom', 'Dun', 'Har', 'Stan'];
 const B = ['ford', 'ley', 'bury', 'ton', 'wick', 'field', 'minster', 'stead', 'bridge', 'combe', 'ham', 'well', 'by', 'mouth', 'worth', 'gate'];

@@ -972,7 +972,7 @@ export class Pedestrians {
           // the others notice the bite and deal with it before it turns (camps are drilled for this)
           const V = this.game.virus;
           if (V && V.m.tend && resH[b] > 1) V.tendIn(bl, dt); // a bleeding wound: whoever dresses it
-          if (resH[b] > 1 && rand() < dt * (bl.sv.camp ? 0.3 : 0.1) * (V ? V.m.notice : 1)) {
+          if (resH[b] > 1 && rand() < dt * (bl.sv.camp ? 0.3 : 0.1) * (V ? V.km('notice') : 1)) {
             // a doctor can take the arm or leg off before it spreads: sometimes it works
             const SO = this.game.society;
             if (!this.ill[i] && SO && SO.doctorB(bl) && rand() < (V ? V.m.amp : 0.4)) { this.amputate(i, bl); continue; }

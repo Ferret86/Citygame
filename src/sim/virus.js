@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { rand } from '../util/rng.js';
 import { PERKS } from './meta.js';
 import { EVENTS, nextEvent, eventDays } from './events.js';
+import { kindMod } from '../world/cities.js';
 
 const DAY = 480;
 const HUMAN = 0, BITTEN = 1, ZOMBIE = 2, LURK = 4, HIDE = 4;
@@ -153,6 +154,8 @@ export class Virus {
     if (on && this.meta) for (const p of PERKS) if (p.trait && this.perk(p.id)) { const t = TRAITS.find((q) => q.id === p.trait); if (t) this.apply(t, 'Innate'); }
   }
 
+  /** a mutation's value with the kind of city folded in (the city's own odds, see world/cities.js) */
+  km(k) { return this.m[k] * (this.on ? kindMod(this.game.city ? this.game.city.kind : 'city', k) : 1); }
   has(id) { return this.owned.has(id); }
   get traits() { return TRAITS; }
   /** the price after the archive's discounts */
@@ -447,7 +450,7 @@ export class Virus {
       // the camp falls when no soldier is left to hold it
       const held = M.soldiers.some((q) => q && q.alive && q.unit === 'camp');
       if (!held && (M.alive === 0 || P.countZombies(C.x, C.z, 70) >= 2)) { this.campFell(); return; }
-      if (R.goal) R.progress += step * this.m.research * (Math.max(0.5, R.lab) / 4) / this.duration();
+      if (R.goal) R.progress += step * this.km('research') * (Math.max(0.5, R.lab) / 4) / this.duration();
     } else if (R.state === 'fled') {
       // the ones who got away work on, slowly, wherever they ended up
       let working = 0;
@@ -457,7 +460,7 @@ export class Virus {
         if (P.state[r.i] === HIDE && P.home[r.i] >= 0) working++;
         else if (P.task[r.i] === 0 && G.survival) { const t = G.survival.pickShelter(P.x[r.i], P.z[r.i]); if (t) { P.task[r.i] = T_SHELTER; P.dest[r.i] = t.id; } }
       }
-      if (R.goal) R.progress += step * this.m.research * working * 0.07 / this.duration();
+      if (R.goal) R.progress += step * this.km('research') * working * 0.07 / this.duration();
       if (!R.fled.some((r) => r.alive)) {
         R.state = 'lost';
         G.ui.radio('news', this.vac.on ? 'The last of the vaccine researchers is gone. Nobody can update the vaccine any more' : 'The last of the vaccine researchers is gone. There will be no cure', true, 'bad');

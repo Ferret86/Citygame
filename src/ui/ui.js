@@ -5,7 +5,7 @@ import { Evolve } from './evolve.js';
 import { SpreadMap, MAP_GLYPH } from './spreadmap.js';
 import { GLYPH } from './glyphs.js';
 import { TOOLS } from '../game.js';
-import { KINDS, cityOf, newCitySeed, goToCity } from '../world/cities.js';
+import { KINDS, cityOf, newCitySeed, goToCity, kindLine } from '../world/cities.js';
 
 const CHANNEL = { police: 'Police', fire: 'Fire', army: 'Army', news: 'News', civil: 'CB', weather: 'Weather', ems: 'EMS' };
 const TOOL_ICON = { inspect: 'inspect', charge: 'charge', missile: 'missile', meteor: 'meteor', laser: 'laser', fire: 'fire', demolish: 'demolish', quake: 'quake', zombie: 'zombie', rebuild: 'rebuild' };
@@ -258,7 +258,7 @@ export class UI {
       this.s.vp.parentNode.style.display = '';
       this.vdone.clear(); this.openVirus();
       if (resume) return;
-      setTimeout(() => this.toast(`You are the virus, loose in ${this.g.city.name}. Click a street to release patient zero.`, 'warn'), 600);
+      setTimeout(() => { this.toast(`You are the virus, loose in ${this.g.city.name}. Click a street to release patient zero.`, 'warn'); this.kindToast(); }, 600);
       return;
     }
     setTimeout(() => this.toast(`Welcome to ${this.g.city.name}. Pick a tool from the toolbar below.`, 'ok'), 600);
@@ -635,12 +635,15 @@ export class UI {
         <button class="l-run" data-run>${inRun ? 'Abandon and start a new run' : 'Start a run'} ${ICONS.arrow}</button></div></div>`;
     if (tab === 'History') this.recapHover(this.lab);
   }
+  /** what kind of city the run is in, and what that means for the virus */
+  kindToast() { const G = this.g, l = kindLine(G.city.kind); if (l) setTimeout(() => this.toast(`${KINDS[G.city.kind].name}: ${l}`, 'info'), 1800); }
   /** the city the next run is played in: a new one each time, unless the player keeps this one */
   cityCard() {
     const G = this.g;
     if (!this.nextCity) this.nextCity = G.meta.d.n > 0 ? cityOf(newCitySeed([G.city.seed])) : G.city;
     const c = this.nextCity, k = KINDS[c.kind], same = c.seed === G.city.seed;
-    return `<div class="l-city" title="${k.blurb}"><i>${ICONS.building}</i><div><small>Next run in · ${k.name}</small><b>${c.name}</b></div>
+    const tr = k.traits.length ? k.traits.map((t) => `<span class="${t[0] === '+' ? 'up' : 'dn'}" title="${t[2]}">${t[0] === '+' ? '+' : '\u2212'} ${t[1]}</span>`).join('') : '<span>No quirks</span>';
+    return `<div class="l-city" title="${k.blurb}"><i>${ICONS.building}</i><div><small>Next run in · ${k.name}</small><b>${c.name}</b><em class="l-city-tr">${tr}</em></div>
       <div class="l-city-btns"><button data-city-new>Another city</button>${same ? '' : `<button data-city-keep>Stay in ${G.city.name}</button>`}</div></div>`;
   }
   /** start the next run in the city chosen for it: another city needs a fresh page */
@@ -664,7 +667,7 @@ export class UI {
     document.body.classList.add('virus-mode'); document.body.classList.remove('v-started');
     this.s.vp.parentNode.style.display = '';
     this.selectTool('zombie'); this.vdone.clear(); this.evo.close(); this.openVirus();
-    this.toast('A new run: click a street to release patient zero.', 'warn');
+    this.toast('A new run: click a street to release patient zero.', 'warn'); this.kindToast();
   }
 
   renderOutside() {

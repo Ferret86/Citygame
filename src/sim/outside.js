@@ -76,7 +76,7 @@ export class Outside {
   clock() { const G = this.game, h = G.env.hour; return `D${G.climate.day + 1} ${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`; }
   radio(ch, text, toast = false, kind = 'info') { this.game.ui.radio(ch, text, toast, kind); this.news.unshift({ t: this.clock(), text }); if (this.news.length > 12) this.news.pop(); }
   /** a mutation of the virus that changes the outside (1 when not playing the virus) */
-  vm(k) { const V = this.game.virus; return V && V.on ? V.m[k] : 1; }
+  vm(k) { const V = this.game.virus; return V && V.on ? V.km(k) : 1; }
   once(key, fn) { if (this.said.has(key)) return; this.said.add(key); fn(); }
 
   // ------------------------------------------------------------ getting out
@@ -154,7 +154,7 @@ export class Outside {
       const live = a.H + a.V;
       const reach = live > 0 ? Math.max(0, 1 - floor * a.N / live) : 0; // the holdouts nobody gets to
       const fin = live < 0.01 * a.N ? 0.3 : 1;                         // the last ones are hard to find
-      const b = a.b0 * B * (k ? V.m.rN : V.m.rR) * fin * reach;
+      const b = a.b0 * B * (k ? V.km('rN') : V.km('rR')) * fin * reach;
       const inf = Math.min(a.H, b * a.Z * a.H / a.N * d);
       const infV = Math.min(a.V, b * a.Z * a.V / a.N * (1 - eff) * d);
       // the ones the virus cannot reach dig in, then come out and clear the dead, harder every day
