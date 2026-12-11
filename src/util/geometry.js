@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { uniforms, withSnow } from '../shared.js';
+import { uniforms, withSnow, addReflection } from '../shared.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
 
@@ -44,7 +44,7 @@ export const BOX = new THREE.BoxGeometry(1, 1, 1);
  * (applied where aPaint = 1) and night-time emissive parts (aEmit codes):
  * 1 headlight, 2 tail light, 3 street lamp bulb, 4 always-on soft glow.
  */
-export function tintMaterial({ roughness = 0.8, metalness = 0, flat = false, snow = 1 } = {}) {
+export function tintMaterial({ roughness = 0.8, metalness = 0, flat = false, snow = 1, refl = 0 } = {}) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness, flatShading: flat });
   m.onBeforeCompile = (sh) => {
     withSnow(sh, snow.toFixed(2));
@@ -64,8 +64,10 @@ export function tintMaterial({ roughness = 0.8, metalness = 0, flat = false, sno
           else if (vEmit < 3.5) totalEmissiveRadiance += vec3(1.0, 0.8, 0.5) * (uNight * 2.2);
           else totalEmissiveRadiance += diffuseColor.rgb * 1.5;
         }`);
+    // sky in the paint and, stronger, in the dark glass
+    if (refl) addReflection(sh, refl, 0.06, 'mix(1.0, 0.45, smoothstep(0.05, 0.35, dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15)))) * step(vEmit, 0.5)');
   };
-  m.customProgramCacheKey = () => 'tint' + flat + snow;
+  m.customProgramCacheKey = () => 'tint' + flat + snow + refl;
   return m;
 }
 

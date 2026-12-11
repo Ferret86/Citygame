@@ -1,7 +1,7 @@
 import { SCAR_GLSL } from './scars.js';
 import { SKY_GLSL } from './skylight.js';
 import * as THREE from 'three';
-import { uniforms, GLSL_NOISE, withSnow } from '../shared.js';
+import { uniforms, GLSL_NOISE, withSnow, REFL_GLSL } from '../shared.js';
 
 export const K = { GRASS: 0, ASPHALT: 1, SIDEWALK: 2, PLAZA: 3, MARK: 4, WATER: 5, SOIL: 6, PARKING: 7, CURB: 8, FIELD: 9, HEDGE: 10, PATH: 11, YMARK: 12, COURT: 13, SAND: 14 };
 
@@ -111,7 +111,7 @@ function makeGroundMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
   m.onBeforeCompile = (sh) => {
     withSnow(sh, '(k == 1 || k == 7) ? 0.2 + 0.55 * fbm(p * 0.12) : k == 5 ? 0.55 : 1.0');
-    Object.assign(sh.uniforms, { uTime: uniforms.uTime, uSky: uniforms.uSky, uNight: uniforms.uNight, uRain: uniforms.uRain, uScar: uniforms.uScar, uScarHalf: uniforms.uScarHalf, uSkyVis: uniforms.uSkyVis, uSkyHalf: uniforms.uSkyHalf });
+    Object.assign(sh.uniforms, { uTime: uniforms.uTime, uSky: uniforms.uSky, uNight: uniforms.uNight, uRain: uniforms.uRain, uScar: uniforms.uScar, uScarHalf: uniforms.uScarHalf, uSkyVis: uniforms.uSkyVis, uSkyHalf: uniforms.uSkyHalf, uHorizon: uniforms.uHorizon });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         attribute float aKind; varying float vKind; varying vec3 vW;`)
@@ -121,7 +121,8 @@ function makeGroundMaterial() {
       .replace('#include <common>', `#include <common>
         uniform float uTime; uniform vec3 uSky; uniform float uNight; uniform float uRain; uniform sampler2D uScar; uniform float uScarHalf; varying float vKind; varying vec3 vW;
         ${SKY_GLSL}
-        ${GLSL_NOISE}`)
+        ${GLSL_NOISE}
+        ${REFL_GLSL}`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
         { // baked sky light: dim street canyons, contact shadow along the walls
           float sv = skyAt(vW.xz).x;
@@ -153,7 +154,14 @@ function makeGroundMaterial() {
           diffuseColor.rgb *= (0.93 + 0.09 * hash12(floor(p / 0.9))) * (1.0 - l * 0.14);
         } else if (k == 5) { // water
           float w = vnoise(p * 1.3 + uTime * 0.6) * 0.5 + vnoise(p * 2.7 - uTime * 0.8) * 0.5;
-          diffuseColor.rgb = mix(diffuseColor.rgb, uSky * 0.9 + 0.05, 0.25 + 0.2 * w);
+          // ripples tilt the mirror: sky, far rooftops and the city's own lights in the water
+          vec2 wg = vec2(vnoise(p * 0.9 + vec2(uTime * 0.5, 0.0)) - vnoise(p * 0.9 + vec2(0.37 - uTime * 0.4, 0.0)),
+                         vnoise(p * 0.9 + vec2(0.0, uTime * 0.45)) - vnoise(p * 0.9 + vec2(0.0, 0.37 - uTime * 0.35)));
+          vec3 wn = normalize(vec3(wg.x * 0.22, 1.0, wg.y * 0.22));
+          vec3 wv = normalize(cameraPosition - vW);
+          float wf = 0.2 + 0.8 * pow(1.0 - clamp(dot(wv, wn), 0.0, 1.0), 4.0);
+          diffuseColor.rgb *= 0.55 + 0.15 * w;
+          em += skyRefl(reflect(-wv, wn)) * wf * 0.9;
           rough = 0.15;
         } else if (k == 6) { // soil beds
           diffuseColor.rgb *= 0.8 + 0.3 * vnoise(p * 4.0);

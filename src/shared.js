@@ -5,6 +5,7 @@ export const uniforms = {
   uNight: { value: 0 },      // 0 = day, 1 = full night
   uLit: { value: 0 },        // fraction of windows lit
   uSky: { value: new THREE.Color(0.6, 0.7, 0.8) },
+  uHorizon: { value: new THREE.Color(0.84, 0.89, 0.93) }, // sky colour at the horizon (the fog colour)
   uSunCol: { value: new THREE.Color(1, 1, 1) },
   uAmb: { value: new THREE.Color(1, 1, 1) },
   uSnow: { value: 0 },       // snow cover 0..1
@@ -33,3 +34,42 @@ float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i=0;i<4;i++){ s += a*vnoise(
 float rectAA(vec2 p, vec2 lo, vec2 hi){ vec2 w = max(fwidth(p), vec2(1e-4)) * 0.8;
   vec2 a = smoothstep(lo - w, lo + w, p) * (1.0 - smoothstep(hi - w, hi + w, p)); return a.x * a.y; }
 `;
+
+/**
+ * Sky seen in a mirror direction R (world space): horizon to zenith, with a ragged
+ * band of far rooftops cutting off the low sky and darker ground below it. Needs
+ * uSky and uNight declared by the material; declares uHorizon itself.
+ */
+export const REFL_GLSL = /* glsl */ `
+uniform vec3 uHorizon;
+float reflHash(float x) { return fract(sin(x * 127.1 + 311.7) * 43758.5453); }
+vec3 skyRefl(vec3 R) {
+  float y = R.y;
+  vec3 up = mix(uHorizon, uSky * 0.9, smoothstep(0.0, 0.6, y));
+  float a = floor(atan(R.z, R.x) * 9.0);
+  float roof = 0.025 + 0.1 * reflHash(a) * step(0.35, reflHash(a + 17.0));
+  vec3 city = uHorizon * 0.4 + uNight * vec3(0.05, 0.04, 0.02) * reflHash(a + 5.0);
+  vec3 c = y > roof ? up : city;
+  if (y < 0.0) c = mix(city, uHorizon * 0.22, smoothstep(0.0, -0.4, y));
+  return c;
+}
+`;
+
+/**
+ * Sky reflections on a MeshStandardMaterial (call at the end of onBeforeCompile).
+ * k: strength, fmin: reflectance looking straight on (Fresnel rises towards grazing).
+ * `weight` is a GLSL expression scaling it per pixel (e.g. stronger on dark glass).
+ */
+export function addReflection(sh, k = 1, fmin = 0.05, weight = '1.0') {
+  for (const u of ['uSky', 'uNight', 'uHorizon']) sh.uniforms[u] = uniforms[u];
+  const decl = (sh.fragmentShader.includes('uniform vec3 uSky;') ? '' : 'uniform vec3 uSky;\n') + (sh.fragmentShader.includes('uniform float uNight;') ? '' : 'uniform float uNight;\n');
+  sh.fragmentShader = sh.fragmentShader
+    .replace('void main() {', `${decl}${REFL_GLSL}\nvoid main() {`)
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      { vec3 Vv = normalize(vViewPosition);
+        vec3 Rw = inverseTransformDirection(reflect(-Vv, normal), viewMatrix);
+        float F = ${fmin.toFixed(3)} + ${(1 - fmin).toFixed(3)} * pow(1.0 - clamp(dot(Vv, normal), 0.0, 1.0), 4.0);
+        float kk = ${k.toFixed(3)} * (${weight}) * F;
+        diffuseColor.rgb *= 1.0 - kk * 0.6;
+        totalEmissiveRadiance += skyRefl(Rw) * kk; }`);
+}

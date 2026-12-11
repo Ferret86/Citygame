@@ -90,6 +90,7 @@ export class Environment {
     uniforms.uNight.value = night;
     uniforms.uLit.value = lerp('lit');
     uniforms.uSky.value.copy(this._sky);
+    uniforms.uHorizon.value.copy(this._bg);
     uniforms.uSunCol.value.copy(this._sunCol);
     // ambient light colour for unlit particles
     uniforms.uAmb.value.copy(this._sky).multiplyScalar(0.55).add(this._sunCol.clone().multiplyScalar(0.45 * Math.min(1, lerp('si') / 3)));

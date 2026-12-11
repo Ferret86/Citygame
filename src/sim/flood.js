@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { WORLD_HALF } from '../config.js';
-import { uniforms, GLSL_NOISE } from '../shared.js';
+import { uniforms, GLSL_NOISE, addReflection } from '../shared.js';
 import { SITES, WATER, inPoly } from '../world/outskirts.js';
 import { rand } from '../util/rng.js';
 
@@ -45,7 +45,9 @@ export class Flood {
     // the reservoir surface
     const D = SITES.dam, shape = new THREE.Shape(D.res.map(([x, z]) => new THREE.Vector2(x, -z)));
     const rg = new THREE.ShapeGeometry(shape); rg.rotateX(-Math.PI / 2);
-    this.resMesh = new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ color: 0x4a7f9f, roughness: 0.18, metalness: 0.1 }));
+    const resMat = new THREE.MeshStandardMaterial({ color: 0x3f6f8c, roughness: 0.18, metalness: 0.1 });
+    resMat.onBeforeCompile = (sh) => addReflection(sh, 1.0, 0.14);
+    this.resMesh = new THREE.Mesh(rg, resMat);
     this.resMesh.receiveShadow = true;
     scene.add(this.resMesh);
 
@@ -86,6 +88,7 @@ export class Flood {
           diffuseColor.rgb = mix(mud * (0.9 + 0.15 * rip), vec3(0.8, 0.77, 0.68), foam * 0.75);
           diffuseColor.a = smoothstep(0.012, 0.15, fd) * 0.97;`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.3, 0.75, smoothstep(0.5, 0.85, n));');
+      addReflection(sh, 0.55, 0.08, '(1.0 - foam)');
     };
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.renderOrder = 2;

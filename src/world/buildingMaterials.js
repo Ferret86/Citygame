@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { uniforms, GLSL_NOISE, withSnow } from '../shared.js';
+import { uniforms, GLSL_NOISE, withSnow, REFL_GLSL } from '../shared.js';
 import { SKY_GLSL } from './skylight.js';
 import { FACADE_TILE } from './facadeTex.js';
 
@@ -15,11 +15,11 @@ export function makeBlockMaterial() {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.86, metalness: 0.0 });
   m.onBeforeCompile = (sh) => {
     withSnow(sh);
-    Object.assign(sh.uniforms, { uNight: uniforms.uNight, uLit: uniforms.uLit, uSky: uniforms.uSky, uTime: uniforms.uTime, uSkyVis: uniforms.uSkyVis, uSkyHalf: uniforms.uSkyHalf, uFacTex: uniforms.uFacTex });
+    Object.assign(sh.uniforms, { uNight: uniforms.uNight, uLit: uniforms.uLit, uSky: uniforms.uSky, uTime: uniforms.uTime, uSkyVis: uniforms.uSkyVis, uSkyHalf: uniforms.uSkyHalf, uFacTex: uniforms.uFacTex, uHorizon: uniforms.uHorizon });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec3 aColor; attribute vec3 aColor2; attribute vec4 aStyle; attribute vec4 aFrag; attribute float aDmg; attribute vec3 aLife;
-        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; varying vec4 vStyle; varying float vDmg; varying vec3 vLife; varying vec3 vWP;`)
+        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; flat varying vec4 vStyle; varying float vDmg; varying vec3 vLife; varying vec3 vWP;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
         vWP = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
@@ -30,10 +30,11 @@ export function makeBlockMaterial() {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform float uNight; uniform float uLit; uniform vec3 uSky; uniform float uTime;
-        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; varying vec4 vStyle; varying float vDmg; varying vec3 vLife; varying vec3 vWP;
+        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; flat varying vec4 vStyle; varying float vDmg; varying vec3 vLife; varying vec3 vWP;
         uniform sampler2D uFacTex;
         ${SKY_GLSL}
-        ${GLSL_NOISE}`)
+        ${GLSL_NOISE}
+        ${REFL_GLSL}`)
       .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `
         vec4 diffuseColor = vec4( diffuse, opacity );
         vec3 n = vONormal;
@@ -143,7 +144,11 @@ export function makeBlockMaterial() {
             dark = rectAA(uv, vec2(-0.45, -0.5), vec2(0.45, -0.46)) * 0.6;
           }
           // relief: glass set back in the wall, frames just behind the face, sills and pilasters proud of it
-          bumpH += -0.16 * win - 0.05 * clamp(frame, 0.0, 1.0) + 0.05 * clamp(trim, 0.0, 1.0);
+          // soft-edged so the bent normal spreads over a few pixels instead of flickering along the edge
+          float recess = (hi.x > lo.x)
+            ? smoothstep(lo.x - 0.04, lo.x + 0.02, uv.x) * (1.0 - smoothstep(hi.x - 0.02, hi.x + 0.04, uv.x)) * smoothstep(lo.y - 0.04, lo.y + 0.02, uv.y) * (1.0 - smoothstep(hi.y - 0.02, hi.y + 0.04, uv.y))
+            : clamp(win, 0.0, 1.0);
+          bumpH = mix(bumpH, -0.12, recess) + 0.03 * clamp(trim, 0.0, 1.0); // glass is smooth
           // weathering, worse on older buildings: grime at the foot, streaks under the sills, drips from the parapet, water stains
           {
             float wall = 1.0 - clamp(win + frame, 0.0, 1.0);
@@ -171,23 +176,54 @@ export function makeBlockMaterial() {
           col *= 1.0 - dark * 0.5;
           // glass
           float h = hash12(vec2(seed * 91.7 + float(bit) * 3.1, floor(uv.x * 2.0 + 0.5) * 0.37 + seed));
-          vec3 g = mix(vec3(0.16, 0.2, 0.26), uSky * 0.75 + vec3(0.06, 0.07, 0.09), 0.35 + 0.45 * smoothstep(-0.3, 0.35, uv.y));
-          g += 0.06 * step(0.85, fract((uv.x - uv.y) * 1.3 + seed));
           float lit = step(h, uLit * vLife.x) * step(vDmg, 0.45);
           // grid is down but people are holed up inside: a few flickering candles
           float candle = (1.0 - vLife.x) * vLife.y * step(h, 0.22) * uNight * step(vDmg, 0.45);
           vec3 warm = mix(vec3(1.0, 0.68, 0.35), vec3(1.0, 0.86, 0.6), hash12(vec2(h, seed)));
           if (h > 0.82) warm = vec3(0.75, 0.82, 1.0);
           float curtain = 0.65 + 0.35 * vnoise(uv * vec2(6.0, 3.0) + h * 40.0);
+          // ---- a room behind the pane (interior mapping: the view ray is followed into a box 3.6 m deep) ----
+          vec3 Vw = normalize(vWP - cameraPosition);
+          vec3 U = abs(n.x) > 0.5 ? vec3(0.0, 0.0, -sign(n.x)) : vec3(sign(n.z), 0.0, 0.0);
+          vec3 rd = vec3(dot(Vw, U), Vw.y, max(-dot(Vw, n), 0.05));
+          vec2 P0 = vec2(uv.x * 3.0, uv.y * 3.2);
+          vec2 sg = vec2(rd.x >= 0.0 ? 1.0 : -1.0, rd.y >= 0.0 ? 1.0 : -1.0);
+          vec2 rxy = sg * max(abs(rd.xy), vec2(1e-4));
+          vec2 tR = (sg * vec2(1.45, 1.55) - P0) / rxy;
+          float tb = 3.6 / rd.z;
+          vec3 hp = vec3(P0, 0.0) + rd * min(min(tR.x, tR.y), tb);
+          float rr = hash12(vec2(h * 53.1, seed + 2.0));
+          vec3 wallC = rr < 0.4 ? vec3(0.78, 0.74, 0.66) : rr < 0.7 ? vec3(0.62, 0.67, 0.71) : vec3(0.74, 0.62, 0.54);
+          vec3 room;
+          if (tb <= tR.x && tb <= tR.y) {
+            room = wallC;
+            float fx = (rr - 0.5) * 1.6, fw = 0.55 + 0.45 * fract(rr * 3.1), fh = -0.85 + 0.9 * fract(rr * 7.3);
+            room *= 1.0 - 0.5 * step(hp.y, fh) * step(abs(hp.x - fx), fw);                  // sofa, desk or shelves
+            room *= 1.0 - 0.22 * step(abs(hp.x + fx * 0.8), 0.28) * step(abs(hp.y - 0.25), 0.3); // a picture or a door
+          } else if (tR.y < tR.x) {
+            room = rd.y < 0.0 ? (rr < 0.55 ? vec3(0.36, 0.26, 0.18) : vec3(0.4, 0.4, 0.42)) : vec3(0.86, 0.85, 0.82);
+          } else room = wallC * 0.8;
+          room *= 1.0 - 0.45 * clamp(hp.z / 3.6, 0.0, 1.0);
+          // blinds pulled part way down in some windows
+          float span = hi.y - lo.y;
+          float drop = step(0.55, fract(rr * 5.7)) * (0.15 + 0.7 * fract(rr * 11.3));
+          float blind = span > 0.0 ? smoothstep(hi.y - drop * span - 0.01, hi.y - drop * span, uv.y) : 0.0;
+          room = mix(room, vec3(0.8, 0.78, 0.72) * curtain, blind);
+          float dayL = (1.0 - uNight) * dot(uSky, vec3(0.3, 0.55, 0.15));
+          vec3 inside = room * (0.32 * dayL + lit * 1.3 * warm * mix(1.0, curtain, blind));
+          inside += room * candle * vec3(1.0, 0.5, 0.16) * (0.9 + 0.4 * sin(uTime * 7.0 + h * 40.0) + 0.25 * sin(uTime * 13.0 + h * 17.0));
+          // ---- the sky in the glass, stronger at grazing angles and on coated office glazing ----
+          float cs = clamp(-dot(Vw, n), 0.0, 1.0);
+          float fmin = wt == 2 ? 0.32 : 0.12;
+          float F = (fmin + (1.0 - fmin) * pow(1.0 - cs, 4.0)) * (1.0 - blind * 0.5);
           // the reveal shades the top and one side of the recessed pane
           float reveal = (hi.y > lo.y) ? max(smoothstep(hi.y - 0.09, hi.y, uv.y), 0.6 * smoothstep(lo.x + 0.06, lo.x, uv.x)) : 0.0;
-          g *= 1.0 - 0.5 * reveal;
-          col = mix(col, g * (1.0 - lit * 0.6), win);
-          emis += win * lit * warm * curtain * 1.05;
-          emis += win * candle * vec3(1.0, 0.5, 0.16) * (0.55 + 0.25 * sin(uTime * 7.0 + h * 40.0) + 0.15 * sin(uTime * 13.0 + h * 17.0));
-          glass = win;
-          // broken windows when damaged
-          col = mix(col, vec3(0.05), win * step(0.45, vDmg));
+          vec3 pane = (inside * (1.0 - F) + skyRefl(reflect(Vw, n)) * F) * (1.0 - 0.45 * reveal * (1.0 - lit));
+          float broken = step(0.45, vDmg);
+          pane = mix(pane, room * 0.18 * dayL, broken); // no glass left: just the gutted room
+          col = mix(col, vec3(0.03), win);
+          emis += win * pane;
+          glass = win * (1.0 - broken);
           // fire raging inside: flames behind the (broken) windows
           float fz = vLife.z * (0.65 + 0.25 * sin(uTime * 11.0 + seed * 7.0 + uv.x * 5.0) + 0.1 * sin(uTime * 27.0 + seed));
           emis += win * fz * mix(vec3(1.0, 0.32, 0.05), vec3(1.0, 0.75, 0.3), smoothstep(-0.3, 0.3, -uv.y)) * 3.2;
@@ -251,7 +287,7 @@ export function makeBlockMaterial() {
           reflectedLight.directDiffuse *= 0.85 + 0.15 * sv;
         }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += emis + glass * uSky * 0.12 * (1.0 - uNight);`);
+        totalEmissiveRadiance += emis;`);
   };
   m.customProgramCacheKey = () => 'blockmat';
   return m;
