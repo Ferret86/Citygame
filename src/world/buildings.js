@@ -40,6 +40,7 @@ export class Buildings {
       dirty: false, inQueue: false, min: new THREE.Vector3(), max: new THREE.Vector3(), collapsed: false,
     };
     const st = desc.style;
+    const bTone = ((b.id * 0.6180339 + desc.x0 * 0.0137) % 1 + 1) % 1 * 0.4;
     const hAt = (ix, iz) => (ix < 0 || iz < 0 || ix >= nx || iz >= nz) ? 0 : heights[ix + iz * nx];
     for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < nx; ix++) {
       const h = hAt(ix, iz);
@@ -56,7 +57,7 @@ export class Buildings {
           center: new THREE.Vector3(desc.x0 + (ix + 0.5) * CELL, BLOCK_Y + (iy + 0.5) * FLOOR_H, desc.z0 + (iz + 0.5) * CELL),
           size: new THREE.Vector3(CELL, FLOOR_H, CELL), rotY: 0,
           color: st.facade, color2: st.trim,
-          style: [st.win, (iy === 0 && st.shop) ? 1 : 0, rand() * 100, mask],
+          style: [st.win, ((iy === 0 && st.shop) ? 1 : 0) + bTone, rand() * 100, mask], // y: shop flag + per-building tone 0..0.4
           supports: null,
         };
         b.cells[ix + nx * (iz + nz * iy)] = p.id;

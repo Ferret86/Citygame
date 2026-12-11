@@ -8,11 +8,12 @@ import { blockType, canalRow } from './cities.js';
 import { shapeWater } from './outskirts.js';
 
 export const FAC = {
-  cream: 0xefe2c4, white: 0xf0eee6, gray: 0xd3d0c8, pink: 0xe9b6ad, yellow: 0xead08e, blue: 0xb5c8d6, sand: 0xd8bd94,
-  brick: 0xa34f3b, dbrick: 0x7b3a2c, terra: 0xc56b48, mint: 0xbcd6bd, ochre: 0xd5a050, salmon: 0xe39b7d, lav: 0xc9bfd8,
+  // muted building materials: limestone, render, concrete, brick (keys kept from the old pastel set)
+  cream: 0xd9ccb0, white: 0xdedbd3, gray: 0xaeaca6, pink: 0xc9a294, yellow: 0xd2bd8f, blue: 0xa3acb3, sand: 0xc4ab88,
+  brick: 0x8e4a3a, dbrick: 0x6a3a2f, terra: 0xa8644b, mint: 0xb3bcaa, ochre: 0xbf9560, salmon: 0xc58f78, lav: 0xb4adb5,
 };
-const ROOFS = { slate: 0x4d535e, red: 0x8f3f2e, terra: 0xb2573a, blue: 0x5a6878, brown: 0x5b4434, green: 0x5d8a68, dark: 0x3d3f45 };
-const TRIM = { white: 0xf6f3ea, cream: 0xe8dcc0, dgray: 0x4a4c50, green: 0x4f7c55, blue: 0x4b6c8d, red: 0xc2463b, navy: 0x34507a, orange: 0xd9773a };
+const ROOFS = { slate: 0x4a4f57, red: 0x7d3f31, terra: 0x985442, blue: 0x56606a, brown: 0x564538, green: 0x667d6c, dark: 0x3d3f43 };
+const TRIM = { white: 0xe6e2d8, cream: 0xd8ccb2, dgray: 0x4a4c50, green: 0x4f6b52, blue: 0x4d6274, red: 0xa04538, navy: 0x36485f, orange: 0xb87a4a };
 
 const FIRST = ['Maple', 'Linden', 'Harbor', 'Juniper', 'Rosewood', 'Elm', 'Willow', 'Cedar', 'Aster', 'Beacon', 'Clover', 'Orchard', 'Sparrow', 'Marigold', 'Hazel', 'Foxglove', 'Primrose', 'Bramble', 'Kestrel', 'Laurel'];
 

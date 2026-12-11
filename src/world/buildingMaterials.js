@@ -17,13 +17,18 @@ export function makeBlockMaterial() {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec3 aColor; attribute vec3 aColor2; attribute vec4 aStyle; attribute vec4 aFrag; attribute float aDmg; attribute vec3 aLife;
-        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; varying vec4 vStyle; varying float vDmg; varying vec3 vLife;`)
+        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; varying vec4 vStyle; varying float vDmg; varying vec3 vLife; varying vec3 vWP;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+        vWP = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
+        #else
+        vWP = (modelMatrix * vec4(position, 1.0)).xyz;
+        #endif
         vLocal = position * aFrag.w + aFrag.xyz; vONormal = normal; vC1 = aColor; vC2 = aColor2; vStyle = aStyle; vDmg = aDmg; vLife = aLife;`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform float uNight; uniform float uLit; uniform vec3 uSky; uniform float uTime;
-        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; varying vec4 vStyle; varying float vDmg; varying vec3 vLife;
+        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; varying vec4 vStyle; varying float vDmg; varying vec3 vLife; varying vec3 vWP;
         ${GLSL_NOISE}`)
       .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `
         vec4 diffuseColor = vec4( diffuse, opacity );
@@ -37,12 +42,16 @@ export function makeBlockMaterial() {
         bool ext = boundary && ((mask >> bit) & 1) == 1;
         int wt = int(vStyle.x + 0.5);
         float seed = vStyle.z;
+        float bsd = fract(vStyle.y) * 2.5; // the same for every cell of a building
         vec3 col = vC1;
         float glass = 0.0; vec3 emis = vec3(0.0); float rough = 0.86;
         float nz = vnoise(uv * vec2(9.0, 9.0) + seed * 17.0);
         if (ext && bit != 2 && bit != 3) {
           // ---------- facade ----------
           col *= 0.93 + 0.1 * nz;
+          // every building weathered a little differently: lighter or darker, warmer or cooler
+          float tw = fract(bsd * 7.137), tc = fract(bsd * 3.731) - 0.5;
+          col *= (0.88 + 0.2 * tw) * vec3(1.0 + tc * 0.06, 1.0, 1.0 - tc * 0.06);
           if (wt == 3) { // brick texture
             vec2 bp = vec2(uv.x * 12.0, uv.y * 20.0);
             bp.x += step(1.0, mod(floor(bp.y), 2.0)) * 0.5;
@@ -142,8 +151,13 @@ export function makeBlockMaterial() {
           emis += win * fz * mix(vec3(1.0, 0.32, 0.05), vec3(1.0, 0.75, 0.3), smoothstep(-0.3, 0.3, -uv.y)) * 3.2;
         } else if (ext && bit == 2) {
           // ---------- flat roof ----------
-          col = vec3(0.6, 0.59, 0.56) * (0.86 + 0.14 * vnoise(uv * 40.0 + seed)) ;
-          col = mix(col, vC1 * 0.95, 0.25);
+          // gravel, tar or membrane depending on the building; patched, stained, darker by the drains
+          float rk = fract(bsd * 5.311);
+          vec3 rc = rk < 0.45 ? vec3(0.3, 0.29, 0.27) : rk < 0.8 ? vec3(0.17, 0.17, 0.17) : vec3(0.4, 0.4, 0.39);
+          vec2 wp = vWP.xz;
+          col = rc * (0.84 + 0.18 * vnoise(wp * 1.3) + 0.1 * vnoise(wp * 6.0));
+          col *= 0.86 + 0.24 * smoothstep(0.3, 0.7, fbm(wp * 0.12 + bsd * 9.0));
+          col = mix(col, vC1 * 0.5, 0.12);
           float rim = 0.0;
           if (((mask >> 0) & 1) == 1) rim = max(rim, smoothstep(0.42, 0.45, vLocal.x));
           if (((mask >> 1) & 1) == 1) rim = max(rim, smoothstep(0.42, 0.45, -vLocal.x));

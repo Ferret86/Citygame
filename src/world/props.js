@@ -40,8 +40,8 @@ function bushGeometry() {
   return b.build();
 }
 
-const TREE_GREENS = [0x5f9a4a, 0x6fa651, 0x4e8a42, 0x7fb15a, 0x588f3f, 0x8bb862, 0x4a7d3a];
-const PINE_GREENS = [0x3f6e45, 0x4a7a4b, 0x36603e];
+const TREE_GREENS = [0x55794a, 0x627f4c, 0x4a6b40, 0x6d8452, 0x50703e, 0x758956, 0x46623a, 0x5f6f45];
+const PINE_GREENS = [0x3a5a40, 0x44624a, 0x33513a];
 
 /** Destructible street furniture: trees, pines, lamps, bushes. */
 export class Props {

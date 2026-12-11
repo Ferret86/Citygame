@@ -124,7 +124,7 @@ export class UI {
       <h4>Graphics</h4>
       <div class="seg" id="q-seg"><button data-q="auto">Auto</button><button data-q="low">Low</button><button data-q="medium">Medium</button><button data-q="high">High</button></div>
       <div class="q-note" id="q-note"></div>
-      <label class="tog"><input type="checkbox" id="o-ink" checked><span></span>Ink outlines</label>
+      <label class="tog"><input type="checkbox" id="o-ink"><span></span>Ink outlines</label>
       <label class="tog"><input type="checkbox" id="o-ao" checked><span></span>Ambient occlusion</label>
       <label class="tog"><input type="checkbox" id="o-bloom" checked><span></span>Bloom</label>
       <h4>Sound</h4>

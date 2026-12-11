@@ -4,12 +4,30 @@ import { uniforms, GLSL_NOISE, withSnow } from '../shared.js';
 
 export const K = { GRASS: 0, ASPHALT: 1, SIDEWALK: 2, PLAZA: 3, MARK: 4, WATER: 5, SOIL: 6, PARKING: 7, CURB: 8, FIELD: 9, HEDGE: 10, PATH: 11, YMARK: 12, COURT: 13, SAND: 14 };
 
+// realistic toning of the authored ground colours: greens go olive and less saturated,
+// pale paving and sand come down from near-white to weathered concrete and stone
+const _hsl = {}, _t = new THREE.Color(), _tc = new Map();
+function tone(col, k) {
+  const key = col.getHex() * 16 + k;
+  let r = _tc.get(key);
+  if (r) return r;
+  col.getHSL(_hsl, THREE.SRGBColorSpace);
+  let { h, s, l } = _hsl;
+  if (k === K.GRASS || k === K.FIELD || k === K.HEDGE) { if (h > 0.15 && h < 0.4) h = h - (h - 0.2) * 0.35; s *= 0.68; l *= 0.9; }
+  else if (k === K.SIDEWALK || k === K.PLAZA || k === K.PATH || k === K.CURB || k === K.SAND || k === K.COURT || k === K.PARKING) { s *= 0.6; if (l > 0.46) l = 0.46 + (l - 0.46) * 0.5; }
+  else if (k === K.SOIL) s *= 0.75;
+  _t.setHSL(h, s, l, THREE.SRGBColorSpace);
+  r = { r: _t.r, g: _t.g, b: _t.b }; _tc.set(key, r);
+  return r;
+}
+
 /** Builds the static ground: roads, sidewalks, lots, markings, countryside. */
 export class GroundBuilder {
   constructor() { this.P = []; this.N = []; this.C = []; this.K = []; }
   _tri(a, b, c, n, col, k) {
     this.P.push(...a, ...b, ...c); this.N.push(...n, ...n, ...n);
-    for (let i = 0; i < 3; i++) { this.C.push(col.r, col.g, col.b); this.K.push(k); }
+    const t = tone(col, k);
+    for (let i = 0; i < 3; i++) { this.C.push(t.r, t.g, t.b); this.K.push(k); }
   }
   quad(x0, z0, x1, z1, y, kind, color) {
     const c = new THREE.Color(color);

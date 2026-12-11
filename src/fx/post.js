@@ -28,6 +28,7 @@ const InkAOShader = {
       vec3 n = nrm(vUv);
       // outlines
       float e = 0.0;
+      if (uLine > 0.0) {
       vec2 lw = px * 1.3; vec2 offs[4]; offs[0] = vec2(lw.x, 0.0); offs[1] = vec2(-lw.x, 0.0); offs[2] = vec2(0.0, lw.y); offs[3] = vec2(0.0, -lw.y);
       for (int i = 0; i < 4; i++) {
         float dd = lin(vUv + offs[i]);
@@ -35,6 +36,7 @@ const InkAOShader = {
         float de = smoothstep(0.012, 0.03, (dd - d) / d);
         float ne = smoothstep(0.25, 0.55, 1.0 - dot(n, nn));
         e = max(e, max(de, ne));
+      }
       }
       float fade = 1.0 - smoothstep(350.0, 900.0, d);
       e *= fade * uLine;
@@ -96,7 +98,7 @@ export class Post {
     this.grade = new ShaderPass(GradeShader);
     this.composer.addPass(this.grade);
     this.composer.addPass(new OutputPass());
-    this.enabled = { ink: true, ao: true, bloom: true };
+    this.enabled = { ink: false, ao: true, bloom: true };
   }
   setSize(w, h) {
     this.composer.setSize(w, h);
