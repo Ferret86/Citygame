@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { uniforms, GLSL_NOISE, withSnow } from '../shared.js';
 import { SKY_GLSL } from './skylight.js';
+import { FACADE_TILE } from './facadeTex.js';
 
 /**
  * Procedural facade material for building cells and fragments.
@@ -14,7 +15,7 @@ export function makeBlockMaterial() {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.86, metalness: 0.0 });
   m.onBeforeCompile = (sh) => {
     withSnow(sh);
-    Object.assign(sh.uniforms, { uNight: uniforms.uNight, uLit: uniforms.uLit, uSky: uniforms.uSky, uTime: uniforms.uTime, uSkyVis: uniforms.uSkyVis, uSkyHalf: uniforms.uSkyHalf });
+    Object.assign(sh.uniforms, { uNight: uniforms.uNight, uLit: uniforms.uLit, uSky: uniforms.uSky, uTime: uniforms.uTime, uSkyVis: uniforms.uSkyVis, uSkyHalf: uniforms.uSkyHalf, uFacTex: uniforms.uFacTex });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec3 aColor; attribute vec3 aColor2; attribute vec4 aStyle; attribute vec4 aFrag; attribute float aDmg; attribute vec3 aLife;
@@ -30,6 +31,7 @@ export function makeBlockMaterial() {
       .replace('#include <common>', `#include <common>
         uniform float uNight; uniform float uLit; uniform vec3 uSky; uniform float uTime;
         varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; varying vec4 vStyle; varying float vDmg; varying vec3 vLife; varying vec3 vWP;
+        uniform sampler2D uFacTex;
         ${SKY_GLSL}
         ${GLSL_NOISE}`)
       .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `
@@ -48,19 +50,34 @@ export function makeBlockMaterial() {
         vec3 col = vC1;
         float glass = 0.0; vec3 emis = vec3(0.0); float rough = 0.86;
         float nz = vnoise(uv * vec2(9.0, 9.0) + seed * 17.0);
+        float bumpH = 0.0; // relief in metres, turned into a bent normal further down
+        // wall-plane coordinates in metres, and the facade detail texture (fetched outside any branch)
+        vec2 wq = vec2(abs(n.x) > 0.5 ? vWP.z : vWP.x, vWP.y) / ${FACADE_TILE.toFixed(2)};
+        vec4 ft = texture2D(uFacTex, wq);
         if (ext && bit != 2 && bit != 3) {
           // ---------- facade ----------
-          col *= 0.93 + 0.1 * nz;
+          // material: brick (by style or by a red-brown colour), concrete (offices, slabs, some plain blocks) or render
+          bool isBrick = wt == 3 || vC1.r > 2.4 * vC1.g;
+          bool isConc = !isBrick && (wt == 2 || wt == 6 || (wt != 1 && wt != 5 && fract(bsd * 13.7) < 0.35));
+          float age = 0.45 + 0.9 * fract(bsd * 2.913);
           // every building weathered a little differently: lighter or darker, warmer or cooler
           float tw = fract(bsd * 7.137), tc = fract(bsd * 3.731) - 0.5;
           col *= (0.88 + 0.2 * tw) * vec3(1.0 + tc * 0.06, 1.0, 1.0 - tc * 0.06);
-          if (wt == 3) { // brick texture
-            vec2 bp = vec2(uv.x * 12.0, uv.y * 20.0);
-            bp.x += step(1.0, mod(floor(bp.y), 2.0)) * 0.5;
-            vec2 bf = fract(bp);
-            float mortar = 1.0 - rectAA(bf, vec2(0.06, 0.12), vec2(0.97, 0.94));
-            col *= 0.9 + 0.2 * hash12(floor(bp) + seed);
-            col = mix(col, vec3(0.78, 0.74, 0.68), mortar * 0.55);
+          if (isBrick) {
+            float mortar = 1.0 - smoothstep(0.04, 0.3, ft.b);
+            col *= 0.74 + 0.5 * ft.a;
+            col = mix(col, vec3(0.4, 0.38, 0.35), mortar * 0.75);
+            bumpH += ft.b * 0.022;
+          } else if (isConc) {
+            col *= 0.8 + 0.4 * ft.g;
+            bumpH += ft.g * 0.008;
+            // precast panel joints along the cell edges
+            float joint = 1.0 - rectAA(uv, vec2(-0.488, -0.49), vec2(0.488, 0.49));
+            col *= 1.0 - joint * 0.4;
+            bumpH -= joint * 0.03;
+          } else {
+            col *= 0.84 + 0.32 * ft.r;
+            bumpH += ft.r * 0.008;
           }
           float win = 0.0, frame = 0.0, trim = 0.0, dark = 0.0;
           vec2 lo = vec2(0.0), hi = vec2(0.0);
@@ -71,6 +88,7 @@ export function makeBlockMaterial() {
             float aw = rectAA(uv, vec2(-0.5, 0.16), vec2(0.5, 0.36));
             float stripe = step(0.5, fract(uv.x * 5.0));
             col = mix(col, mix(vC2, vec3(0.95, 0.93, 0.88), stripe * 0.85), aw);
+            bumpH += 0.18 * aw;
             col = mix(col, vec3(0.2, 0.2, 0.22), frame);
             float mull = 1.0 - rectAA(vec2(fract(uv.x * 3.0 + 0.5), 0.5), vec2(0.03, 0.0), vec2(0.97, 1.0));
             win *= 1.0 - mull * 0.8;
@@ -121,7 +139,25 @@ export function makeBlockMaterial() {
             win *= 1.0 - rail;
             col = mix(col, vC2 * (0.85 + 0.15 * bars), rail);
             col = mix(col, vC2 * 0.8, slab * (1.0 - rail));
+            bumpH += 0.22 * slab + 0.06 * rail;
             dark = rectAA(uv, vec2(-0.45, -0.5), vec2(0.45, -0.46)) * 0.6;
+          }
+          // relief: glass set back in the wall, frames just behind the face, sills and pilasters proud of it
+          bumpH += -0.16 * win - 0.05 * clamp(frame, 0.0, 1.0) + 0.05 * clamp(trim, 0.0, 1.0);
+          // weathering, worse on older buildings: grime at the foot, streaks under the sills, drips from the parapet, water stains
+          {
+            float wall = 1.0 - clamp(win + frame, 0.0, 1.0);
+            float gy = vWP.y - 0.15;
+            float foot = 1.0 - smoothstep(0.0, 1.3, gy);
+            col *= 1.0 - foot * (0.1 + 0.18 * vnoise(wq * vec2(14.0, 3.0))) * age * wall;
+            col = mix(col, col * vec3(0.93, 0.88, 0.8), foot * 0.6);
+            float under = (hi.x > lo.x) ? step(uv.y, lo.y - 0.02) * smoothstep(lo.x - 0.03, lo.x + 0.04, uv.x) * (1.0 - smoothstep(hi.x - 0.04, hi.x + 0.03, uv.x)) : 0.0;
+            float fall = 1.0 - smoothstep(0.0, 0.5, lo.y - uv.y);
+            float streak = vnoise(vec2(wq.x * 45.0, wq.y * 1.2));
+            col *= 1.0 - under * fall * (0.06 + 0.22 * streak) * age * wall;
+            if (((mask >> 2) & 1) == 1) col *= 1.0 - smoothstep(0.05, 0.5, uv.y) * vnoise(vec2(wq.x * 30.0, 2.0 + bsd)) * 0.2 * age * wall;
+            float stain = smoothstep(0.55, 0.85, fbm(wq * 0.45 + bsd * 5.0));
+            col *= 1.0 - stain * 0.14 * age * wall;
           }
           if (wt != 4) {
             col = mix(col, vC2, clamp(trim, 0.0, 1.0));
@@ -130,6 +166,7 @@ export function makeBlockMaterial() {
             // floor band / cornice
             float band = 1.0 - smoothstep(0.0, 0.04, uv.y + 0.5);
             col *= 1.0 - band * 0.18;
+            bumpH += band * 0.03;
           }
           col *= 1.0 - dark * 0.5;
           // glass
@@ -142,6 +179,9 @@ export function makeBlockMaterial() {
           vec3 warm = mix(vec3(1.0, 0.68, 0.35), vec3(1.0, 0.86, 0.6), hash12(vec2(h, seed)));
           if (h > 0.82) warm = vec3(0.75, 0.82, 1.0);
           float curtain = 0.65 + 0.35 * vnoise(uv * vec2(6.0, 3.0) + h * 40.0);
+          // the reveal shades the top and one side of the recessed pane
+          float reveal = (hi.y > lo.y) ? max(smoothstep(hi.y - 0.09, hi.y, uv.y), 0.6 * smoothstep(lo.x + 0.06, lo.x, uv.x)) : 0.0;
+          g *= 1.0 - 0.5 * reveal;
           col = mix(col, g * (1.0 - lit * 0.6), win);
           emis += win * lit * warm * curtain * 1.05;
           emis += win * candle * vec3(1.0, 0.5, 0.16) * (0.55 + 0.25 * sin(uTime * 7.0 + h * 40.0) + 0.15 * sin(uTime * 13.0 + h * 17.0));
@@ -189,6 +229,16 @@ export function makeBlockMaterial() {
       `)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 0.18, glass);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        { // relief from bumpH (screen-space bump), faded out with distance where it would only shimmer
+          float bs = 1.0 - smoothstep(160.0, 420.0, length(vViewPosition));
+          vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
+          float hx = dFdx(bumpH) * bs, hy = dFdy(bumpH) * bs;
+          vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
+          float det = dot(sx, r1);
+          vec3 grad = sign(det) * (hx * r1 + hy * r2);
+          normal = normalize(abs(det) * normal - grad);
+        }`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
         { // baked sky light: walls darker low down in narrow streets, brightening towards the neighbours' roofs
           vec3 on = vONormal;
