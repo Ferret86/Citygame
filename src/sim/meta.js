@@ -48,6 +48,8 @@ export const PERKS = [
   { id: 'bp_spitter', group: 'Blueprints', name: 'Blueprint: Spitter', max: 1, cost: [220], need: 500, desc: 'The Spitter can be evolved in a run.' },
   { id: 'bp_mimic', group: 'Blueprints', name: 'Blueprint: Mimic', max: 1, cost: [300], need: 800, desc: 'The Mimic can be evolved in a run.' },
   { id: 'bp_alpha', group: 'Blueprints', name: 'Blueprint: Alpha', max: 1, cost: [400], need: 1200, desc: 'The Alpha can be evolved in a run.' },
+  // ---- where the runs are played
+  { id: 'bigcity', group: 'Cities', name: 'Bigger cities', max: 2, cost: [150, 320], need: 250, desc: 'Level 1 opens cities of 10 × 10 blocks (1,700 people), level 2 of 12 × 12 blocks (2,500 people). Choose the size on the city card below. More people: more to infect, and more DNA.' },
   // ---- the other side
   { id: 'redtape', group: 'The army', name: 'Red tape', max: 1, cost: [150], need: 250, desc: 'The army\'s lab opens half a day later than it could.' },
   { id: 'cuts', group: 'The army', name: 'Budget cuts', max: 1, cost: [250], need: 600, desc: 'The army\'s lab has 3 virologists instead of 4.' },

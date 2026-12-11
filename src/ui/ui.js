@@ -5,7 +5,7 @@ import { Evolve } from './evolve.js';
 import { SpreadMap, MAP_GLYPH } from './spreadmap.js';
 import { GLYPH } from './glyphs.js';
 import { TOOLS } from '../game.js';
-import { cityOf, newCitySeed, goToCity, planLine } from '../world/cities.js';
+import { cityOf, newCitySeed, goToCity, planLine, SIZES } from '../world/cities.js';
 
 const CHANNEL = { police: 'Police', fire: 'Fire', army: 'Army', news: 'News', civil: 'CB', weather: 'Weather', ems: 'EMS' };
 const TOOL_ICON = { inspect: 'inspect', charge: 'charge', missile: 'missile', meteor: 'meteor', laser: 'laser', fire: 'fire', demolish: 'demolish', quake: 'quake', zombie: 'zombie', rebuild: 'rebuild' };
@@ -558,6 +558,7 @@ export class UI {
         if (ri) { this.labRun = +ri.dataset.runi; this.g.audio.ui(); this.renderLab(); return; }
         if (e.target.closest('[data-run]')) { this.closeLab(); this.runIn(); return; }
         if (e.target.closest('[data-city-new]')) { this.nextCity = cityOf(newCitySeed([this.g.city.seed, this.nextCity && this.nextCity.seed])); this.g.audio.ui(); this.renderLab(); return; }
+        { const z = e.target.closest('[data-city-size]'); if (z) { this.nextSize = +z.dataset.citySize; this.g.audio.ui(); this.renderLab(); return; } }
         if (e.target.closest('[data-city-keep]')) { this.nextCity = this.g.city; this.g.audio.ui(); this.renderLab(); return; }
         if (e.target.closest('[data-close]')) { this.closeLab(); return; }
         if (e.target.closest('[data-wipe]')) {
@@ -579,6 +580,7 @@ export class UI {
       'Deep genome': { glyph: 'genome', icon: 'dna', blurb: 'Open the strongest mutations of each branch, and the one the virus needs to win.' },
       'Innate mutations': { glyph: 'blood', icon: 'zombie', blurb: 'The virus is born with these: no points needed in the run.' },
       'Blueprints': { glyph: 's1', icon: 'star', blurb: 'New special infected you can evolve during a run.' },
+      Cities: { glyph: 'county', icon: 'building', blurb: 'Bigger cities for your runs: more blocks, more people, more to infect.' },
       'The army': { glyph: 'redtape', icon: 'shield', blurb: 'Make the army slower and weaker.' },
       History: { glyph: 'history', icon: 'clock', blurb: 'What your earlier runs achieved.' },
     };
@@ -615,7 +617,7 @@ export class UI {
         const foot = max ? `<span class="l-own">${ICONS.check} ${p.max > 1 ? 'All levels' : 'Owned'}</span>`
           : !open ? `<span class="l-shut">${ICONS.lock} Opens at ${p.need} DNA earned <i><s style="width:${Math.min(100, (d.total / p.need) * 100)}%"></s></i></span>`
             : `<button class="l-buy ${can ? 'can' : ''}" ${can ? `data-perk="${p.id}"` : 'disabled'}>${can ? `Buy${p.max > 1 ? ` level ${l + 1}` : ''} · ${c} DNA` : `${c} DNA · ${c - d.dna} more needed`}</button>`;
-        return `<div class="l-perk ${max ? 'own' : !open ? 'shut' : can ? 'can' : ''}"><div class="l-top"><i class="l-art">${GLYPH[p.id] || GLYPH.genome}</i><b>${p.name}${pips}</b></div><p>${p.desc}</p>${foot}</div>`;
+        return `<div class="l-perk ${max ? 'own' : !open ? 'shut' : can ? 'can' : ''}"><div class="l-top"><i class="l-art">${GLYPH[p.id] || (p.group === 'Cities' && GLYPH.county) || GLYPH.genome}</i><b>${p.name}${pips}</b></div><p>${p.desc}</p>${foot}</div>`;
       }).join('')}</div>`;
     }
     const inRun = this.g.virus.on && !this.g.virus.result && this.g.started;
@@ -640,8 +642,12 @@ export class UI {
     const G = this.g;
     if (!this.nextCity) this.nextCity = G.meta.d.n > 0 ? cityOf(newCitySeed([G.city.seed])) : G.city;
     const c = this.nextCity, same = c.seed === G.city.seed;
-    return `<div class="l-city"><i>${ICONS.building}</i><div><small>Next run in</small><b>${c.name}</b><em class="l-city-tr">${planLine(c.plan)}</em></div>
-      <div class="l-city-btns"><button data-city-new>Another city</button>${same ? '' : `<button data-city-keep>Stay in ${G.city.name}</button>`}</div></div>`;
+    // the sizes the archive has opened (the perk 'Bigger cities')
+    const open = [8, 10, 12].slice(0, 1 + G.meta.lvl('bigcity'));
+    if (!open.includes(this.nextSize)) this.nextSize = open.includes(G.city.nb) ? G.city.nb : 8;
+    const sizes = open.length > 1 ? `<span class="l-size">${open.map((n) => `<button class="${n === this.nextSize ? 'on' : ''}" data-city-size="${n}" title="${SIZES[n].blocks}">${SIZES[n].name}</button>`).join('')}</span>` : '';
+    return `<div class="l-city"><i>${ICONS.building}</i><div><small>Next run in · ${SIZES[this.nextSize].name.toLowerCase()} · ${SIZES[this.nextSize].blocks}</small><b>${c.name}</b><em class="l-city-tr">${planLine(c.plan)}</em></div>
+      <div class="l-city-btns">${sizes}<button data-city-new>Another city</button>${same ? '' : `<button data-city-keep>Stay in ${G.city.name}</button>`}</div></div>`;
   }
   /** start the next run in the city chosen for it: another city needs a fresh page */
   runIn() {
