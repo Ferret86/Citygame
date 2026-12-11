@@ -65,7 +65,7 @@ const InkAOShader = {
 };
 
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, uNight: { value: 0 }, uSat: { value: 1.0 }, uVig: { value: 0.28 }, uFlash: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, uNight: { value: 0 }, uSat: { value: 0.9 }, uVig: { value: 0.18 }, uFlash: { value: 0 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: `uniform sampler2D tDiffuse; uniform float uNight, uSat, uVig, uFlash; varying vec2 vUv;
     void main(){ vec4 c = texture2D(tDiffuse, vUv);
