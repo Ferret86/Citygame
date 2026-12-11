@@ -4,6 +4,7 @@ import { Props } from './world/props.js';
 import { Rubble } from './world/rubble.js';
 import { Structures } from './world/structures.js';
 import { Scars } from './world/scars.js';
+import { SkyLight } from './world/skylight.js';
 import { Fire } from './sim/fire.js';
 import { Flood } from './sim/flood.js';
 import { Services } from './sim/services.js';
@@ -94,6 +95,7 @@ export class Game {
     this.rubble.ground; // remember the ground as built
     this.scene.add(ground);
     this.buildings.build(this.scene);
+    this.sky = new SkyLight(this); this.sky.full();
     this.props.build(this.scene);
     this.structs.build(this.scene);
     this.incidents = [];
@@ -191,6 +193,7 @@ export class Game {
 
   // ------------------------------------------------------------ callbacks
   onPieceDestroyed(p) {
+    this.sky.touch(p.b);
     this.stats.damage += p.kind === 0 ? VALUE.cell * (1 + p.iy * 0.04) : p.kind === 1 ? VALUE.roof : VALUE.prop;
     this.stats.pieces++;
   }
@@ -543,6 +546,7 @@ export class Game {
     this.physics.clear();
     this.rubble.reset();
     this.buildings.resetInstances();
+    this.sky.reset();
     this.props.reset();
     this.structs.reset();
     this.fire.reset();
@@ -823,6 +827,7 @@ export class Game {
       this.updateLaser(dt);
     } else { this.audio.laser(false); this.beam.visible = false; }
     this.buildings.update(dt);
+    this.sky.update(rdt); // real time: a rebuild while paused still relights the streets
     this.props.update();
     this.structs.update(dt);
     if ((this.moodT = (this.moodT || 0) - rdt) <= 0) { this.moodT = 0.5; this.scoreMood(); }

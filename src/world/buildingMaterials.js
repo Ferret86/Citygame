@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { uniforms, GLSL_NOISE, withSnow } from '../shared.js';
+import { SKY_GLSL } from './skylight.js';
 
 /**
  * Procedural facade material for building cells and fragments.
@@ -13,7 +14,7 @@ export function makeBlockMaterial() {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.86, metalness: 0.0 });
   m.onBeforeCompile = (sh) => {
     withSnow(sh);
-    Object.assign(sh.uniforms, { uNight: uniforms.uNight, uLit: uniforms.uLit, uSky: uniforms.uSky, uTime: uniforms.uTime });
+    Object.assign(sh.uniforms, { uNight: uniforms.uNight, uLit: uniforms.uLit, uSky: uniforms.uSky, uTime: uniforms.uTime, uSkyVis: uniforms.uSkyVis, uSkyHalf: uniforms.uSkyHalf });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec3 aColor; attribute vec3 aColor2; attribute vec4 aStyle; attribute vec4 aFrag; attribute float aDmg; attribute vec3 aLife;
@@ -29,6 +30,7 @@ export function makeBlockMaterial() {
       .replace('#include <common>', `#include <common>
         uniform float uNight; uniform float uLit; uniform vec3 uSky; uniform float uTime;
         varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; varying vec4 vStyle; varying float vDmg; varying vec3 vLife; varying vec3 vWP;
+        ${SKY_GLSL}
         ${GLSL_NOISE}`)
       .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `
         vec4 diffuseColor = vec4( diffuse, opacity );
@@ -187,6 +189,17 @@ export function makeBlockMaterial() {
       `)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 0.18, glass);`)
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+        { // baked sky light: walls darker low down in narrow streets, brightening towards the neighbours' roofs
+          vec3 on = vONormal;
+          vec2 sp = vWP.xz + (abs(on.y) < 0.5 ? normalize(on.xz) * 1.6 : vec2(0.0));
+          vec2 sk = skyAt(sp);
+          float up = smoothstep(0.0, max(sk.y, 3.0) * 0.95, vWP.y - 0.15);
+          float sv = mix(sk.x, 1.0, up * (abs(on.y) < 0.5 ? 1.0 : 0.0) + step(0.5, on.y));
+          reflectedLight.indirectDiffuse *= 0.35 + 0.65 * sv;
+          reflectedLight.indirectSpecular *= 0.5 + 0.5 * sv;
+          reflectedLight.directDiffuse *= 0.85 + 0.15 * sv;
+        }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += emis + glass * uSky * 0.12 * (1.0 - uNight);`);
   };

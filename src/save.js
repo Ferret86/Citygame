@@ -246,6 +246,7 @@ export class SaveGame {
       p.state = st[i]; if (dm[i]) B.setDamage(p, dm[i] / 255);
       if (p.state !== 0) B.hidePiece(p);
     });
+    if (G.sky) G.sky.full();
     for (const b of B.list) b.fireN = 0;
     if (W.burn) for (const [i, f] of W.burn) { const p = B.pieces[i]; if (p && f) { p.fire = f; p.b.fireN++; } }
     if (G.fire) G.fire.pieces = G.fire.pieces.filter((p) => p.fire && typeof p.fire === 'object');

@@ -1,4 +1,5 @@
 import { SCAR_GLSL } from './scars.js';
+import { SKY_GLSL } from './skylight.js';
 import * as THREE from 'three';
 import { uniforms, GLSL_NOISE, withSnow } from '../shared.js';
 
@@ -110,7 +111,7 @@ function makeGroundMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
   m.onBeforeCompile = (sh) => {
     withSnow(sh, '(k == 1 || k == 7) ? 0.2 + 0.55 * fbm(p * 0.12) : k == 5 ? 0.55 : 1.0');
-    Object.assign(sh.uniforms, { uTime: uniforms.uTime, uSky: uniforms.uSky, uNight: uniforms.uNight, uRain: uniforms.uRain, uScar: uniforms.uScar, uScarHalf: uniforms.uScarHalf });
+    Object.assign(sh.uniforms, { uTime: uniforms.uTime, uSky: uniforms.uSky, uNight: uniforms.uNight, uRain: uniforms.uRain, uScar: uniforms.uScar, uScarHalf: uniforms.uScarHalf, uSkyVis: uniforms.uSkyVis, uSkyHalf: uniforms.uSkyHalf });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         attribute float aKind; varying float vKind; varying vec3 vW;`)
@@ -119,7 +120,15 @@ function makeGroundMaterial() {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform float uTime; uniform vec3 uSky; uniform float uNight; uniform float uRain; uniform sampler2D uScar; uniform float uScarHalf; varying float vKind; varying vec3 vW;
+        ${SKY_GLSL}
         ${GLSL_NOISE}`)
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+        { // baked sky light: dim street canyons, contact shadow along the walls
+          float sv = skyAt(vW.xz).x;
+          reflectedLight.indirectDiffuse *= 0.3 + 0.7 * sv * sv;
+          reflectedLight.indirectSpecular *= 0.4 + 0.6 * sv;
+          reflectedLight.directDiffuse *= 0.8 + 0.2 * smoothstep(0.35, 0.8, sv);
+        }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         int k = int(vKind + 0.5);
         vec2 p = vW.xz;
