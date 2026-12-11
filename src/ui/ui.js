@@ -280,8 +280,8 @@ export class UI {
     b.onclick = async () => {
       b.disabled = true; b.querySelector('em').textContent = 'Loading…';
       // the run was played in another city: build that one first
-      if ((m.city || 11) !== this.g.city.seed) {
-        if (goToCity(m.city || 11, 'continue')) return;
+      if ((m.city || 11) !== this.g.city.seed || (m.nb || 8) !== this.g.city.nb) {
+        if (goToCity(m.city || 11, 'continue', m.nb || 8)) return;
         b.disabled = false; b.querySelector('em').textContent = 'Cannot load here'; this.toast('This browser cannot switch cities: the saved run is in another one.', 'bad'); return;
       }
       try {
@@ -647,10 +647,11 @@ export class UI {
   runIn() {
     const c = this.nextCity || this.g.city;
     this.nextCity = null;
-    if (c.seed !== this.g.city.seed) {
+    const nb = this.nextSize || this.g.city.nb;
+    if (c.seed !== this.g.city.seed || nb !== this.g.city.nb) {
       if (this.g.started && this.g.virus.on && this.g.virus.started && !this.g.virus.result) this.g.saver.clear(); // the abandoned run
       this.toast(`Building ${c.name}…`, 'ok');
-      if (goToCity(c.seed, 'run')) return;
+      if (goToCity(c.seed, 'run', nb)) return;
       this.toast('This browser cannot switch cities: the run starts here again.', 'warn');
     }
     this.newRun();

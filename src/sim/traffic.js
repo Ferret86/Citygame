@@ -331,7 +331,7 @@ export class Traffic {
   build(scene) {
     const mat = tintMaterial({ roughness: 0.45, metalness: 0.15, snow: 0.35 });
     this.types = [
-      { geo: carGeometry(), n: 700, len: 4.4, half: [0.9, 0.75, 2.1], off: 0.75, vmax: 13, tank: 50 },
+      { geo: carGeometry(), n: Math.round(700 * (NB / 8) ** 2), len: 4.4, half: [0.9, 0.75, 2.1], off: 0.75, vmax: 13, tank: 50 },
       { geo: vanGeometry(), n: 50, len: 6.6, half: [1.05, 1.5, 3.2], off: 1.5, vmax: 10, tank: 80 },
       { geo: truckGeometry(), n: 16, len: 8.4, half: [1.25, 1.7, 4.1], off: 1.7, vmax: 11, tank: 400 }, // army trucks
       { geo: engineGeometry(), n: 6, len: 8.6, half: [1.25, 1.8, 4.15], off: 1.8, vmax: 12, tank: 250, top: 3.3, bar: 3.5 }, // fire engines
@@ -399,7 +399,7 @@ export class Traffic {
       this.parked.push(car);
     }
     this.alertT = -1;
-    this.target = Math.round(150 / this.cityShare);
+    this.target = Math.round(150 * (NB / 8) ** 2 / this.cityShare);
     this.baseTarget = this.target;
     for (let k = 0; k < this.target; k++) this.spawn(true);
   }

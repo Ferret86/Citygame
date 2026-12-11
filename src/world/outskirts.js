@@ -20,8 +20,19 @@ const GY = -0.06;              // open-country ground
 const Y = BLOCK_Y + 0.04;      // lot surface
 const FAR = 1300;              // farmland runs on to the horizon past the playable area
 const ROAD = 0x55585e, LANE = 0x60636a, SIDE = 0xc9c4b9, MK = 0xf3f1e8, LAWN = 0x8aab5f;
-const LINES = [-400, -330, -256, -128, 0, 128, 256, 330, 400];
-const HWL = (l) => (Math.abs(l) === 128 || Math.abs(l) === 256 ? HALF_ROAD : 4.5);
+/**
+ * The suburbs' street lines: the city's own lines they carry on (the middle,
+ * the two country roads, the city's edge) and the suburban rings beyond the
+ * edge. A bigger city has grown over the rings: a 10-block city keeps the
+ * outer one, a 12-block city reaches the farmland.
+ */
+let LINES = [], RINGS = [];
+const suburbLines = () => {
+  RINGS = [330, 400].filter((r) => r > CITY_HALF + 40);
+  LINES = [...new Set([0, 128, CITY_HALF, ...RINGS])].flatMap((l) => (l ? [-l, l] : [0])).sort((a, b) => a - b);
+};
+suburbLines();
+const HWL = (l) => (Math.abs(l) === 128 || Math.abs(l) === CITY_HALF ? HALF_ROAD : 4.5);
 const OUT = 404.5;             // outer edge of the suburbs
 const CROPS = [0xd8c070, 0xc9b56a, 0xa7c46c, 0x9dbb5f, 0x9a7a55, 0xb59a62, 0xdccf5a, 0x8fb35a, 0xc4b066];
 const chaikin = (P, n = 3) => {
@@ -89,10 +100,12 @@ export const inPoly = (x, z, P) => {
 
 /** drivable roads outside the city, for the traffic graph: { ax: axis the road runs along, c: its across coordinate, a0..a1, hw } */
 export function roadNet() {
+  suburbLines();
   const E0 = CITY_HALF + HALF_ROAD, roads = [];
   for (const l of LINES) {
     const hw = HWL(l), arm = Math.abs(l) === 128;
-    const spans = Math.abs(l) >= 330 ? [[-OUT, OUT]] : [[arm ? -FAR : -OUT, -E0], [E0, arm ? FAR : OUT]];
+    if (!arm && !RINGS.includes(Math.abs(l)) && OUT - E0 < 30) continue; // no suburbs left to run into
+    const spans = RINGS.includes(Math.abs(l)) ? [[-OUT, OUT]] : [[arm ? -FAR : -OUT, -E0], [E0, arm ? FAR : OUT]];
     for (const [a0, a1] of spans) { roads.push({ ax: 'x', c: l, a0, a1, hw, arm }); roads.push({ ax: 'z', c: l, a0, a1, hw, arm }); }
   }
   // the lane through each village, crossing its main road
@@ -107,6 +120,7 @@ export function buildOutskirts(ctx) {
   const R = mulberry32(seed * 7919 + 17);
   const pick = (a) => a[Math.floor(R() * a.length)];
   const rnd = (a, b) => a + R() * (b - a);
+  suburbLines();
   const E0 = CITY_HALF + HALF_ROAD, W = WORLD_HALF;
   const box = (x, y, z, sx, sy, sz, color, rot = 0) => st.add(BOX, { color, pos: [x, y, z], scale: [sx, sy, sz], rot: [0, rot, 0] });
   const tree = (x, z, y = GY, s = 1, kind) => props.add(kind || (R() < 0.3 ? 'pine' : 'tree'), x, y, z, R() * 6.28, s * (0.85 + R() * 0.35));
@@ -236,7 +250,8 @@ export function buildOutskirts(ctx) {
   const streets = [];
   for (const l of LINES) {
     const hw = HWL(l), arm = Math.abs(l) === 128;
-    const spans = Math.abs(l) >= 330 ? [[-OUT, OUT]] : [[arm ? -FAR : -OUT, -E0], [E0, arm ? FAR : OUT]];
+    if (!arm && !RINGS.includes(Math.abs(l)) && OUT - E0 < 30) continue; // no suburbs left to run into
+    const spans = RINGS.includes(Math.abs(l)) ? [[-OUT, OUT]] : [[arm ? -FAR : -OUT, -E0], [E0, arm ? FAR : OUT]];
     for (const [a0, a1] of spans) { streets.push({ ax: 'x', c: l, a0, a1, hw, arm }); streets.push({ ax: 'z', c: l, a0, a1, hw, arm }); }
   }
   const xs = streets.filter((s) => s.ax === 'x');
@@ -353,14 +368,14 @@ export function buildOutskirts(ctx) {
   const cellsS = [];
   for (let i = 0; i < LINES.length - 1; i++) for (let j = 0; j < LINES.length - 1; j++) {
     const cx = (LINES[i] + LINES[i + 1]) / 2, cz = (LINES[j] + LINES[j + 1]) / 2;
-    if (Math.abs(cx) < 256 && Math.abs(cz) < 256) continue;
-    cellsS.push({ i, j, x0: LINES[i] + HWL(LINES[i]), x1: LINES[i + 1] - HWL(LINES[i + 1]), z0: LINES[j] + HWL(LINES[j]), z1: LINES[j + 1] - HWL(LINES[j + 1]), inner: Math.max(Math.abs(cx), Math.abs(cz)) < 300, kind: 'houses' });
+    if (Math.abs(cx) < CITY_HALF && Math.abs(cz) < CITY_HALF) continue;
+    cellsS.push({ i, j, x0: LINES[i] + HWL(LINES[i]), x1: LINES[i + 1] - HWL(LINES[i + 1]), z0: LINES[j] + HWL(LINES[j]), z1: LINES[j + 1] - HWL(LINES[j + 1]), inner: Math.max(Math.abs(cx), Math.abs(cz)) < CITY_HALF + 44, kind: 'houses' });
   }
   {
     const inner = cellsS.filter((c) => c.inner && (c.x1 - c.x0 > 100 || c.z1 - c.z0 > 100));
     const outer = cellsS.filter((c) => !c.inner && (c.x1 - c.x0 > 100 || c.z1 - c.z0 > 100));
-    const take = (list) => list.splice((R() * list.length) | 0, 1)[0];
-    for (const k of ['shops', 'school', 'church', 'flats', 'flats', 'park']) take(inner).kind = k;
+    const take = (list) => list.splice((R() * list.length) | 0, 1)[0] || {};
+    for (const k of ['shops', 'school', 'church', 'flats', 'flats', 'park']) take(inner.length ? inner : outer).kind = k;
     for (const k of ['park', 'shops', 'school']) take(outer).kind = k;
   }
   const sideLamps = (x0, z0, x1, z1) => {
@@ -465,7 +480,7 @@ export function buildOutskirts(ctx) {
       const p = nodes[ch[side][0]];
       let best = -1, bd = 1e9;
       for (let k = 0; k < suburbNodes; k++) { const d = Math.hypot(nodes[k].x - p.x, nodes[k].z - p.z); if (d < bd) { bd = d; best = k; } }
-      link(ch[side][0], best);
+      if (bd < 60) link(ch[side][0], best); else attach.push(ch[side][0]); // no suburbs in between: straight onto the city's pavements
     }
     for (let k = 0; k < ch[-1].length; k += 3) link(ch[-1][k], ch[1][k]);
     a.chain = (s, side) => ch[side][Math.max(0, Math.min(ch[side].length - 1, Math.round((s - a.s0) / STEP)))];

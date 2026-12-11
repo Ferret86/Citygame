@@ -33,7 +33,7 @@ import { Audio } from './audio.js';
 import { UI } from './ui/ui.js';
 import { SaveGame } from './save.js';
 import { uniforms, FX_LAYER } from './shared.js';
-import { BLOCK_Y, FLOOR_H, CITY_HALF } from './config.js';
+import { BLOCK_Y, FLOOR_H, CITY_HALF, NB, setCitySize } from './config.js';
 import { rand } from './util/rng.js';
 
 export const TOOLS = [
@@ -81,14 +81,15 @@ export class Game {
     this.physics = new Physics((x, y, z) => this.support(x, y, z));
     this.buildings = new Buildings(this);
     this.props = new Props(this);
+    // which city: the home city, or the one a reload was asked to build (its size first: the road graph needs it)
+    this.city = pendingCity();
+    setCitySize(this.city.nb);
     this.structs = new Structures(this);
     this.traffic = new Traffic(this);
     this.fx = new FX(this, this.scene);
     this.env = new Environment(this.scene, this.renderer);
     this.rig = new CameraRig(this.camera, canvas);
 
-    // which city: the home city, or the one a reload was asked to build
-    this.city = pendingCity();
     const ground = generateCity(this, this.city.seed, this.city.plan);
     this.rubble.ground; // remember the ground as built
     this.scene.add(ground);
@@ -97,7 +98,7 @@ export class Game {
     this.structs.build(this.scene);
     this.incidents = [];
     this.traffic.build(this.scene);
-    this.peds = new Pedestrians(this, Math.min(30000, +(new URLSearchParams(location.search).get('peds')) || 1100));
+    this.peds = new Pedestrians(this, Math.min(30000, +(new URLSearchParams(location.search).get('peds')) || Math.round(1100 * (NB / 8) ** 2 / 50) * 50));
     this.peds.build(this.scene);
     this.climate = new Climate(this);
     this.weather = new Weather(this.scene);

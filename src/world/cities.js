@@ -50,20 +50,23 @@ export function newCitySeed(not = []) {
 }
 
 const KEY = 'crumbleton-city';
+/** how big a city can be: blocks each way, and what the lab calls it */
+export const SIZES = { 8: { name: 'Town', blocks: '8 × 8 blocks' }, 10: { name: 'City', blocks: '10 × 10 blocks' }, 12: { name: 'Big city', blocks: '12 × 12 blocks' } };
 /** the city this page builds, and what to do once it stands (from a reload) */
 export function pendingCity() {
-  let seed = HOME, then = null;
+  let seed = HOME, then = null, nb = 8;
   try {
-    const q = new URLSearchParams(location.search).get('city'); if (q) seed = +q;
+    const u = new URLSearchParams(location.search), q = u.get('city'); if (q) seed = +q;
+    if (u.get('size')) nb = +u.get('size');
     const s = sessionStorage.getItem(KEY);
-    if (s) { const o = JSON.parse(s); if (o && o.seed) { seed = o.seed; then = o.then || null; } sessionStorage.setItem(KEY, JSON.stringify({ seed })); }
+    if (s) { const o = JSON.parse(s); if (o && o.seed) { seed = o.seed; then = o.then || null; nb = o.nb || 8; } sessionStorage.setItem(KEY, JSON.stringify({ seed, nb })); }
   } catch { /* no storage: the home city */ }
-  return { ...cityOf(seed), then };
+  return { ...cityOf(seed), nb: SIZES[nb] ? nb : 8, then };
 }
 /** build another city: false when the page cannot hand the choice over to its reload */
-export function goToCity(seed, then) {
+export function goToCity(seed, then, nb = 8) {
   try {
-    sessionStorage.setItem(KEY, JSON.stringify({ seed, then }));
+    sessionStorage.setItem(KEY, JSON.stringify({ seed, then, nb }));
     if (JSON.parse(sessionStorage.getItem(KEY)).seed !== seed) return false;
   } catch { return false; }
   location.reload();
