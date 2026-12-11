@@ -3,6 +3,7 @@ import { PERKS } from '../sim/meta.js';
 import { ICONS } from './icons.js';
 import { Evolve } from './evolve.js';
 import { SpreadMap, MAP_GLYPH } from './spreadmap.js';
+import { MiniMap } from './minimap.js';
 import { GLYPH } from './glyphs.js';
 import { TOOLS } from '../game.js';
 import { cityOf, newCitySeed, goToCity, planLine, SIZES } from '../world/cities.js';
@@ -810,6 +811,8 @@ export class UI {
   update(dt) {
     const g = this.g;
     this.acc = (this.acc || 0) + dt;
+    if (!this.mmap && g.terrain) this.mmap = new MiniMap(this);
+    if (this.mmap) this.mmap.update(dt);
     // tooltip follows the cursor
     const h = g.hover;
     if (g.started && h && h.building && (g.tool === 'inspect' || g.tool === 'demolish')) {

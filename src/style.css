@@ -852,3 +852,23 @@ body.virus-mode .stats-panel .stat.sb { display: none; } /* sandbox numbers mean
 .l-runs tr.sel td { background: rgba(166,226,46,.1); color: var(--tx); }
 .l-runs tr.sel td:first-child { box-shadow: inset 2px 0 0 var(--acid); }
 .l-body .v-recap { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--edge); max-width: 640px; }
+
+/* ---------------------------------------------------------------- minimap */
+.mm { position: absolute; right: 14px; bottom: 14px; width: 212px; z-index: 6; padding: 6px 8px 8px; border-radius: 14px;
+  background: rgba(22,24,20,.86); border: 1px solid rgba(255,255,255,.1); box-shadow: 0 8px 24px rgba(0,0,0,.3); color: #e8e6df; font: 600 11px var(--head, sans-serif); backdrop-filter: blur(6px); }
+.mm.hidden { display: none; }
+.mm-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.mm-bar b { flex: 1; letter-spacing: .08em; text-transform: uppercase; font-size: 10.5px; opacity: .8; cursor: default; }
+.mm-bar button { font: 600 10px var(--head, sans-serif); text-transform: uppercase; letter-spacing: .06em; color: #e8e6df; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); border-radius: 6px; padding: 3px 7px; cursor: pointer; }
+.mm-bar button:hover { background: rgba(255,255,255,.14); }
+.mm-box { position: relative; }
+.mm canvas { display: block; width: 196px; height: 196px; border-radius: 8px; cursor: crosshair; touch-action: none; }
+.mm-n { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); font-size: 9.5px; color: #fff; text-shadow: 0 1px 2px #000; pointer-events: none; }
+.mm-key { display: flex; flex-wrap: wrap; gap: 4px 9px; margin-top: 6px; font: 500 9.5px var(--mono, monospace); opacity: .75; }
+.mm-key i { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 4px; vertical-align: -0.5px; }
+.mm-key .z { background: #ff4433; } .mm-key .h { background: rgba(255,255,255,.7); } .mm-key .s { background: #6fa8ff; } .mm-key .sh { background: #8fc46a; }
+.mm.folded { width: auto; padding-bottom: 6px; }
+.mm.folded .mm-box, .mm.folded .mm-key, .mm.folded .mm-scale { display: none; }
+.mm.folded .mm-bar { margin: 0; }
+.mm.folded .mm-bar b { cursor: pointer; }
+body.mm-on .grp-panel { max-height: calc(100vh - 72px - 300px); }
