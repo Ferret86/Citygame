@@ -2,6 +2,8 @@ import { SCAR_GLSL } from './scars.js';
 import { SKY_GLSL } from './skylight.js';
 import * as THREE from 'three';
 import { uniforms, GLSL_NOISE, withSnow, REFL_GLSL } from '../shared.js';
+import { CITY_HALF, SPACING } from '../config.js';
+import { GROUND_TILE } from './groundTex.js';
 
 export const K = { GRASS: 0, ASPHALT: 1, SIDEWALK: 2, PLAZA: 3, MARK: 4, WATER: 5, SOIL: 6, PARKING: 7, CURB: 8, FIELD: 9, HEDGE: 10, PATH: 11, YMARK: 12, COURT: 13, SAND: 14 };
 
@@ -111,7 +113,7 @@ function makeGroundMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
   m.onBeforeCompile = (sh) => {
     withSnow(sh, '(k == 1 || k == 7) ? 0.2 + 0.55 * fbm(p * 0.12) : k == 5 ? 0.55 : 1.0');
-    Object.assign(sh.uniforms, { uTime: uniforms.uTime, uSky: uniforms.uSky, uNight: uniforms.uNight, uRain: uniforms.uRain, uScar: uniforms.uScar, uScarHalf: uniforms.uScarHalf, uSkyVis: uniforms.uSkyVis, uSkyHalf: uniforms.uSkyHalf, uHorizon: uniforms.uHorizon });
+    Object.assign(sh.uniforms, { uTime: uniforms.uTime, uSky: uniforms.uSky, uNight: uniforms.uNight, uRain: uniforms.uRain, uScar: uniforms.uScar, uScarHalf: uniforms.uScarHalf, uSkyVis: uniforms.uSkyVis, uSkyHalf: uniforms.uSkyHalf, uHorizon: uniforms.uHorizon, uGroundTex: uniforms.uGroundTex });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         attribute float aKind; varying float vKind; varying vec3 vW;`)
@@ -120,6 +122,7 @@ function makeGroundMaterial() {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform float uTime; uniform vec3 uSky; uniform float uNight; uniform float uRain; uniform sampler2D uScar; uniform float uScarHalf; varying float vKind; varying vec3 vW;
+        uniform sampler2D uGroundTex;
         ${SKY_GLSL}
         ${GLSL_NOISE}
         ${REFL_GLSL}`)
@@ -134,19 +137,70 @@ function makeGroundMaterial() {
         int k = int(vKind + 0.5);
         vec2 p = vW.xz;
         float rough = 0.95; vec3 em = vec3(0.0);
+        // street detail texture at two scales (one turned), fetched outside the branches
+        vec4 gt = texture2D(uGroundTex, p / ${GROUND_TILE.toFixed(1)});
+        vec4 gm = texture2D(uGroundTex, p.yx / 47.0 + 0.31);
+        float fine = 1.0 - smoothstep(0.05, 0.25, length(fwidth(p))); // small details fade before they would shimmer
+        // where on the city's road grid: across (l) and along (a) the road, which block
+        float CH = ${CITY_HALF.toFixed(1)}, SP = ${SPACING.toFixed(1)};
+        vec2 gid = floor(p / SP + 0.5), go = p - gid * SP;
+        bool inCity = max(abs(p.x), abs(p.y)) < CH + 8.0;
+        bool onX = abs(go.x) < 6.2, onZ = abs(go.y) < 6.2; // on a road running along z / along x
+        bool road = inCity && (onX != onZ);
+        float l = onX ? go.x : go.y, al = abs(l), a = onX ? p.y : p.x;
+        float wheel = road ? exp(-pow(abs(al - 3.0) - 0.85, 2.0) / 0.05) : 0.0; // two wheel paths per lane
         if (k == 0) { // grass
           float n = fbm(p * 0.05) * 0.6 + vnoise(p * 0.7) * 0.25 + vnoise(p * 3.0) * 0.15;
           diffuseColor.rgb *= 0.78 + 0.42 * n;
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.08, 1.04, 0.8), smoothstep(0.55, 0.75, fbm(p * 0.013 + 4.0)));
         } else if (k == 1 || k == 7) { // asphalt
-          float n = vnoise(p * 2.5) * 0.5 + vnoise(p * 11.0) * 0.5;
-          diffuseColor.rgb *= 0.9 + 0.14 * n;
-          diffuseColor.rgb *= 1.0 - 0.07 * smoothstep(0.6, 0.8, fbm(p * 0.08));
+          vec3 c = diffuseColor.rgb;
+          c *= 0.86 + 0.28 * mix(0.5, gt.r, 0.4 + 0.6 * fine) + 0.16 * (gm.r - 0.5);
+          c *= 1.0 - 0.08 * smoothstep(0.6, 0.8, gm.b);
           rough = 0.85;
+          if (road) {
+            // wheel paths: darker, polished; an oil line down the middle of each lane
+            c *= 1.0 - 0.1 * wheel; rough -= 0.2 * wheel;
+            c *= 1.0 - 0.28 * exp(-pow(al - 3.0, 2.0) / 0.1) * smoothstep(0.45, 0.75, gt.b);
+            // the gutter along the kerb: grit, damp, leaves
+            float gut = smoothstep(5.0, 5.9, al);
+            c = mix(c, c * vec3(0.78, 0.74, 0.68), gut * (0.55 + 0.45 * gt.b));
+            // patched trenches: rectangles of newer or older asphalt with a dark tar seam
+            vec2 pc = vec2(floor(a / 9.0), floor(l / 3.0) + gid.x * 7.0 + gid.y * 13.0);
+            float ph = hash12(pc + 0.5);
+            if (ph > 0.9) {
+              vec2 f = vec2(fract(a / 9.0), fract(l / 3.0));
+              float x1 = 0.15 + 0.75 * hash12(pc + 9.1);
+              float pr = rectAA(f, vec2(0.1, 0.12), vec2(x1, 0.88));
+              float seam = rectAA(f, vec2(0.085, 0.1), vec2(x1 + 0.015, 0.9)) - pr;
+              c = mix(c, c * (ph > 0.95 ? 0.84 : 1.1), pr);
+              c *= 1.0 - 0.45 * seam * fine;
+            }
+            // gullies by the kerb every 24 m
+            float ga = a - 24.0 * floor(a / 24.0 + 0.5) - 3.0;
+            float grate = rectAA(vec2(ga, al), vec2(-0.32, 5.38), vec2(0.32, 5.82));
+            c = mix(c, vec3(0.025) * (0.6 + 0.8 * step(0.5, fract(ga * 7.0))), grate);
+            // manhole covers on some stretches of lane
+            float seg = floor(a / 32.0), mh = hash12(vec2(seg + gid.x * 3.1, sign(l) + gid.y * 5.7));
+            vec2 mq = vec2(a - seg * 32.0 - 6.0 - 20.0 * fract(mh * 7.0), al - 3.0);
+            float r = length(mq);
+            float cover = (1.0 - smoothstep(0.32, 0.36, r)) * step(0.5, mh);
+            vec3 iron = vec3(0.045, 0.043, 0.04) * (0.8 + 0.4 * step(0.5, fract((mq.x + mq.y) * 5.0)) * fine);
+            c = mix(c, mix(iron, vec3(0.03), smoothstep(0.26, 0.3, r)), cover);
+            rough = mix(rough, 0.45, cover + grate * 0.5);
+          }
+          if (k == 7) c *= 1.0 - 0.3 * smoothstep(0.55, 0.85, gt.b) * fine; // oil under parked cars
+          // cracks, where the surface is old
+          c *= 1.0 - 0.5 * gt.g * fine;
+          diffuseColor.rgb = c;
         } else if (k == 2) { // sidewalk slabs
           vec2 g = fract(p / 1.5);
-          float l = 1.0 - rectAA(g, vec2(0.03), vec2(0.97));
-          diffuseColor.rgb *= (0.94 + 0.08 * hash12(floor(p / 1.5))) * (1.0 - l * 0.18);
+          float jl = 1.0 - rectAA(g, vec2(0.03), vec2(0.97));
+          float sh = hash12(floor(p / 1.5));
+          diffuseColor.rgb *= (0.92 + 0.1 * sh) * (1.0 - jl * 0.22) * (sh > 0.94 ? 0.85 : 1.0); // a replaced slab here and there
+          diffuseColor.rgb *= (0.9 + 0.2 * mix(0.5, gt.r, fine)) * (1.0 - 0.14 * smoothstep(0.55, 0.85, gm.b));
+          diffuseColor.rgb *= 1.0 - 0.35 * gt.a * fine; // gum and stains
+          diffuseColor.rgb *= 1.0 - 0.3 * gt.g * fine * step(0.85, hash12(floor(p / 1.5) + 3.3)); // a cracked slab
         } else if (k == 3) { // plaza paving
           vec2 g = fract(p / 0.9);
           float l = 1.0 - rectAA(g, vec2(0.04), vec2(0.96));
@@ -175,7 +229,10 @@ function makeGroundMaterial() {
         } else if (k == 11 || k == 14) {
           diffuseColor.rgb *= 0.9 + 0.15 * vnoise(p * 6.0);
         } else if (k == 4 || k == 12) {
-          diffuseColor.rgb *= 0.9 + 0.1 * vnoise(p * 8.0);
+          // paint worn by traffic: patchy, rubbed away in the wheel paths, asphalt grain showing through
+          float wear = smoothstep(0.42, 0.8, 0.55 * gm.r + 0.45 * gt.r + 0.35 * wheel - 0.1);
+          diffuseColor.rgb *= 0.9 + 0.12 * gt.r;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085, 0.088, 0.095), clamp(wear * 0.75 + gt.g * 0.6, 0.0, 0.85));
           rough = 0.7;
         } else if (k == 13) {
           diffuseColor.rgb *= 0.95 + 0.05 * vnoise(p * 6.0);

@@ -6,6 +6,7 @@ import { Structures } from './world/structures.js';
 import { Scars } from './world/scars.js';
 import { SkyLight } from './world/skylight.js';
 import { makeFacadeTexture } from './world/facadeTex.js';
+import { makeGroundTexture } from './world/groundTex.js';
 import { Fire } from './sim/fire.js';
 import { Flood } from './sim/flood.js';
 import { Services } from './sim/services.js';
@@ -97,7 +98,7 @@ export class Game {
     this.scene.add(ground);
     this.buildings.build(this.scene);
     this.sky = new SkyLight(this); this.sky.full();
-    makeFacadeTexture();
+    makeFacadeTexture(); makeGroundTexture();
     this.props.build(this.scene);
     this.structs.build(this.scene);
     this.incidents = [];
