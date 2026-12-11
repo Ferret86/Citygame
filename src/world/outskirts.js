@@ -36,7 +36,26 @@ const RIVER0 = [[-1300, -600], [-880, -560], [-640, -520], [-420, -470], [-250, 
 const OUTLET0 = [[592, 530], [585, 650], [620, 760], [600, 900], [630, 1300]];
 const RIVER = chaikin(RIVER0), OUTLET = chaikin(OUTLET0);
 const RW = 16;                 // river width
-const LAKES = [{ x: 565, z: 430, r: 92, p: 0.7 }, { x: 612, z: 488, r: 64, p: 2.1 }];
+const LAKES0 = [{ x: 565, z: 430, r: 92, p: 0.7 }, { x: 612, z: 488, r: 64, p: 2.1 }];
+const LAKES = LAKES0.map((l) => ({ ...l }));
+/**
+ * Each city's river winds its own way past the town and its lake has its own
+ * shore (wob 0: Crumbleton's, as drawn). The river only ever bends away from
+ * the town, and keeps its course past the dam; the arrays are changed in place
+ * because the flood model holds on to them.
+ */
+export function shapeWater(wob) {
+  const R = mulberry32(wob * 15485863 + 101);
+  LAKES.forEach((l, i) => { const b = LAKES0[i]; Object.assign(l, wob ? { p: b.p + R() * 6.28, r: b.r * (0.88 + R() * 0.2), x: b.x + (R() - 0.5) * 24, z: b.z + (R() - 0.3) * 20 } : b); });
+  const P = RIVER0.map(([x, z], k) => {
+    if (!wob || k < 3 || k > RIVER0.length - 3) return [x, z];
+    const out = R() * 34;                                  // away from the town only
+    return Math.abs(z) > Math.abs(x) ? [x + (R() - 0.5) * 30, z - out] : [x + out, z + (R() - 0.5) * 30];
+  });
+  // the river runs into the lake and the outlet out of the other, wherever their shores are now
+  RIVER.length = 0; RIVER.push(...chaikin(wob ? [...P, [LAKES[0].x, LAKES[0].z]] : P));
+  OUTLET.length = 0; OUTLET.push(...chaikin(wob ? [[LAKES[1].x, LAKES[1].z], ...OUTLET0] : OUTLET0));
+}
 // irregular shoreline: radius wobbles with the angle
 const lakeR = (l, a) => l.r * (1 + 0.16 * Math.sin(3 * a + l.p) + 0.08 * Math.sin(5 * a + l.p * 2.3) + 0.05 * Math.sin(9 * a + l.p * 4.1));
 

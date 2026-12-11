@@ -4,7 +4,8 @@ import { GroundBuilder, K } from './ground.js';
 import { mulberry32 } from '../util/rng.js';
 import { BOX } from '../util/geometry.js';
 import { buildOutskirts } from './outskirts.js';
-import { blockType } from './cities.js';
+import { blockType, canalRow } from './cities.js';
+import { shapeWater } from './outskirts.js';
 
 export const FAC = {
   cream: 0xefe2c4, white: 0xf0eee6, gray: 0xd3d0c8, pink: 0xe9b6ad, yellow: 0xead08e, blue: 0xb5c8d6, sand: 0xd8bd94,
@@ -15,8 +16,9 @@ const TRIM = { white: 0xf6f3ea, cream: 0xe8dcc0, dgray: 0x4a4c50, green: 0x4f7c5
 
 const FIRST = ['Maple', 'Linden', 'Harbor', 'Juniper', 'Rosewood', 'Elm', 'Willow', 'Cedar', 'Aster', 'Beacon', 'Clover', 'Orchard', 'Sparrow', 'Marigold', 'Hazel', 'Foxglove', 'Primrose', 'Bramble', 'Kestrel', 'Laurel'];
 
-export function generateCity(game, seed = 7, kind = 'city') {
+export function generateCity(game, seed = 7, plan = { cx: 0.5, cz: 0.5, canal: null, works: -1, wob: 0 }) {
   const R = mulberry32(seed);
+  shapeWater(plan.wob);
   const gb = new GroundBuilder();
   const bs = game.buildings, props = game.props, st = props.statics;
   // remember solid static boxes (hedges, walls, sheds) so that cars driving off-road go round them
@@ -115,13 +117,16 @@ export function generateCity(game, seed = 7, kind = 'city') {
 
   // ---------------- block types
   const types = [];
-  const c = (NB - 1) / 2;
-  const plazaAt = [Math.floor(c) + (R() < 0.5 ? 0 : 1), Math.floor(c) + (R() < 0.5 ? 0 : 1)];
+  const ci = plan.cx * NB - 0.5, cj = plan.cz * NB - 0.5;
+  const plazaAt = [Math.floor(ci) + (R() < 0.5 ? 0 : 1), Math.floor(cj) + (R() < 0.5 ? 0 : 1)];
+  { // the square is never on the canal
+    const k = canalRow(plan, NB), a = plan.canal && plan.canal.ax === 'x' ? 1 : 0;
+    if (plazaAt[a] === k) plazaAt[a] += plazaAt[a] + 1 < NB - 1 ? 1 : -1;
+  }
   let parks = 0, civics = 0, commercials = 0;
   for (let j = 0; j < NB; j++) for (let i = 0; i < NB; i++) {
-    const d = Math.max(Math.abs(i - c), Math.abs(j - c));
     const n = { parks, civics, commercials };
-    const t = i === plazaAt[0] && j === plazaAt[1] ? 'plaza' : blockType(kind, d, R(), n);
+    const t = i === plazaAt[0] && j === plazaAt[1] ? 'plaza' : blockType(plan, NB, i, j, R(), n);
     ({ parks, civics, commercials } = n);
     types.push(t);
   }
@@ -192,6 +197,26 @@ export function generateCity(game, seed = 7, kind = 'city') {
       for (const rx of cols) for (let z = z0 + 0.5; z + 2.7 < z1; z += 2.7) {
         gb.quad(rx, z, rx + 5, z + 0.12, Y + 0.12, K.MARK, MK);
         if (R() < 0.6) parked.push({ x: rx + 2.5, z: z + 1.35, rot: (rx === cols[0] ? Math.PI / 2 : -Math.PI / 2) + (R() - 0.5) * 0.06 });
+      }
+    }
+  };
+
+  // a perimeter of narrow row houses with pitched roofs along the runs given
+  const rowHouses = (lot, runs) => {
+    const fl0 = 3 + Math.floor(R() * 2);
+    for (const run of runs) {
+      let a = run.a0; const end = run.a0 + run.len;
+      while (a < end) {
+        let w = 3 + Math.floor(R() * 3); if (end - a - w < 3) w = end - a;
+        const floors = Math.max(2, fl0 + Math.floor(R() * 3) - 1);
+        const fac = pick([FAC.brick, FAC.brick, FAC.cream, FAC.pink, FAC.yellow, FAC.terra, FAC.white, FAC.dbrick, FAC.salmon, FAC.ochre, FAC.lav]);
+        const brick = fac === FAC.brick || fac === FAC.dbrick;
+        const gable = R() < 0.75;
+        const style = S(fac, brick ? TRIM.white : pick([TRIM.green, TRIM.blue, TRIM.white, TRIM.dgray]), brick ? 3 : 1, gable ? 'gable' : 'flat',
+          { roofColor: pick([ROOFS.slate, ROOFS.red, ROOFS.terra, ROOFS.brown, ROOFS.blue]), roofAxis: run.dir, shop: R() < 0.45 && floors > 2 });
+        if (run.dir === 'x') addB(lot, a, run.fixed, w, 4, floors, style, { kind: 'Townhouse', name: nameOf(pick(['House', 'Hall', 'Rooms', 'Lodge'])) });
+        else addB(lot, run.fixed, a, 4, w, floors, style, { kind: 'Townhouse', name: nameOf(pick(['House', 'Hall', 'Rooms', 'Lodge'])) });
+        a += w;
       }
     }
   };
@@ -276,31 +301,36 @@ export function generateCity(game, seed = 7, kind = 'city') {
     } else if (t === 'mixed') {
       lotQuad(lot, 0, 0, 15, 15, K.GRASS, grassC);
       // perimeter of narrow row houses with pitched roofs
-      const runs = [
+      rowHouses(lot, [
         { a0: 0, len: 15, fixed: 0, dir: 'x' }, { a0: 0, len: 15, fixed: 11, dir: 'x' },
         { a0: 4, len: 7, fixed: 0, dir: 'z' }, { a0: 4, len: 7, fixed: 11, dir: 'z' },
-      ];
-      const fl0 = 3 + Math.floor(R() * 2);
-      for (const run of runs) {
-        let a = run.a0; const end = run.a0 + run.len;
-        while (a < end) {
-          let w = 3 + Math.floor(R() * 3); if (end - a - w < 3) w = end - a;
-          const floors = Math.max(2, fl0 + Math.floor(R() * 3) - 1);
-          const fac = pick([FAC.brick, FAC.brick, FAC.cream, FAC.pink, FAC.yellow, FAC.terra, FAC.white, FAC.dbrick, FAC.salmon, FAC.ochre, FAC.lav]);
-          const brick = fac === FAC.brick || fac === FAC.dbrick;
-          const gable = R() < 0.75;
-          const style = S(fac, brick ? TRIM.white : pick([TRIM.green, TRIM.blue, TRIM.white, TRIM.dgray]), brick ? 3 : 1, gable ? 'gable' : 'flat',
-            { roofColor: pick([ROOFS.slate, ROOFS.red, ROOFS.terra, ROOFS.brown, ROOFS.blue]), roofAxis: run.dir, shop: R() < 0.45 && floors > 2 });
-          if (run.dir === 'x') addB(lot, a, run.fixed, w, 4, floors, style, { kind: 'Townhouse', name: nameOf(pick(['House', 'Hall', 'Rooms', 'Lodge'])) });
-          else addB(lot, run.fixed, a, 4, w, floors, style, { kind: 'Townhouse', name: nameOf(pick(['House', 'Hall', 'Rooms', 'Lodge'])) });
-          a += w;
-        }
-      }
+      ]);
       // courtyard gardens
       lotQuad(lot, 4, 4, 11, 11, K.GRASS, 0x92b06a, Y + 0.04);
       lotQuad(lot, 5, 5, 7, 10, K.SOIL, 0x7a5a3c, Y + 0.12);
       for (let k = 0; k < 6; k++) tree(lot.x0 + (8 + R() * 2.5) * CELL, lot.z0 + (4.6 + R() * 5.8) * CELL, 0.9);
       if (R() < 0.6) { umbrella(lot.x0 + 22, lot.z0 + 22, 0xc94d3f); umbrella(lot.x0 + 27, lot.z0 + 26, 0xd9813a); }
+    } else if (t === 'canal') {
+      // the canal: water between stone quays, a towpath each side, a row of narrow houses facing it, a footbridge
+      const alongX = plan.canal.ax === 'x';
+      lotQuad(lot, 0, 0, 15, 15, K.GRASS, grassC);
+      rowHouses(lot, alongX ? [{ a0: 0, len: 15, fixed: 0, dir: 'x' }, { a0: 0, len: 15, fixed: 11, dir: 'x' }] : [{ a0: 0, len: 15, fixed: 0, dir: 'z' }, { a0: 0, len: 15, fixed: 11, dir: 'z' }]);
+      const A0 = alongX ? bx0 : bz0, A1 = alongX ? bx1 : bz1, o = alongX ? lot.z0 : lot.x0;
+      const W0 = o + 5 * CELL + 1.5, W1 = o + 10 * CELL - 1.5; // the water, 12 m wide
+      const QA = (a0, w0, a1, w1, y, k, col) => (alongX ? gb.quad(a0, w0, a1, w1, y, k, col) : gb.quad(w0, a0, w1, a1, y, k, col));
+      QA(A0 + SIDEWALK, o + 4 * CELL, A1 - SIDEWALK, o + 11 * CELL, Y + 0.04, K.PATH, 0xcdbb98);      // towpaths
+      QA(A0 + SIDEWALK, W0, A1 - SIDEWALK, W1, Y + 0.08, K.WATER, 0x3f7598);
+      QA(A0 - 0.2, W0, A0 + SIDEWALK, W1, BLOCK_Y + 0.06, K.WATER, 0x355f7c);                         // under the pavement at either end
+      QA(A1 - SIDEWALK, W0, A1 + 0.2, W1, BLOCK_Y + 0.06, K.WATER, 0x355f7c);
+      const qbox = (a, w, la, lw, h, col) => st.add(BOX, { color: col, pos: alongX ? [a, BLOCK_Y + h / 2, w] : [w, BLOCK_Y + h / 2, a], scale: alongX ? [la, h, lw] : [lw, h, la] });
+      const mid = (A0 + A1) / 2, len = A1 - A0 - 2 * SIDEWALK;
+      for (const w of [W0 - 0.3, W1 + 0.3]) qbox(mid, w, len, 0.6, 0.45, 0xa7a197);                // quay edges
+      // the pavement crosses each end on a low bridge: a parapet either side of it
+      for (const a of [A0 + 0.4, A0 + SIDEWALK - 0.2, A1 - SIDEWALK + 0.2, A1 - 0.4]) qbox(a, (W0 + W1) / 2, 0.4, W1 - W0 + 1.2, 1.0, 0x9c9a94);
+      const fb = mid + (R() - 0.5) * 12;
+      qbox(fb, (W0 + W1) / 2, 2.6, W1 - W0 + 2, 0.35, 0x8a6a4a); qbox(fb - 1.2, (W0 + W1) / 2, 0.12, W1 - W0 + 2, 1.1, 0x5c4a3a); qbox(fb + 1.2, (W0 + W1) / 2, 0.12, W1 - W0 + 2, 1.1, 0x5c4a3a);
+      for (let a = A0 + SIDEWALK + 4; a < A1 - SIDEWALK - 3; a += 7) for (const w of [o + 4 * CELL + 1, o + 11 * CELL - 1]) { if (Math.abs(a - fb) < 3) continue; if (alongX) tree(a, w, 0.8); else tree(w, a, 0.8); }
+      if (R() < 0.7) { const a = A0 + SIDEWALK + 6 + R() * (len - 14); qbox(a, (W0 + W1) / 2 + (R() < 0.5 ? -3 : 3), 9, 2.2, 0.7, pick([0x3d5f45, 0x8a3a2c, 0x34507a])); }
     } else if (t === 'residential') {
       lotQuad(lot, 0, 0, 15, 15, K.GRASS, 0x8eac63);
       for (let pz = 0; pz < 3; pz++) for (let px = 0; px < 3; px++) {

@@ -89,7 +89,7 @@ export class Game {
 
     // which city: the home city, or the one a reload was asked to build
     this.city = pendingCity();
-    const ground = generateCity(this, this.city.seed, this.city.kind);
+    const ground = generateCity(this, this.city.seed, this.city.plan);
     this.rubble.ground; // remember the ground as built
     this.scene.add(ground);
     this.buildings.build(this.scene);
