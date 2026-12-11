@@ -886,3 +886,26 @@ body.mm-on .grp-panel { max-height: calc(100vh - 72px - 300px); }
 .sand-city .sc-btns { display: inline-flex; gap: 6px; }
 .sand-city .sc-btns button { border-radius: 8px; }
 .sand-city button:hover { border-color: var(--accent); }
+
+/* ---------------------------------------------------------------- phones */
+#title { overflow-y: auto; }
+@media (max-height: 900px), (max-width: 640px) { #title { place-items: safe center; } }
+@media (max-width: 760px) {
+  .l-foot .l-city { flex-wrap: wrap; row-gap: 8px; }
+  .l-foot .l-city > div:first-of-type { flex: 1 1 0; }
+  .l-foot .l-city-btns { flex-basis: 100%; }
+}
+@media (max-width: 640px) {
+  .mm { right: 8px; bottom: 168px; width: 168px; padding: 5px 6px 6px; }
+  .mm canvas { width: 156px; height: 156px; }
+  .mm-key { display: none; }
+  .mm.folded { width: auto; }
+  body.mm-on .grp-panel { max-height: calc(100vh - 66px - 420px); }
+}
+/* phones held sideways: the map tucks into the bottom left, above the toolbar */
+@media (max-height: 520px) and (min-width: 641px) {
+  .mm { left: 8px; right: auto; bottom: 104px; width: 150px; padding: 5px 6px 6px; }
+  .mm canvas { width: 138px; height: 138px; }
+  .mm-key { display: none; }
+  .mm.folded { width: auto; }
+}

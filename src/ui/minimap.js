@@ -24,10 +24,10 @@ export class MiniMap {
   constructor(ui) {
     this.ui = ui; this.g = ui.g;
     this.region = false; this.t = 0; this.bt = 0;
-    this.folded = typeof innerWidth === 'number' && innerWidth < 760;
+    this.folded = typeof innerWidth === 'number' && (innerWidth < 760 || innerHeight < 520);
     const el = this.el = document.createElement('div');
     el.className = 'mm hidden' + (this.folded ? ' folded' : '');
-    el.innerHTML = `<div class="mm-bar"><b>Map</b><button class="mm-scale" title="Town or the whole region">Region</button><button class="mm-fold" title="Fold the map away">–</button></div>
+    el.innerHTML = `<div class="mm-bar"><b>Map</b><button class="mm-scale" title="Town or the whole region">Region</button><button class="mm-fold" title="Fold the map away">${this.folded ? '+' : '–'}</button></div>
       <div class="mm-box"><canvas></canvas><span class="mm-n">N</span></div>
       <div class="mm-key"><span><i class="z"></i>infected</span><span><i class="h"></i>people</span><span><i class="s"></i>army</span><span><i class="sh"></i>held</span></div>`;
     document.body.appendChild(el);
