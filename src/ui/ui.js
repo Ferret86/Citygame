@@ -234,7 +234,8 @@ export class UI {
 
     // title / help
     this.title = document.getElementById('title');
-    document.getElementById('play').onclick = () => this.start();
+    document.getElementById('play').onclick = () => this.sandboxIn();
+    this.sandCityBox();
     document.getElementById('play-virus').onclick = () => { if (this.g.meta.d.n > 0) this.openLab(); else this.start('virus'); };
     for (const i of this.title.querySelectorAll('[data-icon]')) i.innerHTML = ICONS[i.dataset.icon];
     document.getElementById('how').onclick = () => { this.helpEl.classList.add('both'); this.showHelp(true); };
@@ -267,7 +268,36 @@ export class UI {
   /** the page is up: go on with what a reload into another city was asked to do */
   boot(then) {
     if (then === 'run') { this.start('virus'); return; }
+    if (then === 'sandbox') { this.start(); return; }
     this.offerContinue(then === 'continue');
+  }
+  /** the sandbox's city, picked freely on the title screen: any seed, any size */
+  sandCityBox() {
+    const el = document.getElementById('sand-city'), G = this.g;
+    if (!el) return;
+    if (!this.sandCity) { this.sandCity = G.city; this.sandSize = G.city.nb; }
+    const c = this.sandCity, home = c.seed === 11;
+    el.innerHTML = `<span class="sc-l">Sandbox city</span><b>${c.name}</b><small>${planLine(c.plan)}</small>
+      <span class="sc-seg">${[8, 10, 12].map((n) => `<button class="${n === this.sandSize ? 'on' : ''}" data-sc-size="${n}" title="${SIZES[n].blocks}">${SIZES[n].name}</button>`).join('')}</span>
+      <span class="sc-btns">${home ? '' : '<button data-sc-home>Crumbleton</button>'}<button data-sc-new>Another city</button></span>`;
+    el.onclick = (e) => {
+      const z = e.target.closest('[data-sc-size]');
+      if (z) this.sandSize = +z.dataset.scSize;
+      else if (e.target.closest('[data-sc-new]')) this.sandCity = cityOf(newCitySeed([G.city.seed, this.sandCity.seed]));
+      else if (e.target.closest('[data-sc-home]')) this.sandCity = cityOf(11);
+      else return;
+      G.audio.ui(); this.sandCityBox();
+    };
+  }
+  /** start the sandbox in the city picked for it: another city, or another size, needs a fresh page */
+  sandboxIn() {
+    const c = this.sandCity || this.g.city, nb = this.sandSize || this.g.city.nb;
+    if (c.seed !== this.g.city.seed || nb !== this.g.city.nb) {
+      this.toast(`Building ${c.name}…`, 'ok');
+      if (goToCity(c.seed, 'sandbox', nb)) return;
+      this.toast('This browser cannot switch cities: the sandbox starts here.', 'warn');
+    }
+    this.start();
   }
   /** a run that was left half way: offer it on the title screen */
   async offerContinue(go) {

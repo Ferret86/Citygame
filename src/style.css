@@ -872,3 +872,17 @@ body.virus-mode .stats-panel .stat.sb { display: none; } /* sandbox numbers mean
 .mm.folded .mm-bar { margin: 0; }
 .mm.folded .mm-bar b { cursor: pointer; }
 body.mm-on .grp-panel { max-height: calc(100vh - 72px - 300px); }
+
+/* the sandbox's city on the title screen */
+.sand-city { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; margin-top: 12px; padding: 8px 12px; border-radius: 12px; background: rgba(0,0,0,.04); border: 1px solid var(--line); font-size: 12px; color: var(--ink2); }
+.sand-city .sc-l { font-weight: 800; text-transform: uppercase; letter-spacing: .06em; font-size: 10.5px; }
+.sand-city b { color: var(--ink); font-weight: 900; font-size: 13px; }
+.sand-city small { flex-basis: 100%; text-align: center; font-size: 11px; order: 5; }
+.sand-city .sc-seg { display: inline-flex; }
+.sand-city button { font: 800 11px inherit; font-family: inherit; padding: 4px 9px; border: 1px solid var(--line); background: rgba(255,255,255,.6); color: var(--ink2); cursor: pointer; }
+.sand-city .sc-seg button { margin-left: -1px; }
+.sand-city .sc-seg button:first-child { border-radius: 8px 0 0 8px; } .sand-city .sc-seg button:last-child { border-radius: 0 8px 8px 0; }
+.sand-city .sc-seg button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.sand-city .sc-btns { display: inline-flex; gap: 6px; }
+.sand-city .sc-btns button { border-radius: 8px; }
+.sand-city button:hover { border-color: var(--accent); }
