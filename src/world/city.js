@@ -19,6 +19,7 @@ const FIRST = ['Maple', 'Linden', 'Harbor', 'Juniper', 'Rosewood', 'Elm', 'Willo
 
 export function generateCity(game, seed = 7, plan = { cx: 0.5, cz: 0.5, canal: null, works: -1, wob: 0 }) {
   const R = mulberry32(seed);
+  const D = mulberry32((seed ^ 0x2c1b3c6d) >>> 0); // decoration only: keeps the layout stream unchanged
   shapeWater(plan.wob);
   const gb = new GroundBuilder();
   const bs = game.buildings, props = game.props, st = props.statics;
@@ -143,6 +144,22 @@ export function generateCity(game, seed = 7, plan = { cx: 0.5, cz: 0.5, canal: n
       if (R() < 0.35) pr.push({ ix, iz, ox: 1.5, oz: 1.5, w: 2.6, h: 2.6, d: 2.6, color, win: 4 });
       else pr.push({ ix, iz, ox: 0.6 + R() * 1.8, oz: 0.6 + R() * 1.8, w: 1.5, h: 1.1, d: 1.1, color: 0x9a9da2, win: 4 });
     }
+    // roofscape detail from the decoration stream: vents, AC rows, tanks, skylights, antennas
+    const cell = () => [Math.floor(D() * nx), Math.floor(D() * nz)];
+    const m = Math.min(10, 2 + Math.floor(nx * nz / 5)) + Math.floor(D() * 3);
+    for (let k = 0; k < m; k++) {
+      const [ix, iz] = cell(), r = D(), ox = 0.5 + D() * 2, oz = 0.5 + D() * 2;
+      if (r < 0.3) pr.push({ ix, iz, ox, oz, w: 0.22, h: 0.9 + D() * 0.8, d: 0.22, color: 0x7d8186, win: 4 }); // vent pipe
+      else if (r < 0.5) { // row of small AC units
+        const c = D() < 0.5 ? 0xb5b7b9 : 0x8f9396;
+        for (let q = 0; q < 2 + Math.floor(D() * 2); q++) pr.push({ ix, iz, ox: 0.4 + q * 0.95, oz, w: 0.8, h: 0.6, d: 0.7, color: c, win: 4 });
+      } else if (r < 0.62 && floors >= 4) { // water tank on legs
+        pr.push({ ix, iz, ox: 1.5, oz: 1.5, w: 1.9, h: 0.5, d: 1.9, color: 0x4a4038, win: 4 });
+        pr.push({ ix, iz, ox: 1.5, oz: 1.5, w: 1.6, h: 2.2, d: 1.6, color: 0x7a5e44, win: 4, lift: 0.5 });
+      } else if (r < 0.78) pr.push({ ix, iz, ox: 1.5, oz: 1.5, w: 1.4 + D() * 0.8, h: 0.28, d: 1.2, color: 0x2e3a46, win: 4 }); // skylight / solar
+      else if (r < 0.88) pr.push({ ix, iz, ox: 1.2, oz: 1.6, w: 1.2, h: 0.7, d: 0.8, color: 0x6e7175, win: 4 }); // hatch / fan box
+      else pr.push({ ix, iz, ox, oz, w: 0.08, h: 2.5 + D() * 2.5, d: 0.08, color: 0x55585c, win: 4 }); // antenna
+    }
     return pr;
   };
   const addB = (lot, cx, cz, nx, nz, floors, style, opts = {}) => {
@@ -151,6 +168,10 @@ export function generateCity(game, seed = 7, plan = { cx: 0.5, cz: 0.5, canal: n
     if (style.roof === 'gable' && R() < 0.8) {
       const ix = Math.floor(R() * nx), iz = Math.floor(R() * nz);
       props.push({ ix, iz, ox: 0.6 + R() * 1.8, oz: 0.6 + R() * 1.8, w: 0.8, h: 3.6, d: 0.8, color: FAC.dbrick, win: 4 });
+    }
+    if (style.roof === 'gable' && nx * nz > 4 && D() < 0.5) {
+      const ix = Math.floor(D() * nx), iz = Math.floor(D() * nz);
+      props.push({ ix, iz, ox: 0.6 + D() * 1.8, oz: 0.6 + D() * 1.8, w: 0.7, h: 3.2, d: 0.6, color: D() < 0.5 ? FAC.dbrick : FAC.brick, win: 4 });
     }
     const b = bs.add({ x0: lot.x0 + cx * CELL, z0: lot.z0 + cz * CELL, nx, nz, heights, style, props, name: opts.name || nameOf(opts.kind || 'House'), type: opts.kind || 'Building' });
     markTiles(b);
@@ -248,6 +269,19 @@ export function generateCity(game, seed = 7, plan = { cx: 0.5, cz: 0.5, canal: n
       if (sideTrees) for (let a = sd.a0 + 17.5; a < sd.a1 - 12; a += 17) {
         if (sd.ax === 'x') tree(a, sd.tz, 0.7); else tree(sd.tz, a, 0.7);
       }
+      // small street furniture (own random stream, so the city layout stays the same)
+      const at = (kind, a, off, rot = sd.rot) => {
+        const f = sd.fixed + (sd.fixed < (sd.ax === 'x' ? (bz0 + bz1) / 2 : (bx0 + bx1) / 2) ? off : -off);
+        if (sd.ax === 'x') props.add(kind, a, BLOCK_Y, f, rot); else props.add(kind, f, BLOCK_Y, a, rot);
+      };
+      const dense = t === 'downtown' || t === 'mixed' || t === 'midrise' || t === 'plaza';
+      if (t !== 'park' && t !== 'industrial') {
+        for (let a = sd.a0 + 9; a < sd.a1 - 8; a += 17) if (D() < (dense ? 0.55 : 0.25)) at('bin', a + 1.1, -0.1);
+        if (D() < 0.5) at('hydrant', sd.a0 + 12.5 + Math.floor(D() * 2) * 17, -0.2);
+        if (D() < (dense ? 0.6 : 0.3)) at('sign', D() < 0.5 ? sd.a0 + 5.5 : sd.a1 - 5.5, -0.25, sd.rot + (D() < 0.5 ? 0 : Math.PI / 2));
+        if (dense && D() < 0.18) at('postbox', sd.a0 + 22 + Math.floor(D() * 2) * 17, 0.6, sd.rot + Math.PI);
+      }
+      if (dense && D() < 0.6) for (const a of [sd.a0 + 2.4, sd.a0 + 3.6, sd.a1 - 2.4, sd.a1 - 3.6]) at('bollard', a, -0.25);
     }
 
     if (t === 'downtown') {

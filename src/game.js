@@ -52,7 +52,7 @@ export const TOOLS = [
   { id: 'rebuild', name: 'Rebuild', action: true, hint: 'Rebuild the entire city.' },
 ];
 
-const VALUE = { cell: 180000, roof: 45000, prop: 30000, car: 28000, tree: 2500, pine: 2500, lamp: 6000, bush: 400 };
+const VALUE = { cell: 180000, roof: 45000, prop: 30000, car: 28000, tree: 2500, pine: 2500, lamp: 6000, bush: 400, bollard: 300, bin: 250, hydrant: 1800, sign: 400, postbox: 900 };
 
 /** What each graphics level costs. */
 const QUALITY = {

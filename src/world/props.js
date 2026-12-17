@@ -40,6 +40,48 @@ function bushGeometry() {
   return b.build();
 }
 
+function bollardGeometry() {
+  const b = new PartBuilder();
+  b.add(new THREE.CylinderGeometry(0.09, 0.1, 0.9, 7), { color: 0x3b3f44, pos: [0, 0.45, 0] });
+  b.add(new THREE.CylinderGeometry(0.102, 0.102, 0.1, 7), { color: 0xc9c6bd, pos: [0, 0.74, 0] });
+  b.add(new THREE.SphereGeometry(0.09, 7, 3, 0, Math.PI * 2, 0, Math.PI / 2), { color: 0x3b3f44, pos: [0, 0.9, 0] });
+  return b.build();
+}
+function binGeometry() {
+  const b = new PartBuilder();
+  b.add(new THREE.CylinderGeometry(0.035, 0.035, 1.05, 5), { color: 0x34383c, pos: [0, 0.52, -0.25] });
+  b.add(new THREE.CylinderGeometry(0.22, 0.19, 0.62, 9, 1, true), { color: 0x3e5a46, pos: [0, 0.7, 0] });
+  b.add(new THREE.CylinderGeometry(0.17, 0.17, 0.02, 9), { color: 0x1d1f22, pos: [0, 0.98, 0] });
+  b.add(new THREE.CylinderGeometry(0.19, 0.19, 0.02, 9), { color: 0x2a2d30, pos: [0, 0.4, 0] });
+  return b.build();
+}
+function hydrantGeometry() {
+  const b = new PartBuilder();
+  b.add(new THREE.CylinderGeometry(0.13, 0.15, 0.62, 8), { color: 0xa3332a, pos: [0, 0.31, 0] });
+  b.add(new THREE.SphereGeometry(0.135, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), { color: 0xa3332a, pos: [0, 0.62, 0] });
+  b.add(new THREE.CylinderGeometry(0.05, 0.05, 0.38, 6), { color: 0xb8b4aa, pos: [0, 0.42, 0], rot: [0, 0, Math.PI / 2] });
+  b.add(new THREE.CylinderGeometry(0.18, 0.18, 0.05, 8), { color: 0x7f2822, pos: [0, 0.03, 0] });
+  return b.build();
+}
+function signGeometry() {
+  const b = new PartBuilder();
+  b.add(new THREE.CylinderGeometry(0.035, 0.035, 2.5, 5), { color: 0x8c9096, pos: [0, 1.25, 0] });
+  b.box(0.5, 0.5, 0.03, 0, 2.25, 0.04, { color: 0xffffff, paint: 1 });
+  b.box(0.36, 0.36, 0.031, 0, 2.25, 0.04, { color: 0xeeeeee });
+  b.box(0.36, 0.06, 0.032, 0, 2.25, 0.04, { color: 0x3a4a6a, paint: 1 });
+  return b.build();
+}
+function postboxGeometry() {
+  const b = new PartBuilder();
+  b.add(new THREE.CylinderGeometry(0.05, 0.05, 0.75, 6), { color: 0x34383c, pos: [0, 0.37, 0] });
+  b.box(0.48, 0.55, 0.34, 0, 1.0, 0, { color: 0xd8a82a });
+  b.add(new THREE.CylinderGeometry(0.24, 0.24, 0.34, 10, 1, false, 0, Math.PI), { color: 0xd8a82a, pos: [0, 1.27, 0], rot: [Math.PI / 2, Math.PI / 2, 0], scale: [1, 1, 0.5] });
+  b.box(0.3, 0.03, 0.01, 0, 1.12, 0.175, { color: 0x1d1f22 });
+  b.box(0.2, 0.12, 0.01, 0, 0.88, 0.175, { color: 0x2c2c2c });
+  return b.build();
+}
+
+const SIGN_COLS = [0x2f5d9a, 0x2f5d9a, 0xb33a32, 0xd8b23a, 0x3d7a4a];
 const TREE_GREENS = [0x55794a, 0x627f4c, 0x4a6b40, 0x6d8452, 0x50703e, 0x758956, 0x46623a, 0x5f6f45];
 const PINE_GREENS = [0x3a5a40, 0x44624a, 0x33513a];
 
@@ -52,6 +94,11 @@ export class Props {
       pine: { geo: pineGeometry(), list: [], half: [1.4, 3.4, 1.4], off: 3.4 },
       lamp: { geo: lampGeometry(), list: [], half: [0.3, 3.1, 0.3], off: 3.1 },
       bush: { geo: bushGeometry(), list: [], half: [1, 0.5, 1], off: 0.5 },
+      bollard: { geo: bollardGeometry(), list: [], half: [0.1, 0.45, 0.1], off: 0.45 },
+      bin: { geo: binGeometry(), list: [], half: [0.22, 0.5, 0.22], off: 0.5 },
+      hydrant: { geo: hydrantGeometry(), list: [], half: [0.18, 0.35, 0.18], off: 0.35 },
+      sign: { geo: signGeometry(), list: [], half: [0.25, 1.25, 0.05], off: 1.25 },
+      postbox: { geo: postboxGeometry(), list: [], half: [0.25, 0.7, 0.2], off: 0.7 },
     };
     this.grid = new Map(); this.cs = 16;
     this.statics = new PartBuilder();
@@ -104,6 +151,9 @@ export class Props {
         if (name === 'tree' || name === 'pine' || name === 'bush') {
           c.set(p.tint ?? greens[(Math.random() * greens.length) | 0]);
           c.multiplyScalar(0.9 + Math.random() * 0.2);
+          t.tint.setXYZ(p.idx, c.r, c.g, c.b);
+        } else if (name === 'sign') {
+          c.set(p.tint ?? SIGN_COLS[p.idx % SIGN_COLS.length]);
           t.tint.setXYZ(p.idx, c.r, c.g, c.b);
         }
       }
