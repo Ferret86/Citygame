@@ -153,6 +153,19 @@ function makeGroundMaterial() {
           float n = fbm(p * 0.05) * 0.6 + vnoise(p * 0.7) * 0.25 + vnoise(p * 3.0) * 0.15;
           diffuseColor.rgb *= 0.78 + 0.42 * n;
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.08, 1.04, 0.8), smoothstep(0.55, 0.75, fbm(p * 0.013 + 4.0)));
+          // blades and tufts up close, darker lush clumps, dry straw patches, small bare spots
+          diffuseColor.rgb *= 0.86 + 0.28 * mix(0.5, gt.a * 0.6 + gt.r * 0.4, fine);
+          diffuseColor.rgb *= (1.0 - 0.22 * smoothstep(0.5, 0.85, vnoise(p * 0.42 + 3.0))) * (0.9 + 0.2 * vnoise(p * 1.3 + 11.0));
+          float dry = smoothstep(0.56, 0.8, fbm(p * 0.04 + 9.0));
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.35, 1.15, 0.58), dry * 0.65);
+          float bare = smoothstep(0.7, 0.86, fbm(p * 0.11 + 17.0) * 0.8 + gm.b * 0.3);
+          // trodden paths: a worn line across some blocks, from corner to corner, broken up
+          vec2 q = fract(p / SP) - 0.5; float bh = hash12(floor(p / SP) + 0.37);
+          if (inCity && bh < 0.45) {
+            float dl = abs((bh < 0.22 ? q.x - q.y : q.x + q.y) * SP * 0.7071 + (vnoise(p * 0.08) - 0.5) * 6.0);
+            bare = max(bare, (1.0 - smoothstep(0.25, 0.8, dl)) * smoothstep(0.3, 0.55, vnoise(p * 0.25 + 5.0)) * 0.85);
+          }
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.33, 0.29, 0.22) * (0.85 + 0.3 * gt.r), bare * 0.75);
         } else if (k == 1 || k == 7) { // asphalt
           vec3 c = diffuseColor.rgb;
           c *= 0.86 + 0.28 * mix(0.5, gt.r, 0.4 + 0.6 * fine) + 0.16 * (gm.r - 0.5);
@@ -225,7 +238,7 @@ function makeGroundMaterial() {
           float row = 0.85 + 0.15 * sin(p.x * 3.0 + vnoise(p * 0.1) * 2.0);
           diffuseColor.rgb *= row * (0.9 + 0.2 * fbm(p * 0.04));
         } else if (k == 10) {
-          diffuseColor.rgb *= 0.8 + 0.4 * vnoise(p * 3.0);
+          diffuseColor.rgb *= (0.8 + 0.4 * vnoise(p * 3.0)) * (0.88 + 0.24 * mix(0.5, gt.a, fine));
         } else if (k == 11 || k == 14) {
           diffuseColor.rgb *= 0.9 + 0.15 * vnoise(p * 6.0);
         } else if (k == 4 || k == 12) {

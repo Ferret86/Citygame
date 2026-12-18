@@ -13,7 +13,7 @@ import * as THREE from 'three';
  * keep their live values, and then each system redraws itself from its data.
  */
 
-const VERSION = 4; // 4: more rooftop pieces per building
+const VERSION = 5; // 5: trees outside the city in their own lists
 // keys of the modules that are fixed by the map, or rebuilt from scratch every frame
 const SKIPKEYS = {
   rubble: ['base', 'h', 'h0'], peds: ['hash', 'nodes', 'cityNodes', 'lookN'], traffic: ['hash'], military: ['solid0'], fire: ['roofOf', 'near'], flood: ['data'],

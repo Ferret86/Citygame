@@ -1,28 +1,67 @@
 import * as THREE from 'three';
-import { PartBuilder, tintMaterial, instancedTint, DirtyRanges, BOX } from '../util/geometry.js';
+import { PartBuilder, tintMaterial, instancedTint, DirtyRanges, BOX, LEAF } from '../util/geometry.js';
 import { uniforms, FX_LAYER } from '../shared.js';
 import { Body } from '../sim/physics.js';
+import { CITY_HALF } from '../config.js';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rand } from '../util/rng.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
 const Y = new THREE.Vector3(0, 1, 0);
 
-function treeGeometry() {
-  const b = new PartBuilder();
-  b.add(new THREE.CylinderGeometry(0.16, 0.26, 2.6, 6), { color: 0x6b4a32, pos: [0, 1.3, 0] });
-  const ico = new THREE.IcosahedronGeometry(1, 1);
-  b.add(ico, { color: 0xffffff, paint: 1, pos: [0, 3.6, 0], scale: [1.9, 1.7, 1.9] });
-  b.add(ico, { color: 0xeeeeee, paint: 1, pos: [0.7, 4.6, 0.3], scale: [1.3, 1.2, 1.3] });
-  b.add(ico, { color: 0xf4f4f4, paint: 1, pos: [-0.6, 4.4, -0.4], scale: [1.3, 1.3, 1.3] });
-  return b.build();
+/** a lumpy blob: an icosphere pushed in and out along its normals by smooth noise */
+function lump(seed, amp = 0.16, detail = 1) {
+  const g = new THREE.IcosahedronGeometry(1, detail);
+  const p = g.attributes.position, n = g.attributes.normal;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const d = amp * (Math.sin(x * 3.1 + y * 1.7 + seed) * Math.sin(z * 2.6 + x * 0.9 + seed * 1.3) + 0.5 * Math.sin(x * 6.3 - z * 5.1 + y * 4.2 + seed * 2.1));
+    p.setXYZ(i, x + n.getX(i) * d, y + n.getY(i) * d, z + n.getZ(i) * d);
+  }
+  return g;
 }
-function pineGeometry() {
+/** darken leaf vertices that face into the crown or sit low in it (baked crown shadow) */
+function crownShade(geo, cx, cy, cz, y0, y1) {
+  const p = geo.attributes.position, n = geo.attributes.normal, c = geo.attributes.color, e = geo.attributes.aEmit;
+  for (let i = 0; i < p.count; i++) {
+    if (e.getX(i) !== LEAF) continue;
+    let dx = p.getX(i) - cx, dy = (p.getY(i) - cy) * 0.8, dz = p.getZ(i) - cz;
+    const l = Math.hypot(dx, dy, dz) || 1;
+    const out = (n.getX(i) * dx + n.getY(i) * dy + n.getZ(i) * dz) / l; // 1 = facing out of the crown
+    const up = Math.min(1, Math.max(0, (p.getY(i) - y0) / (y1 - y0)));
+    const k = (0.5 + 0.5 * Math.max(0, out * 0.5 + 0.5)) * (0.62 + 0.38 * Math.sqrt(up));
+    c.setXYZ(i, c.getX(i) * k, c.getY(i) * k, c.getZ(i) * k);
+  }
+  // shared corners only once: thousands of trees, so the vertex work counts
+  return mergeVertices(geo, 1e-3);
+}
+function treeGeometry(lo = false) {
   const b = new PartBuilder();
-  b.add(new THREE.CylinderGeometry(0.14, 0.22, 2, 6), { color: 0x5d4330, pos: [0, 1, 0] });
-  b.add(new THREE.ConeGeometry(1.9, 3.2, 8), { color: 0xffffff, paint: 1, pos: [0, 3, 0] });
-  b.add(new THREE.ConeGeometry(1.5, 2.8, 8), { color: 0xf0f0f0, paint: 1, pos: [0, 4.6, 0] });
-  b.add(new THREE.ConeGeometry(1.0, 2.2, 8), { color: 0xffffff, paint: 1, pos: [0, 6.0, 0] });
-  return b.build();
+  b.add(new THREE.CylinderGeometry(0.15, 0.27, 3.0, 7), { color: 0x5e4634, pos: [0, 1.5, 0] });
+  if (lo) { // woods outside the city: three blobs, as many triangles as the old tree
+    [[0, 3.7, 0, 1.9, 1.6, 1.9], [0.7, 4.6, 0.3, 1.35, 1.2, 1.35], [-0.6, 4.45, -0.4, 1.35, 1.3, 1.35]].forEach(([x, y, z, sx, sy, sz], k) =>
+      b.add(lump(k * 2.3, 0.18), { color: k % 2 ? 0xf2f2f2 : 0xffffff, paint: 1, emit: LEAF, pos: [x, y, z], scale: [sx, sy, sz] }));
+    return crownShade(b.build(), 0, 4.2, 0, 2.2, 6.0);
+  }
+  b.add(new THREE.CylinderGeometry(0.06, 0.11, 1.6, 5), { color: 0x5e4634, pos: [0.45, 3.2, 0.1], rot: [0.2, 0, -0.65] });
+  b.add(new THREE.CylinderGeometry(0.05, 0.1, 1.5, 5), { color: 0x5e4634, pos: [-0.35, 3.3, -0.3], rot: [-0.45, 0, 0.5] });
+  const L = [[0, 3.9, 0, 1.75, 1.45, 1.75], [0.85, 4.7, 0.35, 1.2, 1.05, 1.2], [-0.75, 4.55, -0.45, 1.25, 1.1, 1.25],
+    [0.2, 5.35, -0.2, 1.05, 0.95, 1.05], [-0.4, 3.5, 0.9, 1.0, 0.85, 1.0], [1.0, 3.6, -0.7, 0.95, 0.8, 0.95]];
+  L.forEach(([x, y, z, sx, sy, sz], k) => b.add(lump(k * 1.7), { color: k % 2 ? 0xf2f2f2 : 0xffffff, paint: 1, emit: LEAF, pos: [x, y, z], scale: [sx, sy, sz] }));
+  return crownShade(b.build(), 0, 4.4, 0, 2.4, 6.3);
+}
+function pineGeometry(lo = false) {
+  const b = new PartBuilder();
+  b.add(new THREE.CylinderGeometry(0.12, 0.22, 2.4, 6), { color: 0x54402f, pos: [0, 1.2, 0] });
+  const tiers = lo ? [[1.95, 3.0, 2.9], [1.5, 2.7, 4.5], [1.0, 2.2, 6.0]] : [[2.0, 2.2, 2.3], [1.75, 2.1, 3.4], [1.45, 2.0, 4.5], [1.1, 1.8, 5.5], [0.7, 1.6, 6.5]];
+  tiers.forEach(([r, h, y], k) => {
+    const g = new THREE.ConeGeometry(r, h, lo ? 8 : 9, 1);
+    const p = g.attributes.position; // ragged hem
+    for (let i = 0; i < p.count; i++) if (p.getY(i) < -h / 2 + 0.01) { const a = Math.atan2(p.getZ(i), p.getX(i)); const f = 1 + 0.12 * Math.sin(a * 5 + k * 2.3); p.setXYZ(i, p.getX(i) * f, p.getY(i) - 0.15 * (0.5 + 0.5 * Math.sin(a * 7 + k)), p.getZ(i) * f); }
+    g.computeVertexNormals();
+    b.add(g, { color: k % 2 ? 0xf0f0f0 : 0xffffff, paint: 1, emit: LEAF, pos: [0, y, 0], rot: [0, k * 0.7, 0] });
+  });
+  return crownShade(b.build(), 0, 4.2, 0, 1.3, 7.4);
 }
 function lampGeometry() {
   const b = new PartBuilder();
@@ -34,10 +73,10 @@ function lampGeometry() {
 }
 function bushGeometry() {
   const b = new PartBuilder();
-  const ico = new THREE.IcosahedronGeometry(1, 1);
-  b.add(ico, { color: 0xffffff, paint: 1, pos: [0, 0.5, 0], scale: [1, 0.75, 1] });
-  b.add(ico, { color: 0xeeeeee, paint: 1, pos: [0.6, 0.4, 0.2], scale: [0.7, 0.55, 0.7] });
-  return b.build();
+  b.add(lump(0.4, 0.14), { color: 0xffffff, paint: 1, emit: LEAF, pos: [0, 0.5, 0], scale: [1, 0.75, 1] });
+  b.add(lump(2.1, 0.14), { color: 0xeeeeee, paint: 1, emit: LEAF, pos: [0.6, 0.42, 0.25], scale: [0.72, 0.58, 0.72] });
+  b.add(lump(3.3, 0.14), { color: 0xf6f6f6, paint: 1, emit: LEAF, pos: [-0.5, 0.38, -0.3], scale: [0.62, 0.5, 0.62] });
+  return crownShade(b.build(), 0, 0.4, 0, -0.1, 1.1);
 }
 
 function bollardGeometry() {
@@ -81,6 +120,8 @@ function postboxGeometry() {
   return b.build();
 }
 
+const LEAFY_TYPES = new Set(['tree', 'pine', 'bush', 'treeFar', 'pineFar']);
+const HEDGE_GREENS = new Set([0x4f7f3c, 0x58853f, 0x4a7537]);
 const SIGN_COLS = [0x2f5d9a, 0x2f5d9a, 0xb33a32, 0xd8b23a, 0x3d7a4a];
 const TREE_GREENS = [0x55794a, 0x627f4c, 0x4a6b40, 0x6d8452, 0x50703e, 0x758956, 0x46623a, 0x5f6f45];
 const PINE_GREENS = [0x3a5a40, 0x44624a, 0x33513a];
@@ -92,6 +133,9 @@ export class Props {
     this.types = {
       tree: { geo: treeGeometry(), list: [], half: [1.6, 2.8, 1.6], off: 2.8 },
       pine: { geo: pineGeometry(), list: [], half: [1.4, 3.4, 1.4], off: 3.4 },
+      // the same trees in the woods outside the city, with fewer triangles (kind stays 'tree' / 'pine')
+      treeFar: { geo: treeGeometry(true), list: [], half: [1.6, 2.8, 1.6], off: 2.8 },
+      pineFar: { geo: pineGeometry(true), list: [], half: [1.4, 3.4, 1.4], off: 3.4 },
       lamp: { geo: lampGeometry(), list: [], half: [0.3, 3.1, 0.3], off: 3.1 },
       bush: { geo: bushGeometry(), list: [], half: [1, 0.5, 1], off: 0.5 },
       bollard: { geo: bollardGeometry(), list: [], half: [0.1, 0.45, 0.1], off: 0.45 },
@@ -102,9 +146,13 @@ export class Props {
     };
     this.grid = new Map(); this.cs = 16;
     this.statics = new PartBuilder();
+    // hedges (green boxes) get the leafy surface
+    const add = this.statics.add.bind(this.statics);
+    this.statics.add = (geo, o = {}) => add(geo, HEDGE_GREENS.has(o.color) && !o.emit ? { ...o, emit: LEAF, color: new THREE.Color(o.color).offsetHSL(0.02, -0.2, -0.05) } : o);
   }
   add(kind, x, y, z, rotY = 0, scale = 1, tint = null) {
-    const t = this.types[kind];
+    const far = (kind === 'tree' || kind === 'pine') && Math.max(Math.abs(x), Math.abs(z)) > CITY_HALF + 24;
+    const t = this.types[far ? kind + 'Far' : kind];
     const p = { kind, t, idx: t.list.length, x, y, z, rotY, scale, alive: true, tint };
     t.list.push(p);
     const key = this.key(x, z);
@@ -116,10 +164,11 @@ export class Props {
 
   build(scene) {
     const mat = tintMaterial({ roughness: 0.9, flat: true });
+    const leafMat = tintMaterial({ roughness: 0.85, leaf: true });
     const lampMat = tintMaterial({ roughness: 0.5 });
     for (const [name, t] of Object.entries(this.types)) {
       const n = Math.max(1, t.list.length);
-      t.mesh = new THREE.InstancedMesh(t.geo, name === 'lamp' ? lampMat : mat, n);
+      t.mesh = new THREE.InstancedMesh(t.geo, name === 'lamp' ? lampMat : LEAFY_TYPES.has(name) ? leafMat : mat, n);
       t.mesh.castShadow = true; t.mesh.receiveShadow = name !== 'lamp';
       t.mesh.frustumCulled = false;
       t.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -134,21 +183,21 @@ export class Props {
     lamps.forEach((p, i) => { p.glow = i; });
     this.reset();
     const sg = this.statics.build();
-    this.staticMesh = new THREE.Mesh(sg, tintMaterial({ roughness: 0.8 }));
+    this.staticMesh = new THREE.Mesh(sg, tintMaterial({ roughness: 0.8, leaf: true }));
     this.staticMesh.castShadow = true; this.staticMesh.receiveShadow = true;
     scene.add(this.staticMesh);
   }
 
   reset() {
     for (const [name, t] of Object.entries(this.types)) {
-      const greens = name === 'pine' ? PINE_GREENS : TREE_GREENS;
+      const greens = name === 'pine' || name === 'pineFar' ? PINE_GREENS : TREE_GREENS;
       const c = new THREE.Color();
       for (const p of t.list) {
         p.alive = true;
         _q.setFromAxisAngle(Y, p.rotY);
         _m.compose(_v.set(p.x, p.y, p.z), _q, _s.set(p.scale, p.scale, p.scale));
         t.mesh.setMatrixAt(p.idx, _m);
-        if (name === 'tree' || name === 'pine' || name === 'bush') {
+        if (LEAFY_TYPES.has(name)) {
           c.set(p.tint ?? greens[(Math.random() * greens.length) | 0]);
           c.multiplyScalar(0.9 + Math.random() * 0.2);
           t.tint.setXYZ(p.idx, c.r, c.g, c.b);
