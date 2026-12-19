@@ -20,20 +20,28 @@ class ParticleSystem {
     g.setAttribute('aPos', this.aPos); g.setAttribute('aCol', this.aCol); g.setAttribute('aRot', this.aRot);
     g.instanceCount = 0;
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uLight: { value: new THREE.Color(1, 1, 1) } },
+      uniforms: { uLight: { value: new THREE.Color(1, 1, 1) }, uSun: { value: new THREE.Color(0, 0, 0) } },
       vertexShader: `attribute vec4 aPos; attribute vec4 aCol; attribute vec2 aRot;
         varying vec4 vCol; varying vec2 vUv; varying float vSeed;
         void main(){ vec4 mv = modelViewMatrix * vec4(aPos.xyz, 1.0);
           float c = cos(aRot.x), s = sin(aRot.x);
           vec2 p = mat2(c, -s, s, c) * position.xy * aPos.w;
           mv.xy += p; gl_Position = projectionMatrix * mv; vUv = uv; vCol = aCol; vSeed = aRot.y; }`,
-      fragmentShader: `uniform vec3 uLight; varying vec4 vCol; varying vec2 vUv; varying float vSeed;
+      fragmentShader: `uniform vec3 uLight; uniform vec3 uSun; varying vec4 vCol; varying vec2 vUv; varying float vSeed;
         ${GLSL_NOISE}
         void main(){
           vec2 q = vUv - 0.5; float d = length(q) * 2.0;
           float n = vnoise(vUv * 3.5 + vSeed * 7.0) * 0.6 + vnoise(vUv * 7.0 - vSeed * 3.0) * 0.4;
-          float a = smoothstep(1.0, 0.25, d + (n - 0.5) * 0.7);
-          ${additive ? 'gl_FragColor = vec4(vCol.rgb * a * vCol.a, 1.0);' : 'float shade = 0.75 + 0.35 * (0.5 - q.y) + 0.15 * n; gl_FragColor = vec4(vCol.rgb * uLight * shade, a * vCol.a);'}
+          ${additive
+    // flame: ragged tongues, a hot yellow core cooling to deep red at the edge
+    ? `float a = smoothstep(1.0, 0.25, d + (n - 0.5) * 0.9) * (0.35 + 0.9 * n * n);
+       vec3 c = vCol.rgb * mix(vec3(1.05, 0.95, 0.8), vec3(0.95, 0.55, 0.35), smoothstep(0.1, 0.8, d + (0.5 - n) * 0.3));
+       gl_FragColor = vec4(c * a * vCol.a, 1.0);`
+    // a soft billow: thin at the rim, denser inside, the sunlit top brighter than the shaded underside
+    : `float a = 1.0 - smoothstep(0.05, 1.0, d + (n - 0.5) * 0.55); a *= a * (0.65 + 0.35 * n);
+       float top = clamp(0.5 - q.y * 1.4 + (n - 0.5) * 0.4, 0.0, 1.0);
+       vec3 L = uLight * (0.62 + 0.18 * n) + uSun * (0.15 + 0.5 * top);
+       gl_FragColor = vec4(vCol.rgb * L, min(1.0, a * 1.25) * vCol.a);`}
         }`,
       transparent: true, depthWrite: false,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
@@ -199,9 +207,19 @@ export class FX {
       l.userData.t = 0; scene.add(l); this.lights.push(l);
     }
     this.rings = [];
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0xfff1d6, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    // the shock front: a soft band of dust skimming the ground, not a drawn line
+    const ringMat = new THREE.ShaderMaterial({
+      uniforms: { opacity: { value: 0 }, uLight: uniforms.uAmb },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform float opacity; uniform vec3 uLight; varying vec2 vUv; ${GLSL_NOISE}
+        void main(){ vec2 q = vUv - 0.5; float r = length(q) * 2.0;
+          float band = smoothstep(0.55, 0.92, r) * (1.0 - smoothstep(0.93, 1.0, r));
+          float n = vnoise(vec2(atan(q.y, q.x) * 6.0, r * 4.0)) * 0.6 + 0.4;
+          gl_FragColor = vec4(vec3(0.78, 0.74, 0.66) * (uLight + 0.25), band * n * opacity); }`,
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    });
     for (let i = 0; i < 6; i++) {
-      const m = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 64).rotateX(-Math.PI / 2), ringMat.clone());
+      const m = new THREE.Mesh(new THREE.RingGeometry(0.5, 1, 64, 2).rotateX(-Math.PI / 2), ringMat.clone());
       m.visible = false; m.layers.set(FX_LAYER); m.renderOrder = 5; scene.add(m); this.rings.push(m);
     }
     this.dustBudget = 0;
@@ -232,12 +250,12 @@ export class FX {
     this.flash(pos, 900 * big * big, radius * 9);
     this.ring({ x: pos.x, y: ground, z: pos.z }, radius);
     // fireball
-    const nf = Math.min(160, 30 + radius * 6);
+    const nf = Math.min(110, 20 + radius * 4);
     for (let i = 0; i < nf; i++) {
       const d = _v.set(rand() - 0.5, rand() * 0.9 - 0.2, rand() - 0.5).normalize();
       const sp = radius * (0.8 + rand() * 1.6);
       this.fire.emit(pos.x, pos.y + 0.5, pos.z, d.x * sp, d.y * sp + 2, d.z * sp, 0.5 + rand() * 0.7,
-        radius * 0.4, radius * (0.8 + rand() * 0.5), [3.2, 2.1, 0.9, 1], [1.4, 0.3, 0.05, 0.2], 3.5, 6);
+        radius * 0.4, radius * (0.8 + rand() * 0.5), [2.2, 1.0, 0.3, 0.6], [0.45, 0.07, 0.01, 0.0], 3.5, 6);
     }
     // sparks
     for (let i = 0; i < 40 + radius * 3; i++) {
@@ -250,9 +268,10 @@ export class FX {
     for (let i = 0; i < ns; i++) {
       const d = _v.set(rand() - 0.5, rand() * 0.6, rand() - 0.5).normalize();
       const sp = radius * (0.3 + rand() * 1.1);
-      const g = 0.18 + rand() * 0.14;
+      // the fireball rolls over into a dark, sooty cloud that pales as it thins
+      const g = 0.1 + rand() * 0.1;
       this.smoke.emit(pos.x + d.x * radius * 0.3, pos.y + rand() * radius * 0.4, pos.z + d.z * radius * 0.3, d.x * sp, d.y * sp + 2 + rand() * 4, d.z * sp,
-        5 + rand() * 7, radius * 0.6, radius * (1.6 + rand() * 1.4), [g, g * 0.95, g * 0.9, 0.85], [g * 1.8, g * 1.75, g * 1.7, 0.0], 0.9, 1.8);
+        5 + rand() * 7, radius * 0.6, radius * (1.6 + rand() * 1.4), [g, g * 0.93, g * 0.86, 0.9], [g * 2.6, g * 2.5, g * 2.4, 0.0], 0.9, 1.8);
     }
     // ground dust ring
     const nd = Math.min(140, 20 + radius * 6);
@@ -355,10 +374,12 @@ export class FX {
       if (t >= 1) { r.visible = false; continue; }
       const s = r.userData.R * (1 - (1 - t) * (1 - t)) + 0.1;
       r.scale.set(s, 1, s);
-      r.material.opacity = (1 - t) * 0.7;
+      r.material.uniforms.opacity.value = (1 - t) * (1 - t) * 0.55;
+      r.material.uniforms.uLight.value.copy(uniforms.uAmb.value);
     }
     const L = uniforms.uAmb.value;
     this.smoke.mat.uniforms.uLight.value.copy(L);
+    this.smoke.mat.uniforms.uSun.value.copy(uniforms.uSunCol.value).multiplyScalar(0.55 * (1 - uniforms.uNight.value));
     this.smoke.update(dt); this.fire.update(dt);
     this.chipsSys.update(dt);
   }

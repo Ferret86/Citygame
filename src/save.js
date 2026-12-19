@@ -170,6 +170,7 @@ export class SaveGame {
     data.world.structs = b64(Uint8Array.from(G.structs.pieces, (p) => (p.alive ? 1 : 0) | (Math.min(127, Math.round((p.burnt || 0) * 127)) << 1)));
     data.world.hour = G.env.hour;
     data.world.scars = packTA(G.scars.data);
+    data.world.dust = packTA(G.scars.dust);
     data.world.camera = { x: G.rig.goal.x, z: G.rig.goal.z, dist: G.rig.goal.dist, yaw: G.rig.goal.yaw };
     data.world.ui = { vdone: [...(G.ui.vdone || [])], done: [...(G.ui.done || [])] };
     return data;
@@ -272,6 +273,7 @@ export class SaveGame {
     if (Array.isArray(keepL[1])) { M.searchlights.length = 0; M.searchlights.push(...keepL[1]); }
     M.genAt = keepL[2];
     unpackTA(W.scars, G.scars.data); G.scars.tex.needsUpdate = true;
+    if (W.dust) { unpackTA(W.dust, G.scars.dust); G.scars.dustTex.needsUpdate = true; }
     G.rubble.markAll && G.rubble.markAll();
     if (G.refuge.open) G.refuge.group.visible = true;
     // cars that were on their way somewhere lost the errand they were on: give them one back

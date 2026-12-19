@@ -284,6 +284,8 @@ export class Buildings {
     p.b.intact--;
     this.stats.destroyed++;
     this.game.onPieceDestroyed(p);
+    // a collapsing storey powders the street around it
+    if (this.game.scars) this.game.scars.dustAt(p.center.x, p.center.z, 7 + p.center.y * 0.25, 0.1);
     _v.copy(p.center).sub(from);
     const dist = Math.max(0.5, _v.length());
     _v.divideScalar(dist);
@@ -392,6 +394,7 @@ export class Buildings {
     const s = body.scale;
     const r = Math.max(s.x, s.z) * 0.55;
     this.game.rubble.raise(body.pos.x, body.pos.z, r, body.pos.y + Math.min(s.y, s.x) * 0.25);
+    if (this.game.scars) this.game.scars.dustAt(body.pos.x, body.pos.z, r * 2.6 + 1.5, 0.12);
   };
 
   shatterBody(body, speed) {

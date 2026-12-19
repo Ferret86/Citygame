@@ -379,6 +379,7 @@ export class Game {
     // a blast at ground level leaves a crater (also in the road) and sets things alight
     const gy = this.rubble.get(point.x, point.z);
     if (point.y - gy < radius * 0.6 && !opts.noCrater) this.scars.crater(point.x, point.z, Math.min(radius * 0.8, 1.2 + radius * 0.5) * (opts.quiet ? 0.6 : 1));
+    if (point.y - gy < radius * 1.5) this.scars.dustAt(point.x, point.z, radius * 2.4, opts.quiet ? 0.12 : 0.3);
     if (opts.fire !== false && this.fire) this.fire.onExplosion(point, radius, power);
     this.traffic.blast(point, radius * 1.35, power);
     if (this.armor) this.armor.blast(point, radius, power);

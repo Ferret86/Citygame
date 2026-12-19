@@ -336,6 +336,7 @@ export class Structures {
       G.audio.explosion(10, G.camDist({ x: g.cx, z: g.cz }));
       G.rig.addShake(1.2 * Math.max(0.1, 1 - G.camDist({ x: g.cx, z: g.cz }) / 600));
       G.fx.bigDust(new THREE.Vector3(g.cx, GY + 4, g.cz), 14);
+      if (G.scars) G.scars.dustAt(g.cx, g.cz, 26, 0.4);
     }
   }
 

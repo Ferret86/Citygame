@@ -15,23 +15,25 @@ export function makeBlockMaterial() {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.86, metalness: 0.0 });
   m.onBeforeCompile = (sh) => {
     withSnow(sh);
-    Object.assign(sh.uniforms, { uNight: uniforms.uNight, uLit: uniforms.uLit, uSky: uniforms.uSky, uTime: uniforms.uTime, uSkyVis: uniforms.uSkyVis, uSkyHalf: uniforms.uSkyHalf, uFacTex: uniforms.uFacTex, uHorizon: uniforms.uHorizon });
+    Object.assign(sh.uniforms, { uNight: uniforms.uNight, uLit: uniforms.uLit, uSky: uniforms.uSky, uTime: uniforms.uTime, uSkyVis: uniforms.uSkyVis, uSkyHalf: uniforms.uSkyHalf, uFacTex: uniforms.uFacTex, uHorizon: uniforms.uHorizon, uDust: uniforms.uDust, uScarHalf: uniforms.uScarHalf });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec3 aColor; attribute vec3 aColor2; attribute vec4 aStyle; attribute vec4 aFrag; attribute float aDmg; attribute vec3 aLife;
-        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; flat varying vec4 vStyle; varying float vDmg; varying vec3 vLife; varying vec3 vWP;`)
+        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; flat varying vec4 vStyle; varying float vDmg; varying vec3 vLife; varying vec3 vWP; varying float vLoose;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
         vWP = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
         #else
         vWP = (modelMatrix * vec4(position, 1.0)).xyz;
         #endif
-        vLocal = position * aFrag.w + aFrag.xyz; vONormal = normal; vC1 = aColor; vC2 = aColor2; vStyle = aStyle; vDmg = aDmg; vLife = aLife;`);
+        vLocal = position * aFrag.w + aFrag.xyz; vONormal = normal; vC1 = aColor; vC2 = aColor2; vStyle = aStyle; vLife = aLife;
+        // a chunk broken off a storey: its glass is gone and its faces are scarred
+        vLoose = step(aFrag.w, 0.75); vDmg = max(aDmg, vLoose * 0.5);`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform float uNight; uniform float uLit; uniform vec3 uSky; uniform float uTime;
-        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; flat varying vec4 vStyle; varying float vDmg; varying vec3 vLife; varying vec3 vWP;
-        uniform sampler2D uFacTex;
+        varying vec3 vLocal; varying vec3 vONormal; varying vec3 vC1; varying vec3 vC2; flat varying vec4 vStyle; varying float vDmg; varying vec3 vLife; varying vec3 vWP; varying float vLoose;
+        uniform sampler2D uFacTex; uniform sampler2D uDust; uniform float uScarHalf;
         ${SKY_GLSL}
         ${GLSL_NOISE}
         ${REFL_GLSL}`)
@@ -275,6 +277,22 @@ export function makeBlockMaterial() {
         // soot & damage
         float soot = smoothstep(0.35, 0.75, fbm(vLocal.xy * 2.3 + vLocal.zx * 1.7 + seed * 3.0) + vDmg * 0.55 - 0.3) * vDmg;
         col = mix(col, vec3(0.07, 0.06, 0.055), clamp(soot * 1.3, 0.0, 0.92));
+        // concrete dust from collapses nearby: settles on ledges and tops, coats the lower floors
+        // and buries the debris itself; broken chunks are always powdered
+        {
+          float du = texture2D(uDust, (vWP.xz + uScarHalf) / (2.0 * uScarHalf)).r;
+          if (du + vLoose > 0.02) {
+            vec3 gn = normalize(cross(dFdx(vWP), dFdy(vWP)));
+            float upf = clamp(gn.y, 0.0, 1.0);
+            float coat = clamp(du * 1.7, 0.0, 1.0) * mix(0.4, 1.0, upf) * (1.0 - smoothstep(5.0, 26.0, vWP.y));
+            coat = max(coat, vLoose * (0.25 + 0.4 * upf) * (0.6 + 0.8 * hash12(floor(vWP.xz * 0.7) + seed)));
+            coat *= smoothstep(0.25, 0.6, fbm(vWP.xz * 0.6 + vWP.y * 0.45 + seed) * 0.8 + coat * 0.55);
+            vec3 dc = vec3(0.53, 0.51, 0.47) * (0.78 + 0.3 * vnoise(vWP.xz * 3.0 + vWP.y * 2.0));
+            col *= 1.0 - vLoose * 0.25 * (1.0 - upf); // the undersides of the heap lie in its own gloom
+            col = mix(col, dc, coat * 0.88);
+            emis *= 1.0 - coat * 0.85; glass *= 1.0 - coat;
+          }
+        }
         emis += vLife.z * vec3(0.9, 0.25, 0.04) * 0.12 * (0.7 + 0.3 * sin(uTime * 6.0 + seed * 3.0)) * (1.0 - glass);
         diffuseColor.rgb = col;
       `)
