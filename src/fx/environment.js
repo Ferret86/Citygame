@@ -3,16 +3,16 @@ import { uniforms } from '../shared.js';
 
 // keyframes by hour
 const KEYS = [
-  { h: 0, sun: 0x6f86c9, si: 0.35, sky: 0x2a3e72, gnd: 0x141826, hi: 0.55, bg: 0x0d1424, night: 1, exp: 1.0, lit: 0.22 },
-  { h: 4.5, sun: 0x6f86c9, si: 0.3, sky: 0x2a3a6a, gnd: 0x141826, hi: 0.5, bg: 0x101a2e, night: 1, exp: 1.0, lit: 0.12 },
+  { h: 0, sun: 0x8095cc, si: 0.75, sky: 0x3d5590, gnd: 0x262b3e, hi: 1.05, bg: 0x0d1424, night: 1, exp: 1.0, lit: 0.22 },
+  { h: 4.5, sun: 0x8095cc, si: 0.68, sky: 0x3b5088, gnd: 0x262b3e, hi: 1.0, bg: 0x101a2e, night: 1, exp: 1.0, lit: 0.12 },
   { h: 6, sun: 0xff9a5c, si: 1.2, sky: 0x8a9cc8, gnd: 0x5a4a50, hi: 1.1, bg: 0xe0a587, night: 0.45, exp: 1.0, lit: 0.3 },
   { h: 7.5, sun: 0xffd2a0, si: 2.2, sky: 0xb5cbe8, gnd: 0x8a7a6a, hi: 1.6, bg: 0xcfdbe6, night: 0.0, exp: 1.0, lit: 0.0 },
   { h: 12, sun: 0xfff4e2, si: 2.7, sky: 0xc6daf0, gnd: 0x9a8f7a, hi: 1.9, bg: 0xd6e3ec, night: 0.0, exp: 1.0, lit: 0.0 },
   { h: 16.5, sun: 0xffe2b8, si: 2.5, sky: 0xc0d2e8, gnd: 0x9a8a72, hi: 1.8, bg: 0xdfe0dc, night: 0.0, exp: 1.0, lit: 0.0 },
   { h: 18.6, sun: 0xff9550, si: 1.7, sky: 0x9fa9cf, gnd: 0x7a5a50, hi: 1.3, bg: 0xf0b48c, night: 0.25, exp: 1.0, lit: 0.35 },
-  { h: 19.8, sun: 0xd46a5a, si: 0.7, sky: 0x5a5d96, gnd: 0x2a2030, hi: 0.6, bg: 0x6a5880, night: 0.75, exp: 1.0, lit: 0.4 },
-  { h: 21, sun: 0x6f86c9, si: 0.35, sky: 0x2c4078, gnd: 0x141826, hi: 0.55, bg: 0x111a30, night: 1, exp: 1.0, lit: 0.42 },
-  { h: 24, sun: 0x6f86c9, si: 0.35, sky: 0x2a3e72, gnd: 0x141826, hi: 0.55, bg: 0x0d1424, night: 1, exp: 1.0, lit: 0.22 },
+  { h: 19.8, sun: 0xc8786a, si: 0.85, sky: 0x5a64a0, gnd: 0x30323f, hi: 0.95, bg: 0x6a5880, night: 0.75, exp: 1.0, lit: 0.4 },
+  { h: 21, sun: 0x8095cc, si: 0.75, sky: 0x3f5794, gnd: 0x262b3e, hi: 1.05, bg: 0x111a30, night: 1, exp: 1.0, lit: 0.42 },
+  { h: 24, sun: 0x8095cc, si: 0.75, sky: 0x3d5590, gnd: 0x262b3e, hi: 1.05, bg: 0x0d1424, night: 1, exp: 1.0, lit: 0.22 },
 ];
 const ca = new THREE.Color(), cb = new THREE.Color();
 function lerpC(a, b, t, out) { ca.set(a); cb.set(b); return out.copy(ca).lerp(cb, t); }
