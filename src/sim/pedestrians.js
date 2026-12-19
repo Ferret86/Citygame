@@ -6,7 +6,8 @@ import { rand } from '../util/rng.js';
 import { SPECIALS } from './virus.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler();
-const SHIRTS = [0xd9483b, 0x3d6fb6, 0xf2c94c, 0x4f9d69, 0xf0efe9, 0x8c5aa8, 0xe07b39, 0x2c3e50, 0xe58fa8, 0x6cc3d5, 0x9b6b43];
+// everyday clothes: lots of navy, grey, black and white, some colour
+const SHIRTS = [0x2c3a55, 0x3b4a66, 0x6f747a, 0x9a9ea3, 0x1e2024, 0xe9e8e2, 0xd8d4c8, 0x58643f, 0x7a2e33, 0xa8382f, 0x3f6f9e, 0xb89a62, 0xc7a23a, 0x8e6f9c, 0x5e8a8c, 0xd77b5a, 0x4d3a2e];
 
 const WALK = 0, WAIT = 1, DOWN = 2, ENTER = 3, HIDE = 4, RIDE = 5; // RIDE: sitting in a group's vehicle
 // infection status
@@ -21,18 +22,37 @@ const T_NONE = 0, T_SHELTER = 1, T_LOOT = 2, T_LOOTING = 3, T_RETURN = 4, T_CHOP
 const BAND = HALF_ROAD + 3.3; // streets + sidewalks; the lots behind are off limits
 const PERSONAL = 0.75;   // personal space radius (m)
 
+/**
+ * A person: shoes, trousers, a shirt with sleeves, hands, neck, head and hair.
+ * aPart says what each vertex is (the shader varies skin, hair and trousers per person):
+ * 0 shirt, 1 skin, 2 hair, 3 trousers, 4 shoes, 5 long hair (folded away on short-haired people).
+ * aLimb swings legs (±1) and arms (±2) about the hip and the shoulder.
+ */
 function personGeometry() {
-  const b = new PartBuilder();
-  b.box(0.16, 0.8, 0.18, -0.1, 0.4, 0, { color: 0x2f3440 });
-  b.box(0.16, 0.8, 0.18, 0.1, 0.4, 0, { color: 0x2f3440 });
-  b.box(0.48, 0.62, 0.28, 0, 1.1, 0, { color: 0xffffff, paint: 1 });
-  b.add(new THREE.SphereGeometry(0.15, 8, 6), { color: 0xe8b894, pos: [0, 1.58, 0] });
-  b.add(new THREE.SphereGeometry(0.155, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), { color: 0x3b2a20, pos: [0, 1.6, -0.01] });
+  const b = new PartBuilder(), part = [], limb = [];
+  const add = (fn, pt, lb = 0) => { const n0 = b.count; fn(); for (let i = n0; i < b.count; i++) { part.push(pt); limb.push(lb); } };
+  for (const sd of [-1, 1]) {
+    add(() => b.box(0.14, 0.08, 0.26, sd * 0.1, 0.04, 0.04, { color: 0x2a2624 }), 4, sd);
+    add(() => b.box(0.15, 0.8, 0.17, sd * 0.1, 0.48, 0, { color: 0xffffff }), 3, sd);
+    add(() => b.box(0.11, 0.34, 0.13, sd * 0.29, 1.27, 0, { color: 0xffffff, paint: 1 }), 0, sd * 2);   // sleeve
+    add(() => b.box(0.09, 0.3, 0.1, sd * 0.29, 0.95, 0, { color: 0xe8b894 }), 1, sd * 2);              // forearm
+  }
+  add(() => b.box(0.36, 0.14, 0.2, 0, 0.88, 0, { color: 0xffffff }), 3);                                  // hips
+  add(() => b.add(taper3(0.46, 0.58, 0.26, 0.05), { color: 0xffffff, paint: 1, pos: [0, 1.17, 0] }), 0); // torso
+  add(() => b.add(new THREE.CylinderGeometry(0.06, 0.07, 0.12, 5, 1, true), { color: 0xe8b894, pos: [0, 1.48, 0] }), 1);
+  add(() => b.add(new THREE.SphereGeometry(0.135, 7, 5), { color: 0xe8b894, pos: [0, 1.62, 0], scale: [1, 1.08, 1.05] }), 1);
+  add(() => b.add(new THREE.SphereGeometry(0.143, 7, 3, 0, Math.PI * 2, 0, Math.PI / 2), { color: 0xffffff, pos: [0, 1.64, -0.012] }), 2);
+  add(() => b.box(0.27, 0.26, 0.07, 0, 1.5, -0.1, { color: 0xffffff }), 5);
   const g = b.build();
-  // mark skin so zombies can turn it grey-green in the shader
-  const skin = new THREE.Color(0xe8b894), col = g.attributes.color, n = col.count, a = new Float32Array(n);
-  for (let i = 0; i < n; i++) a[i] = Math.abs(col.getX(i) - skin.r) + Math.abs(col.getY(i) - skin.g) + Math.abs(col.getZ(i) - skin.b) < 0.03 ? 1 : 0;
-  g.setAttribute('aSkin', new THREE.BufferAttribute(a, 1));
+  // one attribute for both (WebGL allows only 16 vertex attributes, the instance matrix takes four)
+  g.setAttribute('aBody', new THREE.Float32BufferAttribute(part.flatMap((x, i) => [x, limb[i]]), 2));
+  return g;
+}
+/** a box narrower at the bottom (shoulders wider than the waist) */
+function taper3(w, h, d, dx) {
+  const g = new THREE.BoxGeometry(w, h, d), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) if (p.getY(i) < 0) p.setX(i, p.getX(i) - Math.sign(p.getX(i)) * dx);
+  g.computeVertexNormals();
   return g;
 }
 
@@ -51,8 +71,43 @@ function personMaterial() {
     sh.uniforms.uStrain = STRAIN; sh.uniforms.uVein = VEIN;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-        attribute float aSkin; attribute float aZom; attribute vec3 aSpec; varying float vZom; varying vec3 vSpec; uniform vec4 uStrain; uniform vec3 uVein;`)
-      .replace('vEmit = aEmit;', `vEmit = aEmit; vZom = aZom * (0.5 + aSkin); vSpec = aSpec * (0.4 + aSkin);
+        attribute float aZom; attribute vec3 aSpec; varying float vZom; varying vec3 vSpec; uniform vec4 uStrain; uniform vec3 uVein;
+        attribute vec2 aBody; attribute vec2 aGait;
+        #define aPart aBody.x
+        #define aLimb aBody.y
+        #define aSkin (abs(aBody.x - 1.0) < 0.5 ? 1.0 : 0.0)
+        float pHash(float n) { return fract(sin(n * 12.9898 + 4.1414) * 43758.5453); }`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        { // legs and arms swing with the stride; the dead reach forward
+          float sw = sin(aGait.x) * max(aGait.y, 0.0), reach = aZom * step(-0.5, aGait.y); // y < 0: lying down
+          float al = abs(aLimb);
+          if (al > 0.5) {
+            float leg = step(al, 1.5);
+            float piv = leg > 0.5 ? 0.86 : 1.42;
+            float ang = leg > 0.5 ? sw * 0.55 * sign(aLimb) : -sw * 0.45 * sign(aLimb) * (1.0 - aZom) - reach * (1.25 + 0.12 * sin(aGait.x * 0.5 + aLimb));
+            float c = cos(ang), s = sin(ang);
+            vec2 q = vec2(transformed.y - piv, transformed.z);
+            transformed.y = piv + q.x * c - q.y * s;
+            transformed.z = q.x * s + q.y * c;
+          }
+          if (aPart > 4.5 && pHash(float(gl_InstanceID) + 0.7) < 0.55) transformed = vec3(0.0, 1.62, 0.0); // short hair: no tail
+        }`)
+      .replace('vEmit = aEmit;', `vEmit = aEmit;
+        { // every person looks a bit different: skin tone, hair colour, trousers, shoes
+          float id = float(gl_InstanceID);
+          float hs = pHash(id), hh = pHash(id + 1.3), ht = pHash(id + 2.9), hb = pHash(id + 5.1);
+          vec3 skin = mix(vec3(0.95, 0.76, 0.62), vec3(0.42, 0.27, 0.18), hs * hs);
+          vec3 hair = hh < 0.3 ? vec3(0.09, 0.07, 0.06) : hh < 0.6 ? vec3(0.28, 0.18, 0.11) : hh < 0.75 ? vec3(0.55, 0.42, 0.26) : hh < 0.85 ? vec3(0.6, 0.6, 0.58) : vec3(0.45, 0.2, 0.1);
+          if (hs > 0.6) hair = vec3(0.07, 0.06, 0.05);
+          vec3 trou = ht < 0.35 ? vec3(0.17, 0.22, 0.34) : ht < 0.55 ? vec3(0.13, 0.13, 0.14) : ht < 0.7 ? vec3(0.42, 0.4, 0.36) : ht < 0.82 ? vec3(0.55, 0.47, 0.34) : ht < 0.92 ? vec3(0.28, 0.32, 0.25) : vec3(0.3, 0.42, 0.58);
+          vec3 shoe = hb < 0.5 ? vec3(0.08) : hb < 0.75 ? vec3(0.85) : vec3(0.35, 0.22, 0.14);
+          float pt = aPart;
+          if (pt > 0.5 && pt < 1.5) vColor.rgb = skin;
+          else if (pt > 1.5 && pt < 2.5 || pt > 4.5) vColor.rgb = hair;
+          else if (pt > 2.5 && pt < 3.5) vColor.rgb = trou;
+          else if (pt > 3.5) vColor.rgb = shoe;
+        }
+        vZom = aZom * (0.5 + aSkin); vSpec = aSpec * (0.4 + aSkin);
         vColor.rgb = mix(vColor.rgb, vec3(0.30, 0.42, 0.20), aSkin * aZom * uStrain.x); // rotten skin
         vColor.rgb *= mix(1.0, 0.45, aPaint * aZom);                              // filthy clothes
         vColor.rgb = mix(vColor.rgb, vec3(0.35, 0.03, 0.02), aZom * aPaint * step(uStrain.y, fract(sin(position.y * 41.0 + position.x * 17.0) * 43758.5))); // blood
@@ -130,6 +185,9 @@ export class Pedestrians {
     this.specAttr = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
     this.specAttr.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aSpec', this.specAttr);
+    this.gaitAttr = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2); // stride phase, how far the limbs swing
+    this.gaitAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aGait', this.gaitAttr);
     this.mesh = new THREE.InstancedMesh(geo, personMaterial(), n);
     this.mesh.castShadow = true; this.mesh.frustumCulled = false;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -1311,6 +1369,7 @@ export class Pedestrians {
       this.write(i, false, sp, isZ);
     }
     this.mesh.instanceMatrix.needsUpdate = true;
+    this.gaitAttr.needsUpdate = true;
     this.panicking = panicking;
   }
 
@@ -1386,5 +1445,6 @@ export class Pedestrians {
     const k = this.spec[i];
     _m.compose(_v.set(this.x[i], this.y[i] + bob + (down ? 0.15 : 0), this.z[i]), _q, _s.setScalar(this.sc[i] * (k ? SPECIALS[k].scale : zombie ? this.zBulk || 1 : 1)));
     this.mesh.setMatrixAt(i, _m);
+    this.gaitAttr.setXY(i, zombie ? ph * 0.5 * (this.zGait || 1) : ph, down ? -1 : moving * (zombie ? 0.6 : 1));
   }
 }

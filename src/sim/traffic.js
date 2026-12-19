@@ -27,22 +27,52 @@ const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= Math.PI * 2;
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
 const Y = new THREE.Vector3(0, 1, 0);
-const CAR_COLORS = [0xf2f2f0, 0xd23c33, 0x2f5fa8, 0xf0c93a, 0x1f2328, 0xb7bcc2, 0x3d7a4f, 0xe8e4da, 0x7d3f8c, 0xe07b39, 0x5bb2d6, 0x9aa3ab];
+// what is actually on the road: mostly white, black, greys and silver, then blues and reds, a few others
+const CAR_COLORS = [0xeeeeec, 0xe6e6e2, 0xf4f4f0, 0x1b1d20, 0x24272b, 0x15171a, 0x6d7278, 0x585d63, 0x80858b, 0xa9aeb3, 0xbabec2,
+  0x2c4a78, 0x1f3354, 0x4a6e9a, 0x9e2a25, 0x7a1f1d, 0x2f4a38, 0x8c7f68, 0x5a4334, 0xc8692c, 0xd9b84a, 0x6b7b8c];
 const PHASE = 26;
 
+/** a wheel seen from outside: tyre tread, sidewall ring and a grey rim (the inner side is never seen) */
+function addWheel(b, x, y, z, r, w, rimC = 0x8e949a) {
+  const sd = Math.sign(x);
+  b.add(new THREE.CylinderGeometry(r, r, w, 8, 1, true), { color: 0x1c1d20, pos: [x, y, z], rot: [0, 0, Math.PI / 2] });
+  b.add(new THREE.RingGeometry(r * 0.62, r, 8), { color: 0x232427, pos: [x + sd * w / 2, y, z], rot: [0, sd * Math.PI / 2, 0] });
+  b.add(new THREE.CircleGeometry(r * 0.62, 8), { color: rimC, pos: [x + sd * (w / 2 - 0.02), y, z], rot: [0, sd * Math.PI / 2, 0] });
+}
+/** a tapered box: the top face shrunk by dx at each side and moved back/forward by zf (front) and zr (rear) */
+function taper(w, h, d, dx, zf, zr) {
+  const g = new THREE.BoxGeometry(w, h, d), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) {
+    p.setX(i, p.getX(i) - Math.sign(p.getX(i)) * dx);
+    p.setZ(i, p.getZ(i) > 0 ? p.getZ(i) - zf : p.getZ(i) + zr);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+/** paint goes darker towards the sills: road grime */
+function grime(g, y0, y1, k = 0.78) {
+  const p = g.attributes.position, c = g.attributes.color, a = g.attributes.aPaint;
+  for (let i = 0; i < p.count; i++) if (a.getX(i) > 0.5) {
+    const f = k + (1 - k) * Math.min(1, Math.max(0, (p.getY(i) - y0) / (y1 - y0)));
+    c.setXYZ(i, c.getX(i) * f, c.getY(i) * f, c.getZ(i) * f);
+  }
+  return g;
+}
 function carGeometry() {
   const b = new PartBuilder();
-  b.box(1.78, 0.62, 4.2, 0, 0.62, 0, { color: 0xffffff, paint: 1 });
-  b.box(1.6, 0.58, 2.2, 0, 1.2, -0.25, { color: 0xffffff, paint: 1 });
-  b.box(1.64, 0.42, 2.0, 0, 1.2, -0.25, { color: 0x2b3440 });
-  b.box(1.5, 0.4, 0.06, 0, 1.18, 0.88, { color: 0x34404d });
-  for (const [x, z] of [[-0.82, 1.35], [0.82, 1.35], [-0.82, -1.35], [0.82, -1.35]])
-    b.add(new THREE.CylinderGeometry(0.34, 0.34, 0.26, 10), { color: 0x1c1d20, pos: [x, 0.34, z], rot: [0, 0, Math.PI / 2] });
-  b.box(0.36, 0.16, 0.06, -0.6, 0.72, 2.1, { color: 0xfff3d0, emit: 1 });
-  b.box(0.36, 0.16, 0.06, 0.6, 0.72, 2.1, { color: 0xfff3d0, emit: 1 });
-  b.box(0.32, 0.14, 0.06, -0.62, 0.78, -2.1, { color: 0x8a1810, emit: 2 });
-  b.box(0.32, 0.14, 0.06, 0.62, 0.78, -2.1, { color: 0x8a1810, emit: 2 });
-  return b.build();
+  const glass = 0x222b35, trim = 0x2a2c30;
+  b.add(taper(1.78, 0.5, 4.2, 0.03, 0.12, 0.05), { color: 0xffffff, paint: 1, pos: [0, 0.6, 0] });           // body
+  b.add(taper(1.6, 0.5, 2.3, 0.13, 0.5, 0.3), { color: glass, pos: [0, 1.1, -0.25] });                      // glasshouse
+  b.box(1.32, 0.05, 1.45, 0, 1.36, -0.32, { color: 0xffffff, paint: 1 });                                 // roof
+  for (const sd of [-1, 1]) b.box(0.03, 0.46, 0.14, sd * 0.72, 1.1, -0.3, { color: 0xffffff, paint: 1 });   // door pillars
+  for (const sd of [-1, 1]) b.box(1.82, 0.16, 0.16, 0, 0.42, sd * 2.1, { color: trim });                   // bumpers
+  b.box(0.7, 0.13, 0.04, 0, 0.66, 2.1, { color: 0x15171a });                                              // grille
+  for (const sd of [-1, 1]) b.box(0.5, 0.11, 0.03, 0, 0.42, sd * 2.19, { color: 0xeeeeea });               // plates
+  for (const sd of [-1, 1]) b.box(0.2, 0.1, 0.12, sd * 0.94, 0.94, 0.78, { color: 0xffffff, paint: 1 });   // mirrors
+  for (const [x, z] of [[-0.8, 1.35], [0.8, 1.35], [-0.8, -1.35], [0.8, -1.35]]) addWheel(b, x, 0.33, z, 0.33, 0.24);
+  for (const sd of [-1, 1]) b.box(0.38, 0.13, 0.04, sd * 0.58, 0.74, 2.07, { color: 0xfff3d0, emit: 1 });
+  for (const sd of [-1, 1]) b.box(0.36, 0.13, 0.04, sd * 0.6, 0.76, -2.11, { color: 0x8a1810, emit: 2 });
+  return grime(b.build(), 0.35, 0.75);
 }
 function vanGeometry() {
   const b = new PartBuilder();
@@ -416,6 +446,7 @@ export class Traffic {
     }
     const idx = t.free.pop();
     const c = new THREE.Color(type === 3 ? 0xc3231b : type === 4 ? 0xf2f3f1 : type === 2 ? 0x55603d : type === 1 ? (rand() < 0.5 ? 0xf2f2f0 : CAR_COLORS[(rand() * CAR_COLORS.length) | 0]) : CAR_COLORS[(rand() * CAR_COLORS.length) | 0]);
+    if (type < 2) c.multiplyScalar(0.94 + Math.random() * 0.1); // no two cars quite the same shade
     t.tint.setXYZ(idx, c.r, c.g, c.b); t.tint.needsUpdate = true;
     const T = this.types[type];
     return { uid: this.uidSeq = (this.uidSeq || 0) + 1, type, t, idx, color: c, x: 0, y: 0, z: 0, heading: 0, v: 0, edge: null, s: 0, turn: null, next: null,
