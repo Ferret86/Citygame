@@ -800,6 +800,7 @@ export class Game {
     this.env.overcast = cl.overcast;
     { const want = [12.5, 15, 11, 8.5][cl.season]; this.env.dayLen = (this.env.dayLen || want) + (want - (this.env.dayLen || want)) * Math.min(1, dt / 60); }
     uniforms.uSnow.value = cl.cover; uniforms.uRain.value = cl.wet;
+    uniforms.uMist.value = Math.min(1, cl.rain * 0.8 + cl.overcast * 0.35 + cl.snow * 0.6);
     this.env.update(dt, this.rig.target);
     this.weather.update(this.rig.target, cl.rain, cl.snow);
 

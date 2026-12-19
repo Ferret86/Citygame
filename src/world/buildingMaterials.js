@@ -80,7 +80,7 @@ export function makeBlockMaterial() {
             col *= 0.84 + 0.32 * ft.r;
             bumpH += ft.r * 0.008;
           }
-          float win = 0.0, frame = 0.0, trim = 0.0, dark = 0.0;
+          float win = 0.0, frame = 0.0, trim = 0.0, dark = 0.0; vec3 neon = vec3(0.0);
           vec2 lo = vec2(0.0), hi = vec2(0.0);
           if (vStyle.y > 0.5) {
             // shop front
@@ -94,6 +94,20 @@ export function makeBlockMaterial() {
             float mull = 1.0 - rectAA(vec2(fract(uv.x * 3.0 + 0.5), 0.5), vec2(0.03, 0.0), vec2(0.97, 1.0));
             win *= 1.0 - mull * 0.8;
             dark = mull * rectAA(uv, vec2(-0.44, -0.5), vec2(0.44, 0.1));
+            // a shop sign over some awnings: dark board, bright letters, neon at night (needs power)
+            if (fract(seed * 7.31) < 0.6) {
+              float sw = 0.2 + 0.22 * fract(seed * 3.17), sx = (fract(seed * 5.3) - 0.5) * (0.94 - 2.0 * sw);
+              float board = rectAA(uv, vec2(sx - sw, 0.385), vec2(sx + sw, 0.475));
+              vec2 lq = vec2((uv.x - sx + sw) / (2.0 * sw) * (5.0 + floor(fract(seed * 2.9) * 5.0)), (uv.y - 0.385) / 0.09);
+              float letter = step(0.3, hash12(vec2(floor(lq.x), seed))) * rectAA(vec2(fract(lq.x), lq.y), vec2(0.14, 0.22), vec2(0.86, 0.78));
+              float hu = fract(seed * 11.7);
+              vec3 nc = hu < 0.2 ? vec3(1.0, 0.18, 0.32) : hu < 0.4 ? vec3(0.2, 0.75, 1.0) : hu < 0.58 ? vec3(1.0, 0.62, 0.15)
+                      : hu < 0.74 ? vec3(0.3, 1.0, 0.45) : hu < 0.87 ? vec3(0.85, 0.3, 1.0) : vec3(1.0, 0.95, 0.85);
+              col = mix(col, mix(vec3(0.07, 0.07, 0.08), nc * 0.75, letter), board);
+              bumpH += 0.05 * board;
+              float flick = fract(seed * 13.1) < 0.12 ? step(0.3, fract(sin(floor(uTime * 9.0) + seed) * 43758.5)) : 1.0;
+              neon = nc * board * (letter + 0.08) * vLife.x * step(vDmg, 0.45) * flick * (0.15 + uNight * 2.6);
+            }
           } else if (wt == 0) {
             lo = vec2(-0.2, -0.17); hi = vec2(0.2, 0.28);
             win = rectAA(uv, lo, hi);
@@ -177,6 +191,7 @@ export function makeBlockMaterial() {
           // glass
           float h = hash12(vec2(seed * 91.7 + float(bit) * 3.1, floor(uv.x * 2.0 + 0.5) * 0.37 + seed));
           float lit = step(h, uLit * vLife.x) * step(vDmg, 0.45);
+          if (vStyle.y > 0.5) lit = max(lit, step(h, 0.75) * step(0.3, uNight) * vLife.x * step(vDmg, 0.45)); // shop windows stay lit after dark
           // grid is down but people are holed up inside: a few flickering candles
           float candle = (1.0 - vLife.x) * vLife.y * step(h, 0.22) * uNight * step(vDmg, 0.45);
           vec3 warm = mix(vec3(1.0, 0.68, 0.35), vec3(1.0, 0.86, 0.6), hash12(vec2(h, seed)));
@@ -222,7 +237,7 @@ export function makeBlockMaterial() {
           float broken = step(0.45, vDmg);
           pane = mix(pane, room * 0.18 * dayL, broken); // no glass left: just the gutted room
           col = mix(col, vec3(0.03), win);
-          emis += win * pane;
+          emis += win * pane + neon;
           glass = win * (1.0 - broken);
           // fire raging inside: flames behind the (broken) windows
           float fz = vLife.z * (0.65 + 0.25 * sin(uTime * 11.0 + seed * 7.0 + uv.x * 5.0) + 0.1 * sin(uTime * 27.0 + seed));

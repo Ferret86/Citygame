@@ -181,6 +181,7 @@ export class Props {
     const lamps = this.types.lamp.list;
     this.glow = new GlowPool(scene, lamps.length + 8, 0xffc78a);
     lamps.forEach((p, i) => { p.glow = i; });
+    this.lampFx = new LampFX(scene, lamps);
     this.reset();
     const sg = this.statics.build();
     this.staticMesh = new THREE.Mesh(sg, tintMaterial({ roughness: 0.8, leaf: true }));
@@ -213,6 +214,7 @@ export class Props {
       this.glow.set(p.glow, p.x + dx, p.y + 0.06, p.z + dz, 9, 1);
     }
     this.glow.flush();
+    this.lampFx.reset();
   }
 
   query(x, z, r, fn) {
@@ -240,7 +242,7 @@ export class Props {
     if (!p.alive) return;
     p.alive = false;
     const t = p.t;
-    if (p.glow !== undefined) { this.glow.hide(p.glow); }
+    if (p.glow !== undefined) { this.glow.hide(p.glow); this.lampFx.off(p.glow); }
     _v.set(p.x - from.x, 0, p.z - from.z);
     const d = _v.length() || 1; _v.divideScalar(d);
     const axis = new THREE.Vector3(_v.z, 0, -_v.x); // tip away from the blast
@@ -265,6 +267,88 @@ export class Props {
     for (const t of Object.values(this.types)) t.dirty.flush();
   }
 }
+
+/**
+ * What the street lamps do to the air and a wet street after dark: a soft halo
+ * around each lamp head (wider in rain and mist), and a long shimmering streak
+ * of reflected light on the wet ground running towards the viewer. Both are
+ * placed once; the shaders face them to the camera, so the CPU does nothing per frame.
+ */
+export class LampFX {
+  constructor(scene, lamps) {
+    const n = Math.max(1, lamps.length);
+    this.n = lamps.length;
+    this.head = new Float32Array(n * 3); this.on = new THREE.BufferAttribute(new Float32Array(n).fill(1), 1);
+    lamps.forEach((p, i) => {
+      const dx = Math.sin(p.rotY) * 1.5 * p.scale, dz = Math.cos(p.rotY) * 1.5 * p.scale;
+      this.head.set([p.x + dx, p.y + 5.85 * p.scale, p.z + dz], i * 3);
+    });
+    const common = { uNight: uniforms.uNight, uRain: uniforms.uRain, uMist: uniforms.uMist, uTime: uniforms.uTime };
+    // halos
+    const hg = new THREE.BufferGeometry();
+    hg.setAttribute('position', new THREE.BufferAttribute(this.head, 3));
+    hg.setAttribute('aOn', this.on);
+    this.vh = { value: 800 };
+    const hm = new THREE.ShaderMaterial({
+      uniforms: { ...common, uViewH: this.vh },
+      vertexShader: `uniform float uNight, uMist, uViewH; attribute float aOn; varying float vA;
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          float d = max(1.0, -mv.z);
+          vA = aOn * uNight * (1.0 - smoothstep(700.0, 1100.0, d));
+          gl_PointSize = vA < 0.01 ? 0.0 : (1.6 + 2.6 * uMist) * projectionMatrix[1][1] * uViewH / d;
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `uniform float uMist; varying float vA;
+        void main() {
+          float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard;
+          float a = exp(-d * d * 5.0) * (0.12 + 0.3 * uMist) + exp(-d * d * 70.0) * 0.35;
+          gl_FragColor = vec4(vec3(1.0, 0.8, 0.55) * a * vA, 1.0);
+        }`,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    this.halo = new THREE.Points(hg, hm);
+    this.halo.onBeforeRender = (r) => { this.vh.value = r.getDrawingBufferSize(_v2).y * 0.5; };
+    // wet reflections: one quad per lamp, turned to the camera in the vertex shader
+    const sg = new THREE.InstancedBufferGeometry();
+    sg.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0.5, 0, 1, -0.5, 0, 1]), 3));
+    sg.setIndex([0, 2, 1, 0, 3, 2]);
+    sg.setAttribute('aP', new THREE.InstancedBufferAttribute(this.head, 3));
+    this.son = new THREE.InstancedBufferAttribute(this.on.array, 1);
+    sg.setAttribute('aOn', this.son);
+    sg.instanceCount = this.n;
+    const sm = new THREE.ShaderMaterial({
+      uniforms: common,
+      vertexShader: `uniform float uNight, uRain; attribute vec3 aP; attribute float aOn; varying vec2 vQ; varying float vA; varying float vS;
+        void main() {
+          vec2 toC = cameraPosition.xz - aP.xz; float dist = max(1.0, length(toC)); toC /= dist;
+          vec2 side = vec2(-toC.y, toC.x);
+          // the lamp's mirror image sits where the view ray bounces off the ground; ripples smear it along the view
+          float m = dist * aP.y / (max(cameraPosition.y, 1.0) + aP.y);
+          float L = clamp(m * 1.7 + 4.0, 5.0, 40.0);
+          float W = 0.9 + 0.4 * (1.0 - uRain);
+          vA = aOn * uNight * smoothstep(0.15, 0.6, uRain) * (1.0 - smoothstep(450.0, 700.0, dist));
+          vQ = position.xz; vS = aP.x * 0.37 + aP.z * 0.71;
+          vec2 xz = aP.xz + side * position.x * W + toC * (m * 0.3 + position.z * L - 0.6);
+          gl_Position = vA < 0.005 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(xz.x, 0.08, xz.y, 1.0);
+        }`,
+      fragmentShader: `uniform float uTime; varying vec2 vQ; varying float vA; varying float vS;
+        void main() {
+          float across = exp(-vQ.x * vQ.x * 14.0);
+          float along = smoothstep(0.0, 0.08, vQ.y) * pow(1.0 - vQ.y, 1.3) * (0.6 + 0.8 * exp(-pow(vQ.y - 0.35, 2.0) * 20.0));
+          float shim = 0.55 + 0.45 * sin(vQ.y * 46.0 - uTime * 5.0 + vS) * sin(vQ.y * 17.0 + uTime * 2.3 + vS * 2.0);
+          gl_FragColor = vec4(vec3(1.0, 0.78, 0.5) * across * along * shim * vA * 0.55, 1.0);
+        }`,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    this.streak = new THREE.Mesh(sg, sm);
+    for (const o of [this.halo, this.streak]) { o.frustumCulled = false; o.layers.set(FX_LAYER); o.renderOrder = 3; scene.add(o); }
+    this.halo.visible = this.streak.visible = this.n > 0;
+  }
+  off(i) { this.on.array[i] = 0; this.on.needsUpdate = true; this.son.needsUpdate = true; }
+  reset() { this.on.array.fill(1); this.on.needsUpdate = true; this.son.needsUpdate = true; }
+}
+const _v2 = new THREE.Vector2();
 
 /** Additive light pools projected on the ground (lamps, headlights). */
 export class GlowPool {

@@ -10,6 +10,7 @@ export const uniforms = {
   uAmb: { value: new THREE.Color(1, 1, 1) },
   uSnow: { value: 0 },       // snow cover 0..1
   uRain: { value: 0 },       // wet surfaces 0..1
+  uMist: { value: 0 },       // haze in the air (rain, low cloud, snow) 0..1
 };
 
 /** adds snow cover on upward facing surfaces to a MeshStandardMaterial shader */

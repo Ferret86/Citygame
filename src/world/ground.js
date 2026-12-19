@@ -252,10 +252,29 @@ function makeGroundMaterial() {
         }
         if (k != 5) ${SCAR_GLSL}
         // rain: everything darker and glossier, puddles on the road
-        if (k != 5) {
+        if (k != 5 && uRain > 0.01) {
           float wet = uRain * (0.6 + 0.4 * smoothstep(0.45, 0.7, fbm(p * 0.15)));
           diffuseColor.rgb *= 1.0 - 0.22 * wet;
+          bool hard = k == 1 || k == 7 || k == 2 || k == 3 || k == 4 || k == 12 || k == 13;
           rough = mix(rough, (k == 1 || k == 7) ? 0.12 : 0.45, wet);
+          if (hard) {
+            // standing water: in the wheel ruts, along the gutter, in dips; grows the longer it rains
+            float gutter = road ? smoothstep(4.9, 5.8, al) : 0.0;
+            float dip = fbm(p * 0.09 + 3.0) + 0.12 * fbm(p * 0.6) + 0.16 * wheel + 0.22 * gutter + 0.1 * gm.b;
+            float pud = smoothstep(0.66 - 0.12 * uRain, 0.7 - 0.12 * uRain, dip) * smoothstep(0.2, 0.6, uRain);
+            // raindrop rings on the puddles
+            vec2 rc = floor(p * 1.6), rf = fract(p * 1.6) - 0.5;
+            float rh = hash12(rc), rt = fract(uTime * 1.3 + rh * 7.0);
+            float rr = length(rf - (vec2(hash12(rc + 3.1), hash12(rc + 7.7)) - 0.5) * 0.5);
+            float ring = (1.0 - smoothstep(0.0, 0.05, abs(rr - rt * 0.45))) * (1.0 - rt) * step(rh, uRain) * fine;
+            vec3 wn = normalize(vec3((rf.x) * ring * 0.6, 1.0, (rf.y) * ring * 0.6));
+            vec3 wv = normalize(cameraPosition - vW);
+            float F = 0.03 + 0.97 * pow(1.0 - clamp(dot(wv, wn), 0.0, 1.0), 5.0);
+            float film = wet * 0.35 + pud * 0.65;  // a thin film everywhere, a mirror in the puddles
+            diffuseColor.rgb *= 1.0 - 0.45 * pud;
+            em += skyRefl(reflect(-wv, wn)) * F * film * (1.0 - 0.6 * uSnow);
+            rough = mix(rough, 0.04, pud);
+          }
         }
       `)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
