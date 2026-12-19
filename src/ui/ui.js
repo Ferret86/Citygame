@@ -6,6 +6,7 @@ import { SpreadMap, MAP_GLYPH } from './spreadmap.js';
 import { MiniMap } from './minimap.js';
 import { GLYPH } from './glyphs.js';
 import { TOOLS } from '../game.js';
+import { JOBS } from '../sim/jobs.js';
 import { cityOf, newCitySeed, goToCity, planLine, SIZES } from '../world/cities.js';
 
 const CHANNEL = { police: 'Police', fire: 'Fire', army: 'Army', news: 'News', civil: 'CB', weather: 'Weather', ems: 'EMS' };
@@ -176,6 +177,21 @@ export class UI {
     this.mBadge = this.missions.querySelector('.m-badge');
     this.missions.querySelector('.m-head').onclick = () => this.missions.classList.toggle('collapsed');
     if (innerWidth < 700) this.missions.classList.add('collapsed');
+    this.mJobs = this.el(`<button class="m-jobs">${ICONS.target}<span>Jobs</span><b></b></button>`);
+    this.missions.querySelector('.m-head').after(this.mJobs);
+    this.mJobs.onclick = (e) => { e.stopPropagation(); this.openJobs(); };
+
+    // the job in hand: objective, shots, progress
+    this.jobP = this.el(`<div class="panel job-panel hidden"></div>`);
+    r.appendChild(this.jobP);
+    this.jobP.onclick = (e) => {
+      const b = e.target.closest('[data-j]');
+      if (!b) { if (e.target.closest('.jp-head')) this.jobP.classList.toggle('mini'); return; }
+      this.g.audio.ui();
+      if (b.dataset.j === 'restart') this.jobRestart();
+      else if (b.dataset.j === 'quit') this.jobQuit();
+      else if (b.dataset.j === 'board') this.openJobs();
+    };
 
     // survivor group panel (inspect click on a group's building)
     this.gp = this.el(`<div class="panel grp-panel hidden"></div>`);
@@ -236,6 +252,8 @@ export class UI {
     this.title = document.getElementById('title');
     document.getElementById('play').onclick = () => this.sandboxIn();
     this.sandCityBox();
+    const jl = document.getElementById('play-jobs');
+    if (jl) { jl.innerHTML = `${ICONS.target}<span><b>Demolition jobs</b><small>${JOBS.length} set tasks, scored in stars · ${this.g.jobs.total}/${JOBS.length * 3} ★</small></span>${ICONS.arrow}`; jl.onclick = () => this.sandboxIn('jobs'); }
     document.getElementById('play-virus').onclick = () => { if (this.g.meta.d.n > 0) this.openLab(); else this.start('virus'); };
     for (const i of this.title.querySelectorAll('[data-icon]')) i.innerHTML = ICONS[i.dataset.icon];
     document.getElementById('how').onclick = () => { this.helpEl.classList.add('both'); this.showHelp(true); };
@@ -263,12 +281,14 @@ export class UI {
       setTimeout(() => { this.toast(`You are the virus, loose in ${this.g.city.name}. Click a street to release patient zero.`, 'warn'); }, 600);
       return;
     }
+    if (mode === 'jobs') { this.openJobs(); return; }
     setTimeout(() => this.toast(`Welcome to ${this.g.city.name}. Pick a tool from the toolbar below.`, 'ok'), 600);
   }
   /** the page is up: go on with what a reload into another city was asked to do */
   boot(then) {
     if (then === 'run') { this.start('virus'); return; }
     if (then === 'sandbox') { this.start(); return; }
+    if (then === 'jobs') { this.start('jobs'); return; }
     this.offerContinue(then === 'continue');
   }
   /** the sandbox's city, picked freely on the title screen: any seed, any size */
@@ -290,14 +310,14 @@ export class UI {
     };
   }
   /** start the sandbox in the city picked for it: another city, or another size, needs a fresh page */
-  sandboxIn() {
+  sandboxIn(then) {
     const c = this.sandCity || this.g.city, nb = this.sandSize || this.g.city.nb;
     if (c.seed !== this.g.city.seed || nb !== this.g.city.nb) {
       this.toast(`Building ${c.name}…`, 'ok');
-      if (goToCity(c.seed, 'sandbox', nb)) return;
+      if (goToCity(c.seed, then || 'sandbox', nb)) return;
       this.toast('This browser cannot switch cities: the sandbox starts here.', 'warn');
     }
-    this.start();
+    this.start(then);
   }
   /** a run that was left half way: offer it on the title screen */
   async offerContinue(go) {
@@ -788,6 +808,7 @@ export class UI {
   selectTool(id) {
     const t = TOOLS.find((x) => x.id === id);
     if (this.g.virus.on && id !== 'inspect' && (id !== 'zombie' || this.g.virus.started)) return;
+    if (this.g.jobs.active && id !== 'rebuild' && !this.g.jobs.allows(id)) { this.toast('That tool is not part of this job', 'warn'); return; }
     if (id !== 'inspect') this.closeGroup();
     this.g.setTool(id);
     if (t.action) return;
@@ -945,12 +966,100 @@ export class UI {
     this.s.meter.style.width = Math.min(100, g.destruction) + '%';
     this.s.dmg.textContent = money(g.stats.damage);
     this.renderMissions();
+    if (g.jobs.J && (this.jT = (this.jT || 0) + 1) % 6 === 0) this.renderJob();
     // the stats bar grows as the story goes on: tighten it rather than run under the menu
     if ((this.fitT = (this.fitT || 0) + 1) % 30 === 0 && innerWidth > 900) {
       const sp = this.statsPanel, over = () => sp.getBoundingClientRect().right > this.menuPanel.getBoundingClientRect().left - 6;
       if (over()) { if (!sp.classList.contains('tight')) sp.classList.add('tight'); else sp.classList.add('tighter'); }
     }
   }
+
+  // ------------------------------------------------------------ jobs
+  stars(n, of = 3) { return Array.from({ length: of }, (_, i) => `<i class="${i < n ? 'on' : ''}">${ICONS.star}</i>`).join(''); }
+  openJobs() {
+    if (this.g.virus.on) return;
+    this.closeJobCard();
+    if (!this.board) {
+      this.board = this.el(`<div class="job-board"><div class="panel jb-card"><button class="close">${ICONS.close}</button>
+        <h2>Demolition jobs</h2><p class="jb-sub"></p><div class="jb-list"></div></div></div>`);
+      document.body.appendChild(this.board);
+      this.board.onclick = (e) => {
+        if (e.target === this.board || e.target.closest('.close')) { this.closeJobs(); return; }
+        const b = e.target.closest('[data-job]'); if (!b || b.disabled) return;
+        this.g.audio.ui(); this.jobStart(b.dataset.job);
+      };
+    }
+    const avail = this.g.jobs.available(), best = this.g.jobs.best;
+    this.board.querySelector('.jb-sub').innerHTML = `Set tasks in ${this.g.city.name}, each on a freshly rebuilt city with only some of the tools. Bring the target down, stay within par and spare what you should for all three stars. <b>${this.g.jobs.total}/${JOBS.length * 3} ★</b>`;
+    this.board.querySelector('.jb-list').innerHTML = avail.map(({ j, ok }, i) => `<button class="jb-job ${best[j.id] ? 'done' : ''}" data-job="${j.id}" ${ok ? '' : 'disabled'}>
+      <span class="jb-n">${i + 1}</span><span class="jb-t"><b>${j.name}</b><small>${ok ? j.tools.map((t) => `<i title="${t}">${ICONS[TOOL_ICON[t]]}</i>`).join('') + ` ${j.shots} shot${j.shots === 1 ? '' : 's'}` : 'Not in this city'}</small></span>
+      <span class="jb-s">${this.stars(best[j.id] || 0)}</span></button>`).join('');
+    this.board.classList.add('show');
+    if (this.g.speed && !this.g.jobs.active) { this.boardPaused = this.g.speed; this.setSpeed(0); }
+  }
+  closeJobs() {
+    if (!this.board) return;
+    this.board.classList.remove('show');
+    if (this.boardPaused && this.g.speed === 0) this.setSpeed(this.boardPaused);
+    this.boardPaused = 0;
+  }
+  jobStart(id) {
+    this.closeJobs(); this.closeJobCard(); this.closeGroup(); this.closeOutside();
+    if (!this.g.jobs.start(id)) return;
+    const J = this.g.jobs.J;
+    document.body.classList.add('on-job');
+    this.toolbar.querySelectorAll('.tool[data-tool]').forEach((b) => b.classList.toggle('job-ok', b.dataset.tool === 'inspect' || J.job.tools.includes(b.dataset.tool)));
+    this.missions.classList.add('gp-hide');
+    this.jobP.classList.remove('hidden');
+    this.jobP.classList.toggle('mini', innerWidth < 700);
+    this.renderJob(true);
+    this.toast(`Job: ${J.job.name}`, 'ok', false);
+  }
+  jobRestart() { const J = this.g.jobs.J; if (J) this.jobStart(J.job.id); }
+  jobQuit() {
+    this.g.jobs.quit(); this.closeJobCard();
+    document.body.classList.remove('on-job');
+    this.jobP.classList.add('hidden'); this.missions.classList.remove('gp-hide');
+    this.selectTool('inspect');
+  }
+  renderJob(force) {
+    const J = this.g.jobs.J; if (!J) return;
+    const job = J.job, left = job.shots - J.used;
+    const st = job.status(this.g, J.c, J);
+    let timer = '';
+    if (job.tiers) timer = J.since < 0 ? `${job.window} s from the first shot` : `${Math.max(0, Math.ceil(job.window - J.since))} s left`;
+    const html = `<div class="jp-head">${ICONS.target}<b>${job.name}</b><button data-j="board" title="All jobs">${ICONS.flag}</button></div>
+      <p class="jp-brief">${job.brief(J.c)}</p>
+      <div class="jp-shots">${job.tools.map((t) => `<i>${ICONS[TOOL_ICON[t]]}</i>`).join('')}<b>${left}</b><span>of ${job.shots} left${job.par ? ` · par ${job.par}` : ''}</span></div>
+      <p class="jp-status">${st}${timer ? `<em>${timer}</em>` : ''}</p>
+      <ul class="jp-goals">${job.goals.map((g) => `<li>${ICONS.star}<span>${g}</span></li>`).join('')}</ul>
+      <div class="jp-btns"><button data-j="restart">${ICONS.rebuild}Restart</button><button data-j="quit">${ICONS.close}Leave job</button></div>`;
+    if (force || html !== this.lastJ) { this.lastJ = html; this.jobP.innerHTML = html; }
+  }
+  jobOver(J) {
+    this.renderJob(true);
+    const lines = this.g.jobs.lines(), i = JOBS.indexOf(J.job), next = JOBS[i + 1];
+    const card = this.el(`<div class="job-over"><div class="panel jo-card ${J.won ? 'won' : 'lost'}">
+      <small>${J.won ? 'Job done' : 'Job failed'}</small><h2>${J.job.name}</h2>
+      <div class="jo-stars">${this.stars(J.stars)}</div>
+      ${J.won ? (J.record ? '<p class="jo-rec">New best</p>' : '') : `<p class="jo-why">${J.reason}</p>`}
+      <ul>${lines.map(([g, ok]) => `<li class="${ok ? 'ok' : ''}">${ok ? ICONS.check : ICONS.close}<span>${g}</span></li>`).join('')}</ul>
+      <p class="jo-stat">${J.job.status(this.g, J.c, J)} · ${J.used} shot${J.used === 1 ? '' : 's'} used</p>
+      <div class="jo-btns"><button data-o="retry">${ICONS.rebuild}Try again</button>${next ? `<button data-o="next" class="main">Next: ${next.name}${ICONS.arrow}</button>` : ''}<button data-o="board">${ICONS.flag}All jobs</button><button data-o="free">Free play</button></div>
+    </div></div>`);
+    this.closeJobCard();
+    document.body.appendChild(card); this.jobCard = card;
+    card.onclick = (e) => {
+      const b = e.target.closest('[data-o]'); if (!b) return;
+      this.g.audio.ui();
+      const o = b.dataset.o;
+      if (o === 'retry') this.jobStart(J.job.id);
+      else if (o === 'next') this.jobStart(next.id);
+      else if (o === 'board') { this.jobQuit(); this.openJobs(); }
+      else this.jobQuit();
+    };
+  }
+  closeJobCard() { if (this.jobCard) { this.jobCard.remove(); this.jobCard = null; } }
 
   renderMissions() {
     const g = this.g;
@@ -976,5 +1085,6 @@ export class UI {
     }).join('');
     if (html !== this.lastM) { this.lastM = html; this.mList.innerHTML = html; }
     this.mBadge.textContent = `${this.done.size}/${MISSIONS.length}`;
+    const jt = `${this.g.jobs.total}/${JOBS.length * 3} ★`; if (this.mJobs.lastT !== jt) { this.mJobs.lastT = jt; this.mJobs.querySelector('b').textContent = jt; }
   }
 }

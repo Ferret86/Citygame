@@ -4,6 +4,7 @@ import { Props } from './world/props.js';
 import { Rubble } from './world/rubble.js';
 import { Structures } from './world/structures.js';
 import { Scars } from './world/scars.js';
+import { Jobs } from './sim/jobs.js';
 import { SkyLight } from './world/skylight.js';
 import { makeFacadeTexture } from './world/facadeTex.js';
 import { makeGroundTexture } from './world/groundTex.js';
@@ -110,6 +111,7 @@ export class Game {
     this.military = new Military(this);
     this.military.build(this.scene);
     this.fire = new Fire(this);
+    this.jobs = new Jobs(this);
     this.flood = new Flood(this, this.scene);
     this.lights = new NightLights(this, this.scene);
     this.survival = new Survival(this);
@@ -199,6 +201,7 @@ export class Game {
     this.sky.touch(p.b);
     this.stats.damage += p.kind === 0 ? VALUE.cell * (1 + p.iy * 0.04) : p.kind === 1 ? VALUE.roof : VALUE.prop;
     this.stats.pieces++;
+    if (this.jobs) this.jobs.onPiece(p);
   }
   /** A place of danger: pedestrians and drivers nearby flee, others route around it. */
   addIncident(x, z, r, sev, ttl) {
@@ -400,6 +403,9 @@ export class Game {
   useTool(pick) {
     const t = this.tool;
     if (!pick) { if (t === 'inspect') this.ui.closeGroup(); return; }
+    // on a job only its tools work, and every shot counts
+    if (t === 'demolish' && !pick.building) { this.ui.toast('Click on a building to demolish it', 'warn'); return; }
+    if (this.jobs.active && !this.jobs.use(t)) return;
     const p = pick.point;
     if (t === 'charge') this.explode(p, 5, 14);
     else if (t === 'missile') this.launch(p, 'missile');
@@ -673,7 +679,8 @@ export class Game {
 
   setTool(id) {
     if (this.virus.on && id !== 'inspect' && id !== 'zombie') return;
-    if (id === 'rebuild') { this.rebuild(); return; }
+    if (id === 'rebuild') { if (this.jobs.active) this.ui.jobRestart(); else this.rebuild(); return; }
+    if (this.jobs.active && !this.jobs.allows(id)) { this.ui.toast('That tool is not part of this job', 'warn'); return; }
     this.tool = id;
   }
 
@@ -829,6 +836,7 @@ export class Game {
       this.virus.update(dt);
       this.lights.update(dt);
       this.fx.update(dt);
+      this.jobs.update(dt);
       this.updateLaser(dt);
     } else { this.audio.laser(false); this.beam.visible = false; }
     this.buildings.update(dt);
