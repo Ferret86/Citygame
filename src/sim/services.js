@@ -574,6 +574,8 @@ export class Services {
     const on = (c) => c.alive && c.svc && (c.svc.flash > this.time || (c.svc.e && c.svc.e.st !== 'home') || (c.svc.p && c.svc.p.job && c.svc.p.job !== 'station' && c.svc.p.job !== 'home'));
     for (const c of T.cars.concat(T.parked)) {
       if (!c.svc || !on(c) || nb >= 32) continue;
+      // a siren on the move carries a long way: the dead turn towards it
+      if (G.peds.zombies && Math.abs(c.v) > 1 && this.time - (c.sirenN || -9) > 2) { c.sirenN = this.time; G.peds.makeNoise(-1, c.x, c.z, 45, true); }
       const ty = T.types[c.type], ph = (this.time * 2.6 + c.uid * 0.37) % 1;
       const sh = Math.sin(c.heading), ch = Math.cos(c.heading);
       for (const sd of [-1, 1]) {

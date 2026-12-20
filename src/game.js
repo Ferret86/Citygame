@@ -234,6 +234,7 @@ export class Game {
     this.fx.smokeAt(p, 30, 0.6);
     if (rel > 13 && rand() < 0.5) this.fx.fireAt(new THREE.Vector3(x, 0.6, z), 20 + rand() * 20, 0.5);
     if (rel > 15 && rand() < 0.3) this.fire.igniteCar(rand() < 0.5 ? a : b);
+    if (rel > 4 && rand() < 0.5) this.peds.carAlarm(x, z); // the din carries for blocks
     this.audio.crash(rel, this.camDist(p));
     const now = performance.now();
     if (!this.lastCrashToast || now - this.lastCrashToast > 4000) {
